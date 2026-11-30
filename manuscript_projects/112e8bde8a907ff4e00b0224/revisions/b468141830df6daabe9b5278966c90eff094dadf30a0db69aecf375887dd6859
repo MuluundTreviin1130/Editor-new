@@ -1,0 +1,24 @@
+\documentclass{article}
+\begin{document}
+
+\section{Test section}
+
+Word bold example.
+
+Word italic example.
+
+Word underlined example.
+
+Word sans example.
+
+Word large example.
+
+Convert this heading
+
+First bullet
+
+First numbered item
+
+Insert assets here.
+
+\end{document}

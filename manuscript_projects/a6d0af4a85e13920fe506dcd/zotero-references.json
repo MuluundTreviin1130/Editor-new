@@ -1,0 +1,210 @@
+{
+  "Bahlawan2021": {
+    "key": "WUWPY3Y2",
+    "library": "personal"
+  },
+  "Schmid2023Autarky": {
+    "key": "S43CUK7V",
+    "library": "personal"
+  },
+  "Terlouw2023": {
+    "key": "GS3KDV98",
+    "library": "personal"
+  },
+  "Tangi2025": {
+    "key": "VPXG7XJU",
+    "library": "personal"
+  },
+  "Srinivasan2025Trilemma": {
+    "key": "XMVMRGZL",
+    "library": "personal"
+  },
+  "IEA2024UrbanTransitions": {
+    "key": "F7ZR2NVM",
+    "library": "personal"
+  },
+  "IEA2025WorldEnergyOutlook": {
+    "key": "FCYQQDFR",
+    "library": "personal"
+  },
+  "IEA2025BiogasOutlook": {
+    "key": "Q5VBW6KM",
+    "library": "personal"
+  },
+  "IEA2023WorldEnergyOutlook": {
+    "key": "DNXBNFW8",
+    "library": "personal"
+  },
+  "StadtWien2022ClimateRoadmap": {
+    "key": "WTSMSKFN",
+    "library": "personal"
+  },
+  "Mancarella2014": {
+    "key": "JQL4ATQ2",
+    "library": "personal"
+  },
+  "Lund2017": {
+    "key": "M88DQGCC",
+    "library": "personal"
+  },
+  "Brown2018Sector": {
+    "key": "I2P6ES7I",
+    "library": "personal"
+  },
+  "IEA2025HydrogenRoadmap": {
+    "key": "KGQ5VISF",
+    "library": "personal"
+  },
+  "Han2024": {
+    "key": "C24L6JUD",
+    "library": "personal"
+  },
+  "Terlouw2025Autonomy": {
+    "key": "J6KVD75I",
+    "library": "personal"
+  },
+  "Zhang2026Surrogate": {
+    "key": "28AMY8D6",
+    "library": "personal"
+  },
+  "Huang2022ResiliencePlanning": {
+    "key": "5JCEIGM5",
+    "library": "personal"
+  },
+  "Jiang2026RegionalResilience": {
+    "key": "YQXERWG5",
+    "library": "personal"
+  },
+  "ViennaElectricityBalance2023": {
+    "key": "4LYJU2GN",
+    "library": "personal"
+  },
+  "Haslinger2025RSG": {
+    "key": "E6MBVJZM",
+    "library": "personal"
+  },
+  "StatistikAustriaPkw2025": {
+    "key": "6X7VAFME",
+    "library": "personal"
+  },
+  "UmweltbundesamtDP147": {
+    "key": "AB7CR5GJ",
+    "library": "personal"
+  },
+  "StadtAmStrome": {
+    "key": "3LFZBUAM",
+    "library": "personal"
+  },
+  "OL2A_EV": {
+    "key": "CR3PAN3N",
+    "library": "personal"
+  },
+  "ENTSOE2025TYNDPScenarios": {
+    "key": "522WD3YB",
+    "library": "personal"
+  },
+  "WienEnergie2023Decarbonisation": {
+    "key": "8RSQZWQH",
+    "library": "personal"
+  },
+  "Thunshirn": {
+    "key": "JYDWWHJK",
+    "library": "personal"
+  },
+  "Citiwatts2026": {
+    "key": "E4868CZF",
+    "library": "personal"
+  },
+  "AmtmannTABULA": {
+    "key": "SRJAT8YN",
+    "library": "personal"
+  },
+  "EnableDHC2025Vienna": {
+    "key": "W9RD7J8B",
+    "library": "personal"
+  },
+  "KLIEN2026": {
+    "key": "7L3RUHKI",
+    "library": "personal"
+  },
+  "Brown2018PyPSA": {
+    "key": "L8N7UVHX",
+    "library": "personal"
+  },
+  "Ruhnau2019": {
+    "key": "4NXBAEM6",
+    "library": "personal"
+  },
+  "DEA2026GenerationDH": {
+    "key": "65H56W6Q",
+    "library": "personal"
+  },
+  "DEA2026IndividualHeating": {
+    "key": "4L24NGW2",
+    "library": "personal"
+  },
+  "DEA2026Storage": {
+    "key": "PJIZ79VT",
+    "library": "personal"
+  },
+  "DEA2026RenewableFuels": {
+    "key": "BAKT7FA3",
+    "library": "personal"
+  },
+  "ENTSOEENTSOG2025NT2040": {
+    "key": "4KC726AD",
+    "library": "personal"
+  },
+  "ENTSOE2023ERAAGlossary": {
+    "key": "E2V8CEC3",
+    "library": "personal"
+  },
+  "EuropeanCommission2021EF": {
+    "key": "8KJG9TY3",
+    "library": "personal"
+  },
+  "Mutel2017": {
+    "key": "YCQKUEQ2",
+    "library": "personal"
+  },
+  "Sacchi2022": {
+    "key": "IPAKLFTD",
+    "library": "personal"
+  },
+  "Deb2014": {
+    "key": "35XH2J45",
+    "library": "personal"
+  },
+  "Blank2020": {
+    "key": "XTVZ4GS8",
+    "library": "personal"
+  },
+  "Trondle2020": {
+    "key": "935D66BP",
+    "library": "personal"
+  },
+  "Kuhnbach2020": {
+    "key": "9UVWNTZ2",
+    "library": "personal"
+  },
+  "Weinand2020": {
+    "key": "26RMMCH4",
+    "library": "personal"
+  },
+  "Petridis2026TimeResolved": {
+    "key": "E3G2YWV2",
+    "library": "personal"
+  },
+  "IEA2024SeasonalFlexibility": {
+    "key": "6SUT6HWM",
+    "library": "personal"
+  },
+  "StadtWien2024HeatingCooling": {
+    "key": "MQM424X3",
+    "library": "personal"
+  },
+  "Crawley2001": {
+    "key": "BK3D8WV7",
+    "library": "personal"
+  }
+}

@@ -1,0 +1,685 @@
+// Dialogs of the shell: title page, abbreviations, cross reference, export,
+// cloud folder, journal templates and the build log.
+// Each dialog changes only the part of the LaTeX text that it is about.
+import * as tex from './latexsource.mjs';
+import {el,button,post,get} from './shell.mjs';
+
+function sheet(id,title){
+  document.getElementById(id)?.remove();
+  const body=el('div'),status=el('p',{class:'muted',role:'status'}),actions=el('div',{class:'actions'});
+  const dialog=el('dialog',{id},el('h2',{text:title}),body,status,actions);
+  document.body.append(dialog);
+  dialog.addEventListener('close',()=>dialog.remove());
+  return {dialog,body,status,actions,open(){dialog.showModal();},close(){dialog.close();}};
+}
+const field=(label,control,wide=false)=>el('label',{class:wide?'wide':''},label,control);
+
+// A list of proposals under an input. Nothing is taken over without a click.
+function suggest(input,load,show,pick){
+  const box=el('div',{class:'suggest',hidden:true,style:'top:100%;left:0'});
+  const host=input.parentElement;
+  host.style.position='relative';host.append(box);
+  let timer,ticket=0;
+  const close=()=>{box.hidden=true;};
+  input.addEventListener('input',()=>{
+    clearTimeout(timer);
+    const query=input.value.trim();
+    if(query.length<2){close();return;}
+    timer=setTimeout(async()=>{
+      const mine=++ticket;
+      let rows=[];
+      try{rows=await load(query);}catch{}
+      if(mine!==ticket||document.activeElement!==input)return;
+      box.replaceChildren(...rows.slice(0,8).map(row=>{
+        const [main,sub]=show(row);
+        const choice=button(main,()=>{pick(row);close();});
+        choice.onmousedown=event=>event.preventDefault();
+        if(sub)choice.append(el('small',{text:sub}));
+        return choice;
+      }));
+      box.hidden=!rows.length;
+    },250);
+  });
+  input.addEventListener('blur',()=>setTimeout(close,150));
+  input.addEventListener('keydown',event=>{
+    if(box.hidden)return;
+    if(event.key==='Escape'){event.preventDefault();event.stopPropagation();close();}
+    if(event.key==='ArrowDown'){event.preventDefault();box.querySelector('button')?.focus();}
+  });
+}
+
+export function installDialogs(api){
+  const {editor,shared,hint,setSource,wordMode}=api;
+  const $=selector=>document.querySelector(selector);
+
+  // ------------------------------------------------------------ title page
+  function titlePage(){
+    const source=editor.value,front=tex.readFront(source);
+    const view=sheet('front-dialog','Titelblatt');
+    const title=el('textarea',{rows:2}),journal=el('input',{type:'text',autocomplete:'off'});
+    const abstract=el('textarea',{rows:6}),keywords=el('input',{type:'text'});
+    title.value=front.values.title;journal.value=tex.texToPlain(front.values.journal);
+    abstract.value=front.values.abstract;keywords.value=front.values.keywords;
+    title.disabled=!front.title;abstract.disabled=!front.abstract;keywords.disabled=!front.keyword;
+    const grid=el('div',{class:'grid2'},field('Titel',title,true),field('Zeitschrift',journal,true));
+    suggest(journal,async query=>(await get('/svc/journals?q='+encodeURIComponent(query))).journals||[],
+      row=>[row.title,row.publisher||''],row=>{journal.value=row.title;});
+    const people=el('div');
+    const cards=[];
+    function addCard(person,origin){
+      const input=(value,type='text')=>{const node=el('input',{type,autocomplete:'off'});node.value=value||'';return node;};
+      const f={name:input(person.name),email:input(person.email,'email'),orcid:input(person.orcid),org:input(person.org),
+        dept:input(person.dept),city:input(person.city),country:input(person.country),corr:el('input',{type:'checkbox'})};
+      f.corr.checked=Boolean(person.corr);
+      f.orcid.placeholder='0000-0000-0000-0000';
+      const found=el('div',{class:'pick',hidden:true});
+      const card=el('fieldset',{class:'author-card'},el('legend',{text:'Autor'}));
+      const entry={f,origin,card};
+      const fill=row=>{for(const key of ['name','email','orcid','org','dept','city','country'])if(row[key])f[key].value=row[key];};
+      const searchOrcid=button('ORCID suchen',async()=>{
+        const name=f.name.value.trim();
+        if(name.length<3){view.status.textContent='Bitte zuerst den Namen eintragen.';return;}
+        found.hidden=false;found.replaceChildren(el('span',{class:'muted',text:'Suche bei ORCID …'}));
+        try{
+          const rows=(await get('/svc/orcid?q='+encodeURIComponent(name))).people||[];
+          found.replaceChildren(...(rows.length?rows.map(row=>{
+            const choice=button(row.name+' · '+row.orcid,()=>{f.orcid.value=row.orcid;if(!f.email.value&&row.email)f.email.value=row.email;found.hidden=true;});
+            choice.append(el('small',{text:(row.places||[]).join(' · ')||'ohne öffentliche Angabe zur Einrichtung'}));
+            return choice;
+          }):[el('span',{class:'muted',text:'Zu diesem Namen gibt es bei ORCID keinen öffentlichen Eintrag.'})]));
+        }catch(error){found.replaceChildren(el('span',{class:'muted',text:error.message}));}
+      },{title:'Zeigt alle Personen dieses Namens. Du wählst die richtige aus.'});
+      const remove=button('Autor entfernen',()=>{cards.splice(cards.indexOf(entry),1);card.remove();});
+      card.append(el('div',{class:'grid2'},field('Name',f.name),field('E-Mail',f.email),field('ORCID',f.orcid),
+        field('Einrichtung',f.org),field('Abteilung oder Adresse',f.dept),field('Stadt',f.city),field('Land',f.country)),
+        found,el('div',{class:'tools'},el('label',{},f.corr,' Korrespondenzautor'),searchOrcid,remove));
+      f.corr.onchange=()=>{if(f.corr.checked)for(const other of cards)if(other!==entry)other.f.corr.checked=false;};
+      // Authors that were used before fill the whole card.
+      suggest(f.name,async query=>(await get('/svc/people?q='+encodeURIComponent(query))).people||[],
+        row=>[row.name,[row.org,row.city].filter(Boolean).join(', ')],fill);
+      suggest(f.org,async query=>(await get('/svc/institutions?q='+encodeURIComponent(query))).institutions||[],
+        row=>[row.name,[row.dept,row.city,row.country].filter(Boolean).join(', ')],
+        row=>{f.org.value=row.name;if(row.city)f.city.value=row.city;if(row.country)f.country.value=row.country;if(row.dept&&!f.dept.value)f.dept.value=row.dept;});
+      cards.push(entry);people.append(card);
+      return entry;
+    }
+    if(front.els)front.people.forEach((person,index)=>addCard(person,index));
+    const addAuthor=button('Weiteren Autor',()=>addCard({},undefined).f.name.focus());
+    view.body.append(grid,el('h3',{text:'Autorinnen und Autoren'}),
+      front.els?people:el('p',{class:'muted',text:'Autoren lassen sich hier bearbeiten, wenn das Manuskript die Elsevier-Vorlage (elsarticle mit frontmatter) nutzt. In anderen Vorlagen stehen sie im LaTeX-Text.'}),
+      front.els?addAuthor:null,
+      el('div',{class:'grid2'},field('Kurzfassung',abstract,true),field('Schlagwörter, mit Komma getrennt',keywords,true)),
+      el('p',{class:'muted',text:'LaTeX-Befehle in Titel und Kurzfassung bleiben erhalten. Geändert wird nur, was du hier änderst.'}));
+    view.actions.append(button('Übernehmen',async()=>{
+      const next={title:title.value,journal:journal.value,abstract:abstract.value,keywords:keywords.value,
+        people:cards.map(({f,origin})=>({origin,name:f.name.value,email:f.email.value.trim(),orcid:f.orcid.value.trim(),org:f.org.value.trim(),
+          dept:f.dept.value.trim(),city:f.city.value.trim(),country:f.country.value.trim(),corr:f.corr.checked}))};
+      const bad=next.people.find(person=>person.orcid&&!/^\d{4}-\d{4}-\d{4}-\d{3}[\dXx]$/.test(person.orcid));
+      if(bad){view.status.textContent='Die ORCID von '+(bad.name||'einem Autor')+' hat nicht die Form 0000-0000-0000-0000.';return;}
+      if(editor.value!==source){view.status.textContent='Der Text wurde inzwischen geändert. Bitte das Titelblatt neu öffnen.';return;}
+      let result;
+      try{result=tex.writeFront(source,next);}catch(error){view.status.textContent='Das Titelblatt konnte nicht geschrieben werden: '+error.message;return;}
+      view.close();
+      const changed=await setSource(result);
+      post('/svc/people',{people:next.people.filter(person=>person.name.trim()).map(({origin,corr,...person})=>person)}).catch(()=>{});
+      hint(changed?'Titelblatt übernommen.':'Am Titelblatt wurde nichts geändert.');
+    }),button('Abbrechen',()=>view.close()));
+    view.open();
+  }
+  const frontOpen=$('#front-open');
+  if(frontOpen)frontOpen.onclick=titlePage;
+  // The old dialog is replaced as a whole.
+  document.querySelector('dialog#front-dialog')?.remove();
+
+  // ------------------------------------------------------------ abbreviations
+  const ABBR_BLOCK=/\\section\*\{([^{}]*(?:Abbreviations|Abkürzungen|Abk\\"urzungen|Abkürzungsverzeichnis|Nomenclature)[^{}]*)\}\s*\\begin\{description\}([\s\S]*?)\\end\{description\}/i;
+  function abbreviations(){
+    const source=editor.value,existing=ABBR_BLOCK.exec(source);
+    const view=sheet('abbr-dialog','Abkürzungsverzeichnis');
+    const listed=new Map();
+    if(existing)for(const item of existing[2].matchAll(/\\item\[([^\]]*)\]\s*([^\n]*)/g))listed.set(tex.texToPlain(item[1]),tex.texToPlain(item[2]));
+    const key='abbr-list:'+(api.projectId||api.sourcePath()||'default');
+    let stored=[];try{stored=JSON.parse(localStorage.getItem(key)||'[]');}catch{}
+    const remembered=new Map(stored.map(row=>[row.abbr,row]));
+    const rows=new Map(),detected=new Map();
+    for(const {abbr,long} of tex.findAbbreviations(source)){
+      detected.set(abbr,long);
+      const kept=remembered.get(abbr)?.long||'';
+      rows.set(abbr,{abbr,long:kept||long,found:kept?long:'',use:existing?false:Boolean(kept||long)&&remembered.get(abbr)?.use!==false});
+    }
+    // An entry that is already in the list keeps its wording; what the text says is offered next to it.
+    for(const [abbr,long] of listed)rows.set(abbr,{abbr,long,use:true,found:detected.get(abbr)||''});
+    const body=el('tbody');
+    const addRow=row=>{
+      const use=el('input',{type:'checkbox',title:'Ins Verzeichnis aufnehmen'}),short=el('input',{type:'text'}),full=el('input',{type:'text',placeholder:'Langform eintragen'});
+      use.checked=row.use;short.value=row.abbr;full.value=row.long;
+      full.oninput=()=>{if(full.value.trim())use.checked=true;};
+      const offer=row.found&&row.found.toLowerCase()!==row.long.toLowerCase()
+        ?button('Im Text: '+row.found,()=>{full.value=row.found;offer.remove();},{title:'Diese Langform aus dem Text übernehmen',style:'white-space:normal;text-align:left;font-size:12px'}):null;
+      const line=el('tr',{},el('td',{},use),el('td',{style:'width:9em'},short),el('td',{},full),el('td',{style:'width:15em'},offer));
+      body.append(line);
+      return line;
+    };
+    [...rows.values()].sort((a,b)=>Number(b.use)-Number(a.use)||a.abbr.localeCompare(b.abbr)).forEach(addRow);
+    const heading=el('input',{type:'text'});
+    const german=/\\usepackage\[[^\]]*n?german[^\]]*\]\{babel\}/.test(source);
+    heading.value=existing?existing[1]:german?'Abkürzungen':'Abbreviations';
+    const place=el('select');
+    place.add(new Option('vor dem ersten Abschnitt','first'));
+    const sections=/\\section\*?\{/g;
+    let match;
+    while((match=sections.exec(source))){
+      const end=tex.closeBrace(source,match.index+match[0].length-1);
+      const name=tex.texToPlain(source.slice(match.index+match[0].length,end-1));
+      place.add(new Option('vor „'+name+'“','at:'+match.index));
+      sections.lastIndex=end;
+    }
+    place.add(new Option('am Ende des Dokuments','end'));
+    view.body.append(el('p',{class:'muted',text:'Gefunden im Text. Mit Haken kommt eine Zeile ins Verzeichnis. Die Langform lässt sich ändern.'}),
+      el('div',{style:'max-height:46vh;overflow:auto'},el('table',{class:'plain'},el('thead',{},el('tr',{},el('th',{text:''}),el('th',{text:'Abkürzung'}),el('th',{text:'Langform'}),el('th',{text:''}))),body)),
+      button('Zeile hinzufügen',()=>addRow({abbr:'',long:'',use:true}).querySelector('input[type=text]').focus()),
+      el('div',{class:'grid2',style:'margin-top:10px'},field('Überschrift',heading),existing?null:field('Einfügen',place)));
+    view.actions.append(button(existing?'Verzeichnis aktualisieren':'Verzeichnis einfügen',async()=>{
+      const all=[...body.children].map(line=>{
+        const [use,short,full]=line.querySelectorAll('input');
+        return {abbr:short.value.trim(),long:full.value.trim(),use:use.checked};
+      }).filter(row=>row.abbr);
+      localStorage.setItem(key,JSON.stringify(all));
+      const chosen=all.filter(row=>row.use&&row.long).sort((a,b)=>a.abbr.localeCompare(b.abbr));
+      const missing=all.filter(row=>row.use&&!row.long);
+      if(missing.length){view.status.textContent='Ohne Langform: '+missing.map(row=>row.abbr).join(', ')+'. Bitte eintragen oder den Haken entfernen.';return;}
+      if(editor.value!==source){view.status.textContent='Der Text wurde inzwischen geändert. Bitte den Dialog neu öffnen.';return;}
+      const block=chosen.length?'\\section*{'+heading.value.trim()+'}\n\\begin{description}\n'+
+        chosen.map(row=>'\\item['+tex.plainToTex(row.abbr)+'] '+tex.plainToTex(row.long)).join('\n')+'\n\\end{description}':'';
+      let next;
+      if(existing){
+        let end=existing.index+existing[0].length;
+        if(!block)while(source[end]==='\n')end++;
+        next=source.slice(0,existing.index)+block+source.slice(end);
+      }else{
+        if(!block){view.close();hint('Es ist keine Abkürzung ausgewählt.');return;}
+        let at=source.lastIndexOf('\\end{document}');
+        if(place.value==='first'){const first=source.search(/\\section\*?\{/);if(first>=0)at=first;}
+        else if(place.value.startsWith('at:'))at=Number(place.value.slice(3));
+        if(at<0)at=source.length;
+        next=source.slice(0,at)+block+'\n\n'+source.slice(at);
+      }
+      view.close();
+      const changed=await setSource(next,existing?existing.index:undefined);
+      hint(changed?(block?'Abkürzungsverzeichnis mit '+chosen.length+' Einträgen eingesetzt.':'Abkürzungsverzeichnis entfernt.'):'Das Verzeichnis war bereits aktuell.');
+    }),button('Abbrechen',()=>view.close()));
+    view.open();
+  }
+  const abbrOpen=$('#abbr-open');
+  if(abbrOpen)abbrOpen.onclick=abbreviations;
+  document.querySelector('dialog#abbr-dialog')?.remove();
+
+  // ------------------------------------------------------------ cross reference
+  function crossReference(){
+    const held=wordMode()?shared.currentSelection():{start:editor.selectionStart,end:editor.selectionEnd,source:editor.value};
+    if(!held){hint('Setze den Cursor an die Stelle, an der der Verweis stehen soll.');return;}
+    const source=editor.value;
+    const kinds={fig:'Abbildung',tab:'Tabelle',eq:'Formel',sec:'Abschnitt',app:'Anhang'};
+    const labels=[];
+    for(const match of source.matchAll(/\\label\{([^{}]+)\}/g)){
+      const before=source.slice(Math.max(0,match.index-1500),match.index);
+      const env=[...before.matchAll(/\\begin\{(figure|table|equation|align|flalign|gather|multline)\*?\}/g)].at(-1);
+      const closed=env&&before.indexOf('\\end{'+env[1],env.index)>=0;
+      const prefix=match[1].split(':')[0];
+      const kind=kinds[prefix]||(!closed&&env?(env[1]==='figure'?'Abbildung':env[1]==='table'?'Tabelle':'Formel'):'Abschnitt');
+      let text='';
+      if(kind==='Abschnitt'){
+        const head=[...before.matchAll(/\\(?:sub)*section\*?\{/g)].at(-1);
+        if(head)text=tex.texToPlain(before.slice(head.index+head[0].length,tex.closeBrace(before,head.index+head[0].length-1)-1));
+      }else{
+        const around=source.slice(Math.max(0,match.index-1200),match.index+1200);
+        const caption=/\\caption\{/.exec(around);
+        if(caption)text=tex.texToPlain(around.slice(caption.index+9,tex.closeBrace(around,caption.index+8)-1)).slice(0,90);
+      }
+      labels.push({label:match[1],kind,text});
+    }
+    const view=sheet('xref-dialog','Querverweis einfügen');
+    if(!labels.length){
+      view.body.append(el('p',{class:'muted',text:'Im Manuskript gibt es noch keine Marken. Abbildungen, Tabellen und Formeln bekommen eine Marke, sobald sie über Einfügen angelegt werden; im LaTeX-Text heißt sie \\label{…}.'}));
+      view.actions.append(button('Schließen',()=>view.close()));view.open();return;
+    }
+    const filter=el('input',{type:'search',placeholder:'Suchen …','aria-label':'Marken durchsuchen'});
+    const list=el('div',{class:'pick',style:'max-height:46vh;overflow:auto'});
+    const page=el('input',{type:'checkbox'});
+    const paint=()=>{
+      const query=filter.value.trim().toLowerCase();
+      list.replaceChildren(...labels.filter(row=>!query||(row.label+' '+row.kind+' '+row.text).toLowerCase().includes(query)).map(row=>{
+        const choice=button(row.kind+' · '+row.label,async()=>{
+          view.close();
+          const text=(page.checked?'\\pageref{':'\\ref{')+row.label+'}';
+          if(wordMode())await shared.editMarkup(held,{start:held.end,end:held.end,text,position:held.end+text.length});
+          else{editor.focus();editor.setRangeText(text,held.end,held.end,'end');editor.dispatchEvent(new Event('input',{bubbles:true}));}
+        });
+        if(row.text)choice.append(el('small',{text:row.text}));
+        return choice;
+      }));
+    };
+    filter.oninput=paint;paint();
+    view.body.append(filter,list,el('label',{},page,' Seitenzahl statt Nummer einsetzen'));
+    view.actions.append(button('Schließen',()=>view.close()));
+    view.open();filter.focus();
+  }
+
+  // ------------------------------------------------------------ export and cloud
+  let cloudListeners=[];
+  const tellCloud=target=>cloudListeners.forEach(listener=>listener(target));
+  const folderRow=(input,start)=>el('div',{style:'display:flex;gap:6px'},input,button('Ordner wählen …',async()=>{
+    try{const picked=(await post('/svc/pick-folder',{start:input.value||start||''})).folder;if(picked)input.value=picked;}
+    catch(error){hint(error.message);}
+  }));
+  async function exportFiles(){
+    const view=sheet('export-dialog','Exportieren');
+    const docParam=api.projectId?'?doc='+encodeURIComponent(api.projectId):'';
+    const downloadNow=async(endpoint,ext,label)=>{
+      view.status.textContent=label+' wird erstellt …';
+      try{
+        if(api.isDirty())await api.saveAll();
+        const res=await fetch(endpoint+docParam,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text:editor.value})});
+        if(!res.ok){const err=await res.json().catch(()=>({}));throw Error(err.message||'Download fehlgeschlagen.');}
+        const blob=await res.blob();
+        const url=URL.createObjectURL(blob);
+        const a=document.createElement('a');
+        a.href=url;a.download=(document.querySelector('#filename')?.textContent||'manuskript').replace(/[^a-z0-9äöüß_-]+/gi,'-').toLowerCase()+'.'+ext;
+        document.body.append(a);a.click();a.remove();
+        setTimeout(()=>URL.revokeObjectURL(url),4000);
+        view.status.textContent=label+' heruntergeladen.';
+      }catch(error){view.status.textContent=error.message;}
+    };
+    const folder=el('input',{type:'text',style:'flex:1',placeholder:'Ordner auf diesem Computer (nur Desktop)'});
+    folder.value=localStorage.getItem('shell-export-folder')||'';
+    const quick=el('div',{class:'studio-bar',style:'display:flex;gap:6px;flex-wrap:wrap;margin:8px 0'});
+    view.body.append(
+      el('p',{class:'muted',text:'Lädt das vollständige Projektpaket (.tex, .bib, Abbildungen, PDF und Word .docx) direkt im Browser herunter:'}),
+      el('div',{class:'tools',style:'margin-bottom:12px'},
+        button('Als ZIP herunterladen',()=>downloadNow('/project/export-zip','zip','ZIP-Paket'),{class:'primary'}),
+        button('Als Word (.docx) herunterladen',()=>downloadNow('/project/export-docx','docx','Word-Dokument (.docx)'))
+      ),
+      el('details',{},el('summary',{class:'muted',text:'Optional: In lokalen Computer-Ordner exportieren'}),
+        el('div',{style:'margin-top:8px'},folderRow(folder),quick,
+          button('In Ordner exportieren',async()=>{
+            if(!folder.value.trim()){view.status.textContent='Bitte einen Ordner wählen.';return;}
+            view.status.textContent='Wird exportiert …';
+            try{
+              if(api.isDirty())await api.saveAll();
+              const done=await post('/project/export',{folder:folder.value.trim()},'export-files');
+              localStorage.setItem('shell-export-folder',folder.value.trim());
+              view.status.textContent='Abgelegt in '+done.folder+': '+(done.files||[]).join(', ');
+            }catch(error){view.status.textContent=error.message;}
+          }))));
+    get('/svc/cloud').then(data=>{
+      for(const row of data.folders||[])quick.append(button(row.label,()=>{folder.value=row.path;},{title:row.path}));
+      if(!folder.value&&data.home)folder.placeholder=data.home;
+    }).catch(()=>{});
+    view.actions.append(button('Schließen',()=>view.close()));
+    view.open();
+  }
+  async function openOrCreateProject(mode='open'){
+    const view=sheet('project-dialog',mode==='new'?'Neues Manuskript anlegen':'Projekt öffnen oder hochladen');
+    const nameInput=el('input',{type:'text',placeholder:'z. B. Energiewende 2040'});
+    const fileInput=el('input',{type:'file',multiple:true,accept:'.tex,.bib,.docx,.zip,.png,.jpg,.jpeg'});
+    const readAsDataUrl=file=>new Promise((resolve,reject)=>{
+      const reader=new FileReader();
+      reader.onerror=()=>reject(new Error('Datei konnte nicht gelesen werden.'));
+      reader.onload=()=>resolve(String(reader.result||''));
+      reader.readAsDataURL(file);
+    });
+    const newSection=el('div',{},
+      el('h3',{text:'Neues leeres LaTeX-Manuskript'}),
+      field('Projektname',nameInput,true),
+      el('div',{class:'tools',style:'margin-top:6px'},button('Leeres Manuskript erstellen',async()=>{
+        const name=nameInput.value.trim()||'Neues Manuskript';
+        view.status.textContent='Projekt wird erstellt …';
+        try{
+          if(api.isDirty())await api.saveAll();
+          const created=await post('/project/new',{name},'new-project');
+          view.close();
+          location.assign('/?ansicht=manuskript&doc='+encodeURIComponent(created.project)+(wordMode()?'&mode=word':''));
+        }catch(error){view.status.textContent=error.message;}
+      },{class:mode==='new'?'primary':''})));
+    const uploadSection=el('div',{style:'margin-top:12px'},
+      el('h3',{text:'Dateien hochladen (.tex, .bib, .docx, .zip, Bilder)'}),
+      el('p',{class:'muted',text:'Wähle eine .tex-Datei (optional samt .bib und Bildern), ein .docx-Dokument oder ein Projekt-.zip.'}),
+      fileInput,
+      el('div',{class:'tools',style:'margin-top:8px'},button('Hochladen & öffnen',async()=>{
+        if(!fileInput.files.length){view.status.textContent='Bitte zuerst mindestens eine Datei auswählen.';return;}
+        view.status.textContent='Dateien werden hochgeladen …';
+        try{
+          if(api.isDirty())await api.saveAll();
+          const files=[];
+          for(const f of fileInput.files){
+            const dataUrl=await readAsDataUrl(f);
+            files.push({name:f.name,base64:dataUrl});
+          }
+          const uploaded=await post('/project/upload',{name:nameInput.value.trim(),files},'upload-project');
+          view.close();
+          location.assign('/?ansicht=manuskript&doc='+encodeURIComponent(uploaded.project)+(wordMode()?'&mode=word':''));
+        }catch(error){view.status.textContent=error.message;}
+      },{class:mode==='new'?'':'primary'})));
+    view.body.append(mode==='new'?newSection:uploadSection,mode==='new'?uploadSection:newSection);
+    view.actions.append(button('Schließen',()=>view.close()));
+    view.open();
+    if(mode==='new')nameInput.focus();
+  }
+  async function cloud(focusTarget=''){
+    const view=sheet('cloud-dialog','Cloud & Google Drive');
+    const folder=el('input',{type:'text',style:'flex:1',placeholder:'Ordner in OneDrive, Dropbox, Google Drive …'});
+    const auto=el('input',{type:'checkbox'});
+    const quick=el('div',{style:'display:flex;gap:6px;flex-wrap:wrap;margin:8px 0'});
+    const who=$('#github-who')?.textContent||'GitHub nicht verbunden';
+
+    // --- Google Drive Cloud Integration (Client-side OAuth, in-memory token only) ---
+    const gdriveSection=el('section',{class:'drive-box'});
+    const gdriveHead=el('div',{class:'drive-head'},el('h3',{text:'Google Drive'}));
+    const gdriveAuthArea=el('div',{class:'drive-auth'});
+    const gdriveControls=el('div',{hidden:true});
+    const gdriveSearch=el('input',{type:'search',placeholder:'In Google Drive suchen (.tex, .bib, .docx, Google Docs) …','aria-label':'Google Drive durchsuchen'});
+    const gdriveList=el('div',{class:'drive-list'});
+    const gdriveConfirmBox=el('div',{class:'overwrite-confirm',hidden:true});
+    const gdriveStatus=el('p',{class:'muted'});
+
+    const readBlobAsDataUrl=blob=>new Promise((resolve,reject)=>{
+      const reader=new FileReader();
+      reader.onerror=()=>reject(new Error('Datei konnte nicht gelesen werden.'));
+      reader.onload=()=>resolve(String(reader.result||''));
+      reader.readAsDataURL(blob);
+    });
+    const safeBaseSlug=()=>(document.querySelector('#filename')?.textContent||'manuskript').replace(/[^a-z0-9äöüß_-]+/gi,'-').replace(/^-|-$/g,'').toLowerCase()||'manuskript';
+
+    let gdriveMod=null,unsubDrive=null;
+    async function paintDriveFiles(term=''){
+      if(!gdriveMod)return;
+      gdriveList.replaceChildren(el('p',{class:'muted',text:'Dateien werden aus Google Drive geladen …'}));
+      try{
+        const files=await gdriveMod.listDriveFiles(term);
+        if(!files.length){
+          gdriveList.replaceChildren(el('p',{class:'muted',text:'Keine passenden Dateien in Google Drive gefunden.'}));
+          return;
+        }
+        gdriveList.replaceChildren(...files.slice(0,20).map(file=>{
+          const isDoc=file.mimeType==='application/vnd.google-apps.document';
+          const ext=isDoc?'Google Doc':(file.name.split('.').pop()||'Datei').toUpperCase();
+          const when=file.modifiedTime?new Date(file.modifiedTime).toLocaleDateString('de-AT',{day:'2-digit',month:'2-digit',year:'2-digit'}):'';
+          const openBtn=button('Öffnen',async()=>{
+            openBtn.disabled=true;
+            gdriveStatus.textContent='Lade „'+file.name+'“ aus Google Drive …';
+            try{
+              if(api.isDirty())await api.saveAll();
+              const downloaded=await gdriveMod.downloadDriveFile(file);
+              const dataUrl=await readBlobAsDataUrl(downloaded.blob);
+              const baseName=downloaded.name.replace(/\.[^.]+$/,'');
+              const uploaded=await post('/project/upload',{name:baseName,files:[{name:downloaded.name,base64:dataUrl}]},'upload-project');
+              view.close();
+              location.assign('/?ansicht=manuskript&doc='+encodeURIComponent(uploaded.project)+(wordMode()?'&mode=word':''));
+            }catch(error){
+              openBtn.disabled=false;
+              gdriveStatus.textContent=error.message;
+            }
+          });
+          return el('div',{class:'drive-row'},
+            el('div',{class:'drive-meta'},
+              el('strong',{text:file.name}),
+              el('span',{class:'muted',text:[ext,when].filter(Boolean).join(' · ')})),
+            openBtn);
+        }));
+      }catch(error){
+        gdriveList.replaceChildren();
+        gdriveStatus.textContent=error.message;
+      }
+    }
+
+    async function startDriveSync(){
+      if(!gdriveMod)return;
+      gdriveConfirmBox.hidden=true;
+      gdriveConfirmBox.replaceChildren();
+      gdriveStatus.textContent='Prüfe Zielordner „Manuskript Editor“ in Google Drive …';
+      try{
+        if(api.isDirty())await api.saveAll();
+        const slug=safeBaseSlug();
+        const filesToSync=[
+          {name:slug+'.tex',content:new Blob([editor.value],{type:'text/x-tex'}),mimeType:'text/x-tex'},
+        ];
+        const docParam=api.projectId?'?doc='+encodeURIComponent(api.projectId):'';
+        try{
+          const docxRes=await fetch('/project/export-docx'+docParam,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text:editor.value})});
+          if(docxRes.ok){
+            const docxBlob=await docxRes.blob();
+            filesToSync.push({name:slug+'.docx',content:docxBlob,mimeType:'application/vnd.openxmlformats-officedocument.wordprocessingml.document'});
+          }
+        }catch{}
+        const plan=await gdriveMod.planDriveSync(filesToSync);
+        const existing=plan.items.filter(item=>Boolean(item.existing));
+        if(existing.length){
+          gdriveStatus.textContent='';
+          gdriveConfirmBox.hidden=false;
+          gdriveConfirmBox.replaceChildren(
+            el('strong',{text:'Vorhandene Dateien in Google Drive überschreiben?'}),
+            el('p',{class:'muted',text:'Im Ordner „Manuskript Editor“ existieren bereits: '+existing.map(i=>i.name).join(', ')+'.'}),
+            el('div',{class:'tools'},
+              button('Überschreiben bestätigen',async()=>{
+                gdriveConfirmBox.hidden=true;
+                gdriveStatus.textContent='Synchronisiere mit Google Drive …';
+                try{
+                  const done=await gdriveMod.executeDriveSync(plan.items);
+                  gdriveStatus.replaceChildren(document.createTextNode('In Google Drive gesichert: '+done.map(d=>d.name).join(', ')+' '));
+                  if(done[0]?.webViewLink)gdriveStatus.append(el('a',{href:done[0].webViewLink,target:'_blank',rel:'noopener noreferrer',text:'Öffnen'}));
+                  paintDriveFiles(gdriveSearch.value);
+                }catch(error){gdriveStatus.textContent=error.message;}
+              },{class:'primary'}),
+              button('Abbrechen',()=>{gdriveConfirmBox.hidden=true;gdriveStatus.textContent='Sicherung nach Google Drive abgebrochen.';})));
+          return;
+        }
+        const done=await gdriveMod.executeDriveSync(plan.items);
+        gdriveStatus.replaceChildren(document.createTextNode('Neu in Google Drive gesichert: '+done.map(d=>d.name).join(', ')+' '));
+        if(done[0]?.webViewLink)gdriveStatus.append(el('a',{href:done[0].webViewLink,target:'_blank',rel:'noopener noreferrer',text:'Öffnen'}));
+        paintDriveFiles(gdriveSearch.value);
+      }catch(error){
+        gdriveStatus.textContent=error.message;
+      }
+    }
+
+    gdriveControls.append(
+      el('div',{style:'display:flex;gap:6px;margin:8px 0'},
+        button('Aktuelles Manuskript nach Drive sichern',startDriveSync,{class:'primary'}),
+        button('Dateiliste aktualisieren',()=>paintDriveFiles(gdriveSearch.value))),
+      gdriveConfirmBox,
+      el('div',{style:'display:flex;gap:6px;margin:8px 0'},gdriveSearch,button('Suchen',()=>paintDriveFiles(gdriveSearch.value))),
+      gdriveList
+    );
+    gdriveSearch.addEventListener('keydown',event=>{if(event.key==='Enter'){event.preventDefault();paintDriveFiles(gdriveSearch.value);}});
+    gdriveSection.append(gdriveHead,gdriveAuthArea,gdriveControls,gdriveStatus);
+
+    const renderDriveAuth=state=>{
+      gdriveAuthArea.replaceChildren();
+      gdriveControls.hidden=!state?.signedIn;
+      if(!gdriveMod)return;
+      if(state?.signedIn){
+        gdriveAuthArea.append(
+          el('div',{style:'display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap'},
+            el('span',{class:'muted',text:'Angemeldet als '+(state.user?.email||state.user?.name||'Google-Konto')}),
+            button('Abmelden',()=>{gdriveMod.signOutGoogleDrive();gdriveList.replaceChildren();gdriveConfirmBox.hidden=true;gdriveStatus.textContent='Von Google Drive abgemeldet.';})));
+        paintDriveFiles(gdriveSearch.value);
+      }else{
+        if(state?.needsToken){
+          gdriveAuthArea.append(el('p',{class:'muted',text:'Bitte Google-Anmeldung bestätigen, um Drive-Dateien zu lesen oder zu sichern.'}));
+        }
+        gdriveAuthArea.append(gdriveMod.createGoogleSignInButton(async()=>{
+          gdriveStatus.textContent='Google-Anmeldung läuft …';
+          try{
+            await gdriveMod.signInGoogleDrive();
+            gdriveStatus.textContent='Mit Google Drive verbunden.';
+          }catch(error){gdriveStatus.textContent=error.message;}
+        }));
+      }
+    };
+
+    view.body.append(
+      gdriveSection,
+      el('h3',{text:'Lokaler Cloud-Ordner (OneDrive, Dropbox, Desktop-Drive)'}),
+      el('p',{class:'muted',text:'Das Manuskript wird in einen Ordner kopiert, den dein Cloud-Dienst auf diesem Computer abgleicht. Der Abgleich läuft vom Manuskript in den Cloud-Ordner.'}),
+      folderRow(folder),quick,el('label',{},auto,' Bei jedem Speichern abgleichen'),
+      el('h3',{text:'GitHub'}),el('p',{class:'muted',text:who}),
+      el('div',{style:'display:flex;gap:6px'},button('GitHub verbinden',()=>{view.close();$('#github-connect')?.click();}),button('Auf GitHub veröffentlichen',()=>{view.close();$('#open-github')?.click();})));
+
+    let home='';
+    get('/svc/cloud').then(data=>{
+      home=data.home||'';
+      folder.value=data.target?.folder||'';auto.checked=Boolean(data.target?.auto);
+      if(!(data.folders||[]).length)quick.append(el('span',{class:'muted',text:'Auf diesem Computer wurde kein Cloud-Ordner gefunden. Jeder andere Ordner geht auch.'}));
+      for(const row of data.folders||[])quick.append(button(row.label,async()=>{
+        try{const picked=(await post('/svc/pick-folder',{start:row.path})).folder;if(picked)folder.value=picked;}catch(error){view.status.textContent=error.message;}
+      },{title:'Unterordner in '+row.path+' wählen'}));
+    }).catch(error=>{view.status.textContent=error.message;});
+
+    view.actions.append(button('Ordner-Abgleich starten',async()=>{
+      if(!folder.value.trim()){view.status.textContent='Bitte einen lokalen Ordner wählen.';return;}
+      view.status.textContent='Wird abgeglichen …';
+      try{
+        const target=(await post('/svc/sync',{folder:folder.value.trim(),auto:auto.checked})).target;
+        tellCloud(target);
+        if(api.isDirty())await api.saveAll();
+        const done=await post('/svc/sync-now',{});
+        view.status.textContent='Abgeglichen um '+done.time+': '+(done.files||[]).length+' Dateien in '+done.folder;
+      }catch(error){view.status.textContent=error.message;}
+    }),button('Ordner-Abgleich beenden',async()=>{
+      try{await post('/svc/sync',{folder:'',auto:false});tellCloud(null);folder.value='';auto.checked=false;view.status.textContent='Der Abgleich ist beendet. Die Dateien im Cloud-Ordner bleiben liegen.';}
+      catch(error){view.status.textContent=error.message;}
+    }),button('Schließen',()=>view.close()));
+
+    view.dialog.addEventListener('close',()=>{if(unsubDrive)unsubDrive();});
+    view.open();
+    if(focusTarget==='gdrive')gdriveSection.scrollIntoView({block:'start'});
+
+    import('/writing/gdrive.mjs').then(async mod=>{
+      gdriveMod=mod;
+      const ready=await mod.initGoogleDrive();
+      if(!ready.configured){
+        gdriveStatus.textContent=ready.reason||'Google Drive OAuth ist in dieser lokalen Installation nicht eingerichtet.';
+        return;
+      }
+      unsubDrive=mod.subscribeDriveAuth(renderDriveAuth);
+      renderDriveAuth(mod.getDriveAuthState());
+    }).catch(error=>{
+      gdriveStatus.textContent=error.message||'Google Drive Modul konnte nicht geladen werden.';
+    });
+  }
+
+  // ------------------------------------------------------------ journal templates
+  let templates=[],lastTemplate='';
+  const stateOf=row=>!row.installed?'Klasse nicht installiert':row.missing?.length?'Paket fehlt: '+row.missing.join(', '):'';
+  async function loadTemplates(){
+    const select=$('#word-page-layout');
+    try{
+      const data=await get('/svc/templates');
+      templates=data.templates||[];
+      if(select){
+        select.replaceChildren(new Option('Vorschau als …',''),...templates.map(row=>{
+          const option=new Option(row.label+(stateOf(row)?' ('+stateOf(row)+')':''),row.id);
+          option.disabled=Boolean(stateOf(row));
+          return option;
+        }));
+        select.title='Zeigt das Manuskript rechts in der gewählten Vorlage. Die Datei bleibt dabei unverändert.';
+      }
+      const reset=$('#template-reset');
+      if(reset)reset.hidden=!data.backup;
+    }catch(error){hint(error.message);}
+  }
+  document.addEventListener('manuscript-template',event=>{if(event.detail?.template)lastTemplate=event.detail.template;});
+  async function applyTemplate(){
+    if(!templates.length)await loadTemplates();
+    const view=sheet('template-dialog','Vorlage übernehmen');
+    const select=el('select');
+    for(const row of templates){
+      const option=new Option(row.label+(stateOf(row)?' ('+stateOf(row)+')':''),row.id);
+      option.disabled=Boolean(stateOf(row));select.add(option);
+    }
+    if(lastTemplate)select.value=lastTemplate;
+    view.body.append(el('p',{class:'muted',text:'Stellt das Manuskript auf die Vorlage um: Dokumentklasse, Titelblatt und Literaturstil werden angepasst, der Text bleibt. Der bisherige Stand wird gesichert und lässt sich mit „Zurücksetzen“ wiederherstellen.'}),
+      el('div',{class:'grid2'},field('Vorlage',select,true)),
+      el('p',{class:'muted',text:'Die Vorlage einer Zeitschrift fehlt? Lade sie von der Seite der Zeitschrift (zip, cls oder tex) und lies sie über „Vorlage importieren“ ein.'}));
+    view.actions.append(button('Übernehmen',async()=>{
+      if(!select.value){view.status.textContent='Bitte eine Vorlage wählen.';return;}
+      view.status.textContent='Wird umgestellt …';
+      try{
+        const done=await post('/svc/template-apply',{text:editor.value,template:select.value});
+        view.close();
+        await setSource(done.text,0);
+        document.dispatchEvent(new CustomEvent('manuscript-template',{detail:{template:''}}));
+        const reset=$('#template-reset');if(reset)reset.hidden=false;
+        hint('Vorlage übernommen'+(done.copied?.length?', kopiert: '+done.copied.join(', '):'')+'. Mit „PDF aktualisieren“ entsteht das neue PDF.');
+      }catch(error){view.status.textContent=error.message;}
+    }),button('Vorlage importieren',async()=>{await importTemplate();view.close();applyTemplate();}),button('Abbrechen',()=>view.close()));
+    view.open();
+  }
+  async function importTemplate(){
+    return new Promise(resolve=>{
+      const picker=el('input',{type:'file',accept:'.zip,.cls,.tex'});
+      picker.onchange=async()=>{
+        const file=picker.files?.[0];
+        if(!file){resolve();return;}
+        hint('Vorlage wird eingelesen …');
+        try{
+          const base64=await new Promise((res,rej)=>{
+            const reader=new FileReader();
+            reader.onerror=()=>rej(new Error('Datei konnte nicht gelesen werden.'));
+            reader.onload=()=>res(String(reader.result||''));
+            reader.readAsDataURL(file);
+          });
+          const done=await post('/svc/template-import',{filename:file.name,base64},'import-template');
+          await loadTemplates();
+          lastTemplate=done.id;
+          hint(done.label+' ist eingelesen ('+done.files+' Dateien) und steht jetzt in der Vorlagenliste.');
+        }catch(error){hint(error.message);}
+        resolve();
+      };
+      picker.click();
+    });
+  }
+  async function resetTemplate(){
+    if(!confirm('Das Manuskript wird auf den Stand vor der Vorlagenänderung zurückgesetzt. Änderungen am Text seit der Umstellung gehen dabei verloren.'))return;
+    try{
+      const done=await post('/svc/template-reset',{});
+      await setSource(done.text,0);
+      const reset=$('#template-reset');if(reset)reset.hidden=true;
+      hint('Der Stand vor der Vorlagenänderung ist wiederhergestellt.');
+    }catch(error){hint(error.message);}
+  }
+
+  // ------------------------------------------------------------ build log
+  async function buildLog(){
+    const view=sheet('buildlog-dialog','Build-Protokoll');
+    const lead=el('p');
+    const log=el('pre',{style:'max-height:50vh;overflow:auto;white-space:pre-wrap;background:#f6f8f7;padding:8px;border-radius:4px'});
+    lead.textContent=$('#state')?.textContent||'Protokoll wird geladen …';
+    log.textContent='Wird geladen …';
+    view.body.append(lead,log);
+    view.actions.append(button('PDF neu erstellen',()=>{view.close();$('#update')?.click();}),button('Schließen',()=>view.close()));
+    view.open();
+    try{
+      const text=(await get('/build-log')).log||'';
+      const blob=($('#state')?.textContent||'')+'\n'+text;
+      const rules=[['Undefined control sequence','Ein Befehl ist unbekannt. Die Zeile mit dem Ausrufezeichen zeigt ihn.'],
+        ['not found','Eine Datei fehlt, meist eine Abbildung oder die Literatur.'],
+        ['Missing $','Ein Unterstrich oder ein Dach steht im Text. Eine Formel steht zwischen Dollarzeichen.'],
+        ['Misplaced alignment tab','Ein & steht außerhalb einer Tabelle.'],
+        ['Emergency stop','LaTeX ist an der genannten Zeile stehen geblieben.']];
+      const known=rules.find(([needle])=>blob.includes(needle));
+      const bang=text.split(/\r?\n/).map(line=>line.trim()).find(line=>line.startsWith('!'));
+      lead.textContent=known?known[1]:bang?'PDF nicht erstellt. '+bang.replace(/^!\s*/,''):($('#state')?.textContent||'Protokoll des letzten Laufs.');
+      log.textContent=text||'Zum letzten Lauf liegt kein Protokoll vor.';
+      log.scrollTop=log.scrollHeight;
+    }
+    catch(error){log.textContent=error.message;}
+  }
+
+  return {titlePage,abbreviations,crossReference,exportFiles,openOrCreateProject,cloud,applyTemplate,importTemplate,resetTemplate,buildLog,
+    onCloud(listener){cloudListeners.push(listener);},
+    ready(){
+      loadTemplates();
+      get('/svc/cloud').then(data=>tellCloud(data.target)).catch(()=>{});
+    }};
+}

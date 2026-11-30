@@ -1,0 +1,1057 @@
+\documentclass[11pt]{amsart}
+
+
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb}
+\usepackage{microtype}
+\usepackage{xurl}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{longtable}
+\usepackage{multirow}
+\usepackage{ragged2e}
+\usepackage{graphicx}
+\usepackage{placeins}
+
+% Keep figures compact and allow explanatory text on the same page.
+\renewcommand{\topfraction}{0.86}
+\renewcommand{\bottomfraction}{0.75}
+\renewcommand{\textfraction}{0.12}
+\renewcommand{\floatpagefraction}{0.90}
+
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{C}[1]{>{\centering\arraybackslash}p{#1}}
+
+\graphicspath{{../Figures/Paper/}}
+
+\newcommand{\draftnote}[1]{%
+  \textcolor{red!70!black}{\textbf{[draft --- not paper evidence]} #1}%
+}
+
+
+
+\usepackage[numbers]{natbib}
+\microtypesetup{expansion=false}
+\begin{document}
+\title{Surrogate-assisted multi-objective optimization of multi-energy systems using NSGA-III: Cost, resilience and environmental footprint trade-offs under local and regional procurement}
+\author{\parbox{0.93\linewidth}{\centering Philipp Groiss, Jos\'{e} Baptista, Tiago Pinto\\
+\textit{University of Applied Sciences Technikum Wien, Department of Industrial Engineering, Vienna, Austria}\\
+\textit{UTAD, INESC TEC, Department of Engineering, Vila Real, Portugal}\\
+\texttt{\detokenize{philipp.thunshirn@technikum-wien.at}}}}
+\date{}
+\maketitle
+\begin{abstract}
+This paper presents modeling outcomes of sector-coupled multi-energy system (MES) scenarios comparing two supply scopes: one restricted to the city´s boundaries of Vienna and one with an additional procurement area of surrounding regions. Overall, 24 installed renewable generation and storage technologies are evaluated
+with an hourly PyPSA-based multi-objective optimization (MOO) dispatch model that minimizes annualised system cost, worst-event energy not served (ENS), and the prospective Environmental Footprint (EF) ~3.1 single score using the Non-dominated sorting genetic algorithm (NSGA-III) and surrogate-assisted candidate search.
+
+
+  
+
+The results reveal the trade-offs between these three objectives and how the two supply scopes affect the resulting system design. Increasing the renewable supply scope through regional procurement lowers the ENS at a given cost by
+20--75\,GWh and the cost at a given ENS by 0.3--0.5\,bn\,EUR/a. The
+EF differs by less than 5\,\% between the two supply
+scopes with the lowest EF designs being more import-oriented. In both supply scopes, designs with very low ENS use significantly more hydrogen for long-term storage of summer surplus electricity in winter months. A sensitivity analysis is performed using different weather years, import-price data, technology-specific cost
+assumptions and prospective life-cycle scenarios, leaving the ranking of the designs unchanged. Key messages of this study are that reducing ENS requires higher system costs and a larger EF, while regional procurement achieves a given ENS level at lower cost with only small differences in EF between the supply scopes.
+
+
+\end{abstract}
+\noindent\textbf{Keywords:} multi-energy system ;
+Vienna ;
+PyPSA ;
+Pareto front ;
+energy not served ;
+life-cycle assessment ;
+regional energy procurement ;
+transformation path
+
+
+\section*{Abbreviations}
+\begin{description}
+\item[CHP] combined heat and power
+\item[COP] is its efficiency or coefficient of performance
+\item[DHW] domestic hot water
+\item[EF] and the prospective Environmental Footprint
+\item[ENS] worst-event energy not served
+\item[HP] heating and industry through heat pumps
+\item[LHV] MWh
+\item[MAE] and mean absolute error
+\item[MES] presents modeling outcomes of sector-coupled multi-energy system
+\item[MOO] evaluated with an hourly PyPSA-based multi-objective optimization
+\item[P2G] and power-to-gas
+\item[PV] electricity fed into the grid for photovoltaic
+\end{description}
+
+\section{Introduction}
+
+
+
+\subsection{Relevance}
+
+Global energy consumption and
+70\% of greenhouse-gas emissions, while their share of the world population is
+projected to increase from 56\% today to approximately 70\% by 2050
+\cite{IEA2024UrbanTransitions}. At the same time, the electrification of
+transport, heating and industry through heat pumps (HP), electric vehicles (EVs) and
+power-to-gas (P2G) technologies is expected to increase the share of electricity in final energy demand from 21\% today to 30--50\% in the year 2050
+\cite{IEA2025WorldEnergyOutlook,IEA2025BiogasOutlook,IEA2023WorldEnergyOutlook}. Expansion of renewable electricity supply is therefore of utmost importance in urban decarbonisation strategies.
+
+Austria's capital, Vienna, has committed to meeting its final energy demand from renewable sources by 2040 with a projected electricity demand increase from 9.6~TWh to 15.5~TWh. \cite{StadtWien2022ClimateRoadmap}. However, the city combines high electricity, heat, cooling and mobility demand with limited space for local renewable generation. The Current current decarbonisation pathway assigns only about 4.2~TWh to generation within the administrative boundaries of Vienna, whereas nearly three quarters of projected electricity demand would be supplied by imports \cite{StadtWien2022ClimateRoadmap}. Vienna's transition to renewable energy sources therefore depends not only on local decarbonisation measures, but also on how renewable supply outside its administrative boundary is accessed and integrated.
+
+This dependence becomes particularly consequential in a sector-coupled multi-energy system (MES). Future transport and heating services  will draw on the same electricity system and will be exposed to the same weather-dependent and geopolitical supply conditions. Although integrated planning can exploit substantial cross-sectoral flexibility, hence, price reductions, it can also propagate capacity shortages and disturbances in the electricity sector to other essential energy
+services such as heating and mobility \cite{Mancarella2014,Lund2017,Brown2018Sector}. Capacity-expansion decisions must therefore be assessed not only by their cost, but also by the unserved demand during severe supply disruptions.
+
+Extending the energy procurement area
+can mitigate unserved energy by providing access to abundant and more diverse sources of renewable energy in
+surrounding regions. This creates an alternative to meeting seasonal adequacy
+primarily through local storage. Although hydrogen can store locally generated renewable
+electricity over long periods by transferring summer surpluses to winter
+deficits, it still is characterized by high investment costs and conversion losses, making local green hydrogen an expensive storage technology \cite{IEA2025HydrogenRoadmap}. Regional procurement may instead secure additional renewable supply, potentially delivering a comparable reduction in unserved energy.
+
+However, renewable capacity addition is not necessarily environmentally preferable. Although wind, PV and storage technologies avoid fuel combustion during operation, parts of their environmental burden are shifted towards material production, infrastructure and upstream supply chains. To provide a comprehensive viewpoint, the overall environmental footprint (EF) of their life-cycle environmental impacts must be compared with impacts of the imports they displace. 
+
+\subsection{Research aims}
+Using the Non-dominated sorting genetic algorithm (NSGA-III) and surrogate-assisted candidate search, this paper models the Vienna's sector-coupled 2040 energy system under two scopes: renewable energy supply restricted to the municipal area of Vienna and an additional regional
+procurement scope of surrounding regions. Analyzing the trade-offs between cost, resilience, and environmental impacts, we ask (i) how much worst-event ENS is accepted by the least-cost
+design when new supply capacity is restricted to Vienna and when renewable
+generation and storage in neighbouring regions can additionally be procured;
+(ii) how annualised system cost and life-cycle EF change as ENS is
+reduced; (iii) whether the Pareto front contains a knee region
+in which ENS can be reduced substantially at low additional costs and
+environmental impacts; and (iv) how access to regional resources
+shifts these trade-offs and the resulting optimal system design.
+
+In the following sections, we give a brief overview on related literature in that field, explain the modeling approach and data sources, show the modeling results including the sensitivity analysis, and critically discuss the main outcomes and methodological limitations.
+
+\section{Related work of multi-objective optimization of multi-energy systems}
+
+
+
+
+MES combine the supply of electricity, heat, cooling
+, and fuels within a common system model, with recent applications
+covering buildings \cite{Han2024,Schmid2023Autarky}, campuses
+\cite{Bahlawan2021}, neighbourhoods \cite{Srinivasan2025Trilemma}
+and regional systems \cite{Tangi2025,Terlouw2025Autonomy}. Multi-objective optimisation (MOO) is frequently used to evaluate MES designs against several conflicting
+criteria, resulting in a set of non-dominated solutions along the Pareto front \cite{Terlouw2023,Srinivasan2025Trilemma,Tangi2025}. Within this set, an improvement in one objective requires a deterioration in at least one other objective.
+
+ 
+
+\begin{table}[!htbp]
+\centering
+\caption{Selected recent studies on MES design.}
+\label{tab:recent_mes_moo}
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\renewcommand{\arraystretch}{1.15}
+\begin{tabularx}{\linewidth}{@{}p{0.16\linewidth}p{0.20\linewidth}p{0.24\linewidth}X@{}}
+\toprule
+Study & System / case & Optimisation criteria & Method and investigated aspects \\
+\midrule
+Bahlawan et al.\ (2021) \cite{Bahlawan2021}
+& University campus, Parma
+& Total costs and life-cycle fossil cumulative energy demand
+& Weighted objective; surrogate-based design and dynamic programming for
+one-year operation. Joint capacity and operating-strategy optimisation. \\
+\addlinespace
+Schmid and Behrendt (2023) \cite{Schmid2023Autarky}
+& Residential PV systems with seasonal hydrogen storage
+& Costs and electricity fed into the grid
+& Genetic multi-objective sizing; 15-min simulation over ten years.
+Assessment of energy autarky across building types and locations. \\
+\addlinespace
+Terlouw et al.\ (2023) \cite{Terlouw2023}
+& Residential, industrial and mobility demand
+& Costs and life-cycle GHG emissions
+& MILP for technology selection, sizing and operation. Additional
+life-cycle impacts are assessed beyond the GHG objective. \\
+\addlinespace
+Han et al.\ (2024) \cite{Han2024}
+& Grid-connected building MES
+& Total cost including monetised life-cycle environmental impacts
+& MILP with carbon pricing. Joint capacity and operation optimisation;
+comparison with a fixed grid-electricity supply pattern. \\
+\addlinespace
+Tangi and Amaranto (2025) \cite{Tangi2025}
+& Synthetic regional case based on Sardinia
+& Costs, CO$_2$, particulate emissions and energy independence
+& CALLIOPE coupled with evolutionary search over objective weights.
+Comparison of seven algorithms and economic and climatic scenarios. \\
+\addlinespace
+Srinivasan et al.\ (2025) \cite{Srinivasan2025Trilemma}
+& Swiss neighbourhood; electricity and heat
+& Annual costs, life-cycle GHG emissions and expected energy not served
+& Multi-objective MILP with augmented $\varepsilon$-constraint method.
+Sizing and operation under nominal conditions and single-component failures. \\
+\addlinespace
+Terlouw et al.\ (2025) \cite{Terlouw2025Autonomy}
+& Regional MES in Crete
+& Costs and life-cycle GHG emissions
+& MILP; comparison of grid-connected and off-grid configurations.
+Assessment of installation restrictions and environmental effects of autonomy. \\
+\addlinespace
+Zhang et al.\ (2026) \cite{Zhang2026Surrogate}
+& Residential electricity and hot-water supply with multiple storage types
+& Annual total cost and annual electricity exchange with the grid
+& Surrogate-assisted NSGA-II and two-stage rolling-horizon operation over
+one year. Surrogate updates use additional operational optimisation results. \\
+\bottomrule
+\end{tabularx}
+
+\end{table}
+
+Table~\ref{tab:recent_mes_moo} compares previous literature in that field. For example, Bahlawan et al.\ minimise total
+investment and operating costs and life-cycle fossil cumulative energy
+demand for an electricity, heating and cooling system at the University of
+Parma. They use a radial-basis-function surrogate
+optimisation for capacity design and dynamic programming for operation
+\cite{Bahlawan2021}. Srinivasan et al.\ minimise annual costs, life-cycle
+greenhouse-gas emissions and ENS for a Swiss
+neighbourhood electricity and heating system, using a mixed-integer linear
+model with an augmented $\varepsilon$-constraint method
+\cite{Srinivasan2025Trilemma}. Tangi and Amaranto compare seven evolutionary
+algorithms, including NSGA-II and NSGA-III, to optimise
+costs, CO$_2$ emissions, particulate emissions and energy independence in a regional electricity and heating system in Sardinia, Italy
+\cite{Tangi2025}.
+
+
+
+Schmid and Behrendt minimise costs and electricity fed into the grid for
+photovoltaic (PV)-based systems with hydrogen
+storage. They use a genetic multi-objective algorithm to assess energy autarky across building types \cite{Schmid2023Autarky}. Terlouw et al.\ minimise costs and life-cycle greenhouse-gas emissions for
+MES using
+mixed-integer linear programming for assessing comprehensive life-cycle environmental impacts \cite{Terlouw2023}. Han et al.\ minimise total system cost, including life-cycle
+environmental impacts, for a grid-connected building MES \cite{Han2024}.
+Huang et al.\ represent a pipe-network storage and building
+thermal inertia in an urban resilience-oriented planning model
+\cite{Huang2022ResiliencePlanning} and Jiang et al.\ combine expansion planning
+with economic and resilience-oriented operation of a regional MES\cite{Jiang2026RegionalResilience}. Terlouw et al.\ minimise costs and life-cycle greenhouse-gas
+emissions for a regional MES in Crete, Greece, comparing grid-connected and off-grid configurations to
+assess storage capacities required for higher energy autonomy \cite{Terlouw2025Autonomy}.
+
+
+
+\section{Methods and Data}
+\label{sec:methods}
+The following subsections describe the methodological approach used in this study and which data was used. We elucidate the system boundaries and considered technologies in the next subsection, followed by the definition of the spatial scopes and how energy potentials are assessed within these scopes. We describe the design vectors, the dispatch model, and the three objectives together with the surrogate-assisted search which is used by the NSGA-III and its validation metrics. Finally, we describe the sensitivity analysis conducted for this study and the modeling implementation in Python. 
+Fig.~\ref{fig:framework} illustrates the overall methodological approach including the supply scopes, the MES
+and the optimization.
+
+
+\begin{figure}[!htbp]
+  \centering
+  \includegraphics[width=0.98\linewidth,height=0.58\textheight,keepaspectratio]{Figures/Vienna_MES_paper/methodological_framework_vienna_2040_mes_v3.png}
+  \caption{Illustration of the methodological framework used in this study.}
+  \label{fig:framework}
+\end{figure}
+
+\subsection{Energy system and scenario inputs}
+
+The final energy demand of Vienna covers electricity, district heat,
+non-district space heat, domestic hot water (DHW) and cooling, together with
+the energy carriers hydrogen, biogas and its upgrading to biomethane, and
+woody biomass.
+Overall, the demand in the scenario year 2040 includes base electricity (8.31\,TWh), private battery electric-vehicle (BEV) charging
+(2.29\,TWh), district heat including network losses (8.40\,TWh), non-district
+space heat (5.58\,TWh), non-district DHW (0.48\,TWh) and cooling (1.05\,TWh). 
+
+Base electricity is based on data from the energy balance from Statistics Austria \cite{ViennaElectricityBalance2023} and includes power consumption from households, commerce and services, public institutions, and industry and is then extrapolated using the projected population growth up to 2040 \cite{Haslinger2025RSG}. 
+
+Annual EV charging demand in the reference year was estimated at
+0.118\,TWh from approximately 45,300 BEVs
+registered in Vienna \cite{StatistikAustriaPkw2025}. For each car, we
+assumed an annual driving distance of 13,000\,km and an electricity
+consumption of 0.20\,kWh/km, resulting in 2.6\,MWh per car and year
+\cite{UmweltbundesamtDP147}. For 2030 and 2040, annual charging demand was set to 0.806 and
+2.289\,TWh, respectively,
+which is reported for BEV energy consumption in Vienna \cite{StadtAmStrome}. Following the approach implemented in our previous study
+\cite{OL2A_EV}, the hourly charging profile was derived from these annual demands using ENTSO-E weekday and weekend
+profiles for vehicle availability, driving and minimum battery state of
+charge \cite{ENTSOE2025TYNDPScenarios}.
+
+Based on the DH supplier's decarbonization plan in 2040, DH is assumed to cover 56\% of Vienna's useful
+heat demand for space heating and domestic hot water
+\cite{WienEnergie2023Decarbonisation}.
+Space heating and cooling demand profiles at high physical fidelity are derived from annual EnergyPlus
+simulations of eight representative building cohorts and scaled to
+the projected demand in 2040 using the approach developed in a previous paper \cite{Thunshirn}. These building cohorts distinguish residential
+and nonresidential buildings across four construction periods, using the
+Citiwatts database on floor area, annual heat demand and the distribution by
+construction period \cite{Citiwatts2026}. Austrian TABULA building typology provides reference values for
+envelope U-values, window types and typical apartment-block geometry
+\cite{AmtmannTABULA}.The detailed EnergyPlus
+simulations were used to train a surrogate model for fast estimation of
+hourly heating and cooling demand profiles.
+
+Sector coupling is represented by heat pumps, electric boilers,
+electric cooling, hydrogen production via electrolysis and re-electrification in fuel cells, combined heat and power (CHP)
+power plants fueled with natural gas providing electricity and heat for DH simultaneously, gas boilers and storage.
+
+Existing generation and heating technologies in the reference year are fixed inputs and include run-of-river hydro (178.5\,MW, 1.10\,TWh/a),
+PV (164\,MW), wind (7.3\,MW), waste-to-energy and biogenic
+CHP generation (0.37\,TWh/a electricity) and the district-heat
+sources from waste incineration, industrial waste heat and biogenic CHP
+(2.61\,TWh/a).
+
+The DH generation profiles for reference year are based on the Viennese DH supplier and includes gas-fired CHP (2.570\,TWh/a), waste
+incineration (1.200\,TWh/a), industrial waste heat (1.201\,TWh/a),
+peak-load boilers (0.522\,TWh/a), heating centres (0.206\,TWh/a),
+biomass CHP (0.117\,TWh/a), and geothermal and ambient heat
+(0.096\,TWh/a) \cite{EnableDHC2025Vienna}.
+
+Energy generation from gas CHP, peak boilers and other fossil fuel-based technologies
+in 2040 are modeled with fossil fuel phase-out.
+Annual heat supply from existing waste incineration, industrial waste
+heat and biomass CHP is held fixed at reference-year levels because no further expansion of biomass CHP is planned and no significant additional 
+heat from waste incineration or industrial sources will be available
+\cite{EnableDHC2025Vienna}. Hence, technology-specific DH expansion is driven by the design vectors in our model.
+
+We compare two supply scopes for the same demand: In the
+municipal scope, renewable energy sources are modelled such as capacity can only be procured inside the administrative boundaries of the city. In the extended regional supply scope, renewable
+generation in the two neighbouring NUTS-3 regions can additionally be procured.
+Electricity can be imported at
+an hourly market price and exported.
+A separate transmission or distribution model is not part of the study.
+The energy potentials are taken from the municipal KLIEN inventory
+\cite{KLIEN2026}.
+Table~\ref{tab:design} provides an overview of the potentials that differ between the supply scopes.
+
+\begin{table}[!htbp]
+\centering
+\caption{Technology expansion limits that differ by supply scope in the
+2040 scenarios with the 2025 reference year.}
+\label{tab:design}
+\footnotesize
+\setlength{\tabcolsep}{6pt}
+\renewcommand{\arraystretch}{1.15}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}X C{3.2cm} C{2.5cm} C{2.5cm}@{}}
+\toprule
+\multirow{2}{*}{Technology} &
+\multirow{2}{*}{\shortstack{Existing capacity\\in Vienna (2025)}} &
+\multicolumn{2}{c}{Maximum additional capacity in 2040} \\
+\cmidrule(l){3-4}
+& & Municipal & Extended regional \\
+\midrule
+Photovoltaics\textsuperscript{*} & 325\,MWp & 1,669\,MWp & 2,982\,MWp \\
+Wind power\textsuperscript{*} & 7.3\,MW$_{\mathrm{el}}$ & 0\,MW$_{\mathrm{el}}$ & 2,940\,MW$_{\mathrm{el}}$ \\
+\addlinespace
+Biomethane upgrading\textsuperscript{*,a} & \textemdash & 2.18\,MW$_{\mathrm{feed}}$ & 94.25\,MW$_{\mathrm{feed}}$ \\
+Woody biomass conversion\textsuperscript{*,a} & \textemdash & 4.08\,MW$_{\mathrm{fuel}}$ & 63.56\,MW$_{\mathrm{fuel}}$ \\
+\bottomrule
+\end{tabularx}
+\par\smallskip
+\begin{minipage}{\linewidth}
+\end{minipage}
+\end{table}
+
+\subsection{Dispatch model and objective function}
+
+The dispatch model and the outage calculations are implemented in Python with the open source framework PyPSA \cite{Brown2018PyPSA}. For every carrier $n$ and hour $t$, generation,
+converter outputs, storage discharge and imports balance demand, converter
+inputs, storage charging and exports, we apply the following equation:
+
+\begin{equation}
+\sum_{g \in \mathcal{G}_n} p_{g,t}
+ + \sum_{\ell \in \mathcal{L}^{\mathrm{in}}_n} \eta_{\ell,t} p_{\ell,t}
+ - \sum_{\ell \in \mathcal{L}^{\mathrm{out}}_n} p_{\ell,t}
+ + \sum_{s \in \mathcal{S}_n} \left(p^{\mathrm{dis}}_{s,t} - p^{\mathrm{ch}}_{s,t}\right)
+ = d_{n,t}.
+\label{eq:balance}
+\end{equation}
+where $p_{g,t}$ is generator output, $p_{\ell,t}$ is the input to converter
+$\ell$, $\eta_{\ell,t}$ is its efficiency or coefficient of performance (COP) of the heat pump, and
+$p^{\mathrm{ch}}_{s,t}$ and $p^{\mathrm{dis}}_{s,t}$ are storage flows. The
+coefficient of performance of heat pumps COP depends on the hourly source and
+supply temperature \cite{Ruhnau2019}. Dispatch is bounded by installed capacity and an hourly availability factor,
+\begin{equation}
+0 \le p_{k,t} \le \bar{x}_k a_{k,t},
+\label{eq:cap}
+\end{equation}
+where PV, wind, solar-thermal and hydropower generation is represented by
+through $a_{k,t}$. Bioenergy is limited by annual
+feedstock limits.
+
+The dispatch minimises three objectives - annualised system costs, ENS, and EF - simultaneously in a MOO approach. Annualised system costs consist of
+electricity imports net of exports, fuels and variable operation and
+maintenance according to the following equation:
+
+\begin{equation}
+C = C^{\mathrm{disp}} + \sum_{i} \left(\alpha_i I_i + f_i\right)\bar{x}_i,
+\qquad
+\alpha_i = \frac{r}{1-\left(1+r\right)^{-L_i}},
+\label{eq:cost}
+\end{equation}
+
+where $I_i$ is the investment costs, $f_i$ the annual fixed
+operation and maintenance cost, $L_i$ the technology lifetime and $r=8\,\%$
+the discount rate. Existing technologies do not include investment cost.
+Investment costs are taken from the Danish Energy Agency technology
+catalogues~\cite{DEA2026GenerationDH,DEA2026IndividualHeating,DEA2026Storage,DEA2026RenewableFuels}. The import price
+is the TYNDP~2024 National Trends+ profile for the Austrian bidding zone in
+2040~\cite{ENTSOEENTSOG2025NT2040}.
+
+Resilience is measured by the widely used energy not served (ENS) indicator~\cite{ENTSOE2023ERAAGlossary,Srinivasan2025Trilemma} during a 72\,h interruption of
+the external electricity import supply. We select three time windows with the highest imports in the reference year. For each window, the annual solution provides the
+SoC of all storage technologies in the hour preceding the event. The window is
+then resolved with import and export disabled, all capacities and demand
+profiles unchanged, and slack variables with a penalty of
+$10^6$\,EUR/MWh on the electricity, district-heat, space-heat, DHW and
+cooling balances. The
+objective is the largest total unserved energy over the three window,
+
+\begin{equation}
+\mathrm{ENS} = \max_{w \in \{1,2,3\}} \sum_{n} \sum_{t \in T_w} u_{n,t},
+\label{eq:ens}
+\end{equation}
+
+where $u_{n,t}$ is the slack on balance $n$ in hour $t$, summed over all final-energy carriers in MWh. 
+
+The third objective is a prospective Environmental Footprint score based on life-cycle inventory data. In this indicator, environmental impacts are assessed using Environmental Footprint (EF) 3.1, a method developed by the European Commission \cite{EuropeanCommission2021EF}. It covers 16 impact categories, including climate change, particulate matter, human toxicity, acidification, eutrophication, and the use of land, water and mineral and fossil resources. The result for each category is normalised against a global reference and weighted. The weighted results are then summed to a single score in points (Pt).
+
+It combines annualised infrastructure environmental impacts of the design variables:
+
+\begin{equation}
+\mathrm{EF} = \sum_i e^{\mathrm{cap}}_i \bar{x}_i
+  + \sum_j e^{\mathrm{out}}_j Q_j
+  + e^{\mathrm{imp}} Q^{\mathrm{imp}},
+\label{eq:ef}
+\end{equation}
+
+where $Q_j$ is the annual energy flow flow $j$ and
+$Q^{\mathrm{imp}}$ the annual import. Capacity coefficients are annualised
+over the respective technology-specific lifetime. Coefficients are generated in Brightway from
+ecoinvent~3.11 (cut-off) with a premise background for 2040 based on
+the REMIND-EU SSP2-PkBudg650 pathway \cite{Mutel2017,Sacchi2022}.
+The import coefficient reflects the 2040 Austrian exchange mix of the same
+background. Infrastructure coefficients were not available for deep
+geothermal wells and thermal hot water storage; therefore, their
+environmental footprint are not included, which is discussed in
+Section~\ref{sec:limitations}.
+
+The compromise design, referred to as the knee point, minimises its
+largest normalised distance from the best value of any objective. Each
+distance is divided by the observed range of that objective,
+
+\begin{equation}
+\mathbf{x}^{\mathrm{knee}} = \arg\min_{\mathbf{x}\in\mathcal{P}} \;
+\max_{k\in\{C,\mathrm{ENS},\mathrm{EF}\}}
+\frac{f_k(\mathbf{x})-f_k^{\min}}{f_k^{\max}-f_k^{\min}},
+\label{eq:knee}
+\end{equation}
+
+where the normalisation uses the range of the non-dominated set
+$\mathcal{P}$ of the respective scope using the Euclidean
+distance to the ideal point. 
+
+\subsection{Surrogate-assisted search and model evaluation}
+\label{sec:search}
+
+We developed surrogate models because NSGA-III evaluates many capacity designs, each of which requires a full year of hourly dispatch optimisation and three additional dispatch simulations for 72-hour import interruptions. Hence, this would require substantial computational resources and limit the analysis.
+
+We employ randomised tree ensembles (1000 trees) to be fitted to the objectives separately. Each tree used a random sample of the training data; observations omitted from a tree's sample were used for validation. Inputs included installed capacities and physical quantities
+such as total variable-renewable capacity, electric conversion capacity and
+storage ratios. NSGA-III \cite{Deb2014}, implemented in \texttt{pymoo}
+\cite{Blank2020}, searched for designs with favourable predicted values of
+the three objectives. The surrogate models were fitted again after each evaluation round.
+
+Five rounds were completed for each supply scope: (i) initial capacity
+combinations; (ii) NSGA-III searches with seven reference partitions and 300
+generations; (iii) additional evaluations in sparsely represented regions,
+particularly at low ENS (because ENS was harder to predict); (iv) a comparison using the same capacity ranges
+and selection procedure in both scopes, with 15 reference partitions, 300
+generations, four random seeds and 96 model evaluations per scope,
+including 16 regional designs with no regional capacity expansion; and
+(v) additional designs selected by their distance from the evaluated set.
+
+Table~\ref{tab:surrogate} provides the validation metrics coefficient of determination ($R^2=0.39$), Spearman rank
+correlation $\rho$ and mean absolute error (MAE) per scope. 
+
+\begin{table}[!htbp]
+\centering
+\caption{Surrogate accuracy using the same capacity ranges in both scopes
+(96 candidates per scope).}
+\label{tab:surrogate}
+\scriptsize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}llrrr@{}}
+\toprule
+Scope & Objective & $R^2$ & $\rho$ & MAE \\
+\midrule
+Extended regional & Cost & 0.955 & 0.977 & 0.13\,bn\,EUR/a \\
+         & ENS  & 0.911 & 0.979 & 14\,GWh \\
+         & EF   & 0.874 & 0.977 & 12.5\,kPt \\
+Municipal & Cost & 0.982 & 0.992 & 0.10\,bn\,EUR/a \\
+            & ENS  & 0.390 & 0.773 & 38\,GWh \\
+            & EF   & 0.894 & 0.972 & 7.8\,kPt \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+
+
+\subsection{Sensitivity analysis}
+\label{sec:robustness_methods}
+
+\textrm{Eight reference designs - the minimum of the three objectives and the knee point in each scope - retain their installed capacities and are reevaluated under alternative
+assumptions. Weather years 2020, 2021, 2023 and 2024 are combined with the
+clean and the raw scarcity import-price profile, giving eight annual dispatch calculations
+and 24 outage calculations per design. Temperature-dependent heating and cooling
+demand, PV, wind, solar-thermal and heat-pump availability are rebuilt for
+each weather year; the calibrated hydro profile is retained. The three 72}\,\textrm{h
+windows are re-selected for each weather year with the same rolling import
+criterion rather than imposing the calendar dates of 2023. Two further
+sensitivities are evaluated for the 2023 weather year. A comparison using costs from different years
+replaces the 2040 technology costs and import price by the 2030 and 2035
+cost assumptions (DEA catalogue values and the TYNDP price profile of the same year,
+with mean import prices of 67.5 and 81.0}\,\textrm{EUR/MWh); this tests the cost
+ranking of the designs if they were built earlier than the end year, not an
+investment pathway. A life-cycle background sensitivity replaces the
+SSP2-PkBudg650 background by SSP2-NPi (weaker global decarbonisation) and
+SSP2-PkBudg1000 while keeping the foreground inventory. Because the
+capacities are fixed, these runs measure the operational and environmental
+robustness of the selected portfolios; they are not a redesign under perfect
+foresight.}
+
+\subsection{Implementation}
+
+The dispatch model and the outage calculations are implemented in Python with
+PyPSA; NSGA-III uses \texttt{pymoo}; life-cycle coefficients are generated
+with Brightway and \texttt{premise}
+\cite{Brown2018PyPSA,Blank2020,Mutel2017,Sacchi2022}. Every evaluation stores
+the capacity vector, the input data and assumptions used, solver status, annual
+results, hourly dispatch and event results. 
+dispatch, its events and its coefficient set. 
+
+\section{Results}
+\label{sec:results}
+
+\subsection{Objective minimization of the two scopes}
+
+Fig.~\ref{fig:geometry} shows the two evaluated Pareto fronts in the three-dimensional
+objective space and the shared normalised triangle.
+The ranges of the objectives are: 1.85--5.52\,bn\,EUR/a, 7.7--250\,GWh and
+164--336\,kPt for the regional scope; 2.05--5.28\,bn\,EUR/a, 19.4--306\,GWh
+and 151--254\,kPt for the municipal scope. Both fronts are dominated by the
+cost--ENS trade-off: cost rises from about 2 to more than 5\,bn\,EUR/a as
+ENS falls from 250\,GWh to below 20\,GWh. EF is only weakly coupled to cost
+(Spearman correlation 0.27 regional, 0.18 municipal)
+and negatively coupled to ENS ($-0.59$ and $-0.39$). Hence, designs that reduce
+ENS require more infrastructure and therefore require a higher EF.
+
+\begin{figure}[!htbp]
+  \centering
+  \includegraphics[width=1\linewidth,height=0.38\textheight,keepaspectratio]{Figures/Vienna_MES_paper/spatial_scope_objective_geometry_v1.png}
+  \caption{Pareto fronts from model-evaluated designs of the (a) extended regional and
+  (b) municipal scope, and (c) the same designs
+  in a triangle of relative objective achievement with a normalisation shared
+  by both scopes. Each point represents one design evaluated using hourly dispatch optimisation, three simulated 72-hour interruptions of electricity imports, and a prospective life-cycle assessment.}
+  \label{fig:geometry}
+\end{figure}
+
+The pairwise objective comparison in Fig.~\ref{fig:pairwise} and the minimum costs and EF at specified ENS limits in Table~\ref{tab:attainment} quantify the differences between the two supply scopes. In
+the cost--ENS trade-off, the regional front lies entirely below the municipal front. For a budget of 2.2\,bn\,EUR/a, the lowest achievable
+ENS is 147\,GWh in the regional scope and 223\,GWh in the municipal scope;
+for 3.0\,bn\,EUR/a the values are 59 and 110\,GWh; for 3.5\,bn\,EUR/a 12 and
+32\,GWh respectively. Considering an ENS of 100\,GWh, this costs at least
+2.68\,bn\,EUR/a with regional procurement compared to 3.10\,bn\,EUR/a in the municipal scope, while a maximum ENS of 50\,GWh costs 3.10 and 3.42\,bn\,EUR/a respectively. The lowest ENS reached in
+the municipal scope, 19.4\,GWh, requires 4.9\,bn\,EUR/a; the regional scope
+reaches 7.7\,GWh at 3.7\,bn\,EUR/a. The regional cost advantage thus increases toward
+designs with the lowest ENS.
+
+\begin{figure}[!htbp]
+  \centering
+  \includegraphics[width=1\linewidth,height=0.42\textheight,keepaspectratio]{Figures/Vienna_MES_paper/spatial_scope_cost_ens_ef_pairwise_asymmetric_v1.png}
+  \caption{Pairwise projections of the two evaluated Pareto fronts. Panel (a) shows the ~ENS--cost, Panel
+  (b) shows the ENS--EF and Panel (c) the ~cost--EF trade-offs.}
+  \label{fig:pairwise}
+\end{figure}
+
+\begin{table}[!htbp]
+\centering
+\caption{Objective values from the evaluated Pareto fronts.}
+\label{tab:attainment}
+\scriptsize
+\setlength{\tabcolsep}{5pt}
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+ & \multicolumn{3}{c}{Extended regional} & \multicolumn{3}{c}{Municipal} \\
+\cmidrule(lr){2-4}\cmidrule(lr){5-7}
+Budget & ENS (GWh) & Cost (bn\,EUR/a) & EF (kPt) & ENS (GWh) & Cost (bn\,EUR/a) & EF (kPt) \\
+\midrule
+Cost $\le$ 2.2\,bn\,EUR/a & 147 & -- & (241) & 223 & -- & (238) \\
+Cost $\le$ 2.5\,bn\,EUR/a & 117 & -- & (265) & 154 & -- & (197) \\
+Cost $\le$ 3.0\,bn\,EUR/a & 59 & -- & (294) & 110 & -- & (199) \\
+Cost $\le$ 3.5\,bn\,EUR/a & 12 & -- & (287) & 32 & -- & (224) \\
+EF $\le$ 180\,kPt & 182 & (2.22) & -- & 212 & (2.25) & -- \\
+EF $\le$ 200\,kPt & 73 & (3.30) & -- & 101 & (3.33) & -- \\
+EF $\le$ 220\,kPt & 22 & (5.52) & -- & 24 & (4.22) & -- \\
+\midrule
+Ceiling & & min.\ cost & min.\ EF & & min.\ cost & min.\ EF \\
+\midrule
+ENS $\le$ 150\,GWh & & 2.19 & 183 & & 2.54 & 188 \\
+ENS $\le$ 100\,GWh & & 2.68 & 191 & & 3.10 & 200 \\
+ENS $\le$ 50\,GWh & & 3.10 & 207 & & 3.42 & 208 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The EF trade-offs with ENS and costs show that the different supply scope does not significantly change the EF. The lowest EF, 151\,kPt, is reached by a
+Municipal design with 306\,GWh of ENS; the regional minimum is 164\,kPt at
+249\,GWh. For these two designs, imported electricity accounts for 232 and
+173\,kt\,CO$_2$-eq/a, respectively, under the prospective 2040 import mix.
+This corresponds to 26\,\% lower import-related greenhouse gas emissions
+for the regional design. Under an EF budget of 180\,kPt both scopes reach similar ENS (182
+versus 212\,GWh) at similar cost (2.22 versus 2.25\,bn\,EUR/a), and under
+200\,kPt the regional scope reaches 73\,GWh against 101\,GWh at the same
+cost of 3.3\,bn\,EUR/a. Only designs below 10\,GWh of ENS, which exist only in the regional scope,
+show EF values of 293--336\,kPt, above the maximum of the municipal front
+(254\,kPt); they reach the lowest ENS with wind, PV and hydrogen whose EF exceeds the EF of the imports it
+displaces. The ENS--EF projection in Panel b shows a relatively flat
+curve between 250 and 50\,GWh and a steep curve below 25\,GWh, in which each further reduction of ENS costs disproportionately more EF.
+
+The cost--EF projection in Panel c) shows no clear front
+shape. Within the range of 3.2--4.4\,bn\,EUR/a, EF reaches 165--250\,kPt. Designs with equal cost but
+different EF differ in how the costs are distributed. Designs that spend it on PV,
+batteries and the hydrogen have a higher EF, and on the other hand, designs that rely more on solar thermal, geothermal and imports have a lower EF. The two supply scopes cover the same region here; the regional designs extend it
+only toward the upper right, where the lowest-ENS designs combine cost above
+3.5\,bn\,EUR/a with EF above 280\,kPt.
+
+\subsection{Technology capacities across the Pareto fronts}
+
+Fig.~\ref{fig:architecture} compares the capacity distributions of the two
+non-dominated Fronts. Panel (a) ranks the twelve generation and storage technologies by the
+normalised shift of their weighted median; panel (b) shows the weighted
+distributions. 
+
+\begin{figure}[!htbp]
+  \centering
+  \includegraphics[width=1\linewidth,height=0.4\textheight,keepaspectratio]{Figures/Vienna_MES_paper/spatial_scope_architecture_pathways_front_v1.png}
+  \caption{Distribution of installed capacities by supply scope. (a)~Shift of
+  the weighted median capacity between the scopes, expressed as a fraction of
+  the pooled 5--95\,\% range of both Pareto fronts; positive values indicate more
+  capacity under regional procurement. (b)~Density-weighted capacity
+  distributions along the fronts (blue: extended regional scope; red:
+  municipal); the horizontal bars mark the 5--95\,\% range, the vertical
+  line the weighted median, and the ticks the lowest-cost (C), lowest-ENS
+  (R) and lowest-EF (E) designs.}
+  \label{fig:architecture}
+\end{figure}
+
+The regional scope uses more wind (median 380\,MW), more biomethane (66 against 59\,MW of feedstock input in the municipal scope), more PV expansion (2.3 against
+1300\,MW including the regional share) and more central thermal storage
+(3.05 against 2.70\,GWh$_\mathrm{th}$). The municipal scope compensates
+with more solar thermal (median 5.4 against 3.7\,GW$_\mathrm{th}$), more
+renewable-gas boiler capacity (0.88 against 0.50\,GW of fuel input), more
+woody biomass conversion, larger hydrogen storage (214 against 119\,GWh)
+and larger fuel-cell input (2.7 against 1.8\,GW$_\mathrm{H_2}$). 
+
+The regional scope moves part of
+the concentration of low-ENS designs toward smaller hydrogen capacities, because additional wind
+generation during winter reduces the amount of energy required to cover demand, also during the three modelled supply shortages. Solar thermal is the technology with the widest
+range (1--16\,GW$_\mathrm{th}$ in the municipal scope) because it is the main
+alternative to heat-pump electricity for district heat when imports are
+restricted during the supply shortage event, and the municipal designs use it more
+because they lack the regional electricity.
+
+\subsection{Reference designs}
+
+Table~\ref{tab:reference} lists the eight reference designs (two scopes, three objectives, one knee point) with their
+objective values, annual imports and capacities. The
+total electricity use of the city is 14--15\,TWh/a in all designs, with 8.31\,TWh
+of base electricity and 2.29\,TWh of EV charging demand (specified), 2.9--3.2\,TWh for heat pumps and 0.03--1.0\,TWh for
+electrolysis. Heat supply of 14.5\,TWh/a is dominated by heat pumps
+(10.0--10.9\,TWh) and the existing district-heat sources (2.6\,TWh); solar
+thermal contributes 0.5--1.2\,TWh and geothermal 0.2--0.5\,TWh.
+
+\begin{table}[!htbp]
+\caption{Reference designs using the same capacity ranges in both scopes.}
+\raggedright
+\label{tab:reference}
+\begin{tabular}{llllllllllllllll}
+\hline
+Scope & Objective & Cost & ENS & EF & Import & PV & Reg.~PV & Reg.~wind & Battery & Electrolyser & H2 store & Fuel cell & District HP & Geothermal & Solar th. \\
+\hline
+ &  & bn EUR/a & GWh & kPt & TWh/a & MW & MW & MW & MW & MWel & GWh & MWH2 & MWel & MWth & MWth \\
+ &  &  &  &  &  &  &  &  &  &  &  &  &  &  &  \\
+regional & Cost min & 1.88 & 235.0 & 182 & 8.70 & 1530 & 10 & 110 & 50 & 360 & 0.3 & 10 & 680 & 107 & 1200 \\
+ &  &  &  &  &  &  &  &  &  &  &  &  &  &  &  \\
+regional & ENS min & 3.40 & 12.2 & 287 & 6.85 & 1460 & 880 & 440 & 740 & 370 & 298 & 4030 & 730 & 148 & 5600 \\
+ &  &  &  &  &  &  &  &  &  &  &  &  &  &  &  \\
+regional & EF min & 2.03 & 245.1 & 167 & 9.81 & 320 & 20 & 110 & 70 & 20 & 0.5 & 0 & 540 & 109 & 8800 \\
+ &  &  &  &  &  &  &  &  &  &  &  &  &  &  &  \\
+regional & Knee & 2.98 & 76.6 & 212 & 9.03 & 1490 & 240 & 60 & 90 & 320 & 219 & 3180 & 690 & 64 & 3100 \\
+Municipal & Cost min & 2.12 & 241.9 & 179 & 10.31 & 1730 & -- & -- & 40 & 50 & 2.0 & 170 & 700 & 88 & 5200 \\
+Municipal & ENS min & 4.24 & 20.5 & 271 & 10.76 & 1830 & -- & -- & 1150 & 470 & 356 & 4040 & 940 & 109 & 12300 \\
+Municipal & EF min & 2.26 & 232.9 & 174 & 11.58 & 550 & -- & -- & 60 & 10 & 26 & 190 & 710 & 75 & 5800 \\
+Municipal & Knee & 3.27 & 82.3 & 211 & 11.89 & 640 & -- & -- & 60 & 200 & 231 & 3990 & 680 & 87 & 1600 \\
+\hline
+\end{tabular}
+\end{table}
+
+
+
+The minimum-cost designs of both scopes use the Maximum available PV generation
+(1.5--1.7\,GW), little battery storage and no hydrogen; here, the ENS lies between
+235--242\,GWh and serve less than a fifth of the electricity use during the
+supply shortage window. The regional minimum-cost design adds 0.11\,GW of
+wind and almost no regional PV, and imports 8.7\,TWh/a instead of 10.3\,TWh/a
+in the municipal case. The minimum-EF designs are also import-oriented
+(9.8 and 11.6\,TWh/a) and use less PV (0.3--0.6\,GW) but large solar
+thermal capacities (5.8--8.8\,GW$_\mathrm{th}$); under the prospective 2040 life-cycle assumptions, imported electricity has a lower EF per MWh than additional local PV; hence, the EF-minimization favours imports over additional local PV capacity. The minimum-ENS designs use more hydrogen
+(0.37--0.47\,GW of electrolysis, 300--360\,GWh of storage, 4.0\,GW$_\mathrm{H_2}$
+of fuel-cell input), the largest batteries (0.74--1.15\,GW at 4\,h) and, in
+the regional scope, 0.88\,GW of regional PV and 0.44\,GW of wind. The knee
+designs lie between: both use 0.2--0.3\,GW of
+electrolysis, 220--230\,GWh of storage and 3.2--4.0\,GW$_\mathrm{H_2}$ of
+fuel-cell input, but only small batteries. The regional knee uses 1.5\,GW
+of local PV and 0.24\,GW of regional PV, whereas the municipal knee employs
+only 0.64\,GW of PV and relies on 11.9\,TWh/a of imports; its hydrogen is
+produced largely from imported electricity in low-price hours.
+
+Imports cover 46--70\,\% of the total
+electricity use in the regional designs and 72--83\,\% in the municipal
+designs; the lowest share, 46\,\%, belongs to the regional minimum-ENS
+design, which generates 3.2\,TWh of PV and 3.0\,TWh of wind including the
+regional stock. 
+
+Hydrogen is used in normal operation as
+well as during the supply shortage event: the knee designs convert 0.6--0.9\,TWh/a of electricity into 0.4--0.6\,TWh/a of hydrogen and recover 0.24--0.37\,TWh/a
+of electricity in the fuel cell, a round-trip efficiency of 42\,\%, and the
+minimum-ENS designs use 0.9--1.0\,TWh/a. Renewable gas and woody
+biomass together supply less than 2\,\% of heat in every design because
+their feedstock limits are small relative to the overall heat demand.
+
+
+Figure~\ref{fig:scope_comparison} compares annual electricity imports and the
+share of electricity use served during the January outage for each pair of
+reference designs. The regional minimum-ENS design imports 5.2\,TWh/a less (serving 96.5\,\% of electricity use during
+the outage)
+than in the municipal scope, compared with 90.9\,\% in the municipal scope. The largest
+increase in outage coverage occurs for the knee designs, from 45.7 to
+60.8\,\%, while annual imports decrease by only 0.1\,TWh/a. The regional
+minimum-cost design reduces annual imports by 4.8\,TWh/a, but still serves
+only 17.6\,\% of electricity use during these outages, compared with 8.2\,\%
+for the municipal design. Both minimum-EF designs serve about 9--10\,\%
+during the outage, although the regional design imports 2.9\,TWh/a less.
+
+\begin{figure}[!htbp]
+  \centering
+  \includegraphics[width=0.88\linewidth,height=0.38\textheight,keepaspectratio]{Figures/Vienna_MES_paper/annual_imports_outage_coverage_v1.png}
+  \caption{Annual electricity imports and the share of electricity use
+  served during the January import outage for selected designs of the final
+  Pareto fronts. Arrows connect municipal (open circles) and extended
+  regional (filled circles) designs with the same objective.
+  Annotations give the change in annual imports and in served electricity
+  (percentage points, pp).}
+  \label{fig:scope_comparison}
+\end{figure}
+
+Fig.~\ref{fig:dividend} illustrates the paired differences between the scopes
+for each reference design. Regional procurement lowers cost in all four reference designs: by
+0.24\,bn\,EUR/a for the minimum-cost design (2.12 to 1.88), 0.84\,bn\,EUR/a
+for the minimum-ENS design (4.24 to 3.40), 0.23\,bn\,EUR/a for the minimum-EF
+design and 0.29\,bn\,EUR/a for the knee (3.27 to 2.98). ENS falls by 7.0,
+8.3 and 5.7\,GWh for the cost, ENS and knee design, but rises by 12.2\,GWh for
+the EF design, because the regional minimum-EF design is even more
+import-oriented. EF increases by 3.5\,kPt for the cost design, 15.2\,kPt for
+the ENS design and 1.2\,kPt for the knee, and decreases by 6.6\,kPt only for
+the EF design. The regional designs replace solar thermal (4--7\,GW$_\mathrm{th}$ less in the cost and ENS reference design), renewable-gas boilers and part of the fuel cell and hydrogen by wind and PV expansion and, in the ENS and EF design, by more
+geothermal and thermal storage. The minimum-ENS role shows the largest substitution: 0.44\,GW of
+wind and 0.52\,GW of additional PV expansion replace 1.6\,GWh of battery,
+58\,GWh of hydrogen storage and 6.6\,GW$_\mathrm{th}$ of solar thermal.
+
+\begin{figure}[!htbp]
+  \centering
+  \includegraphics[width=1.\linewidth,height=0.8\textheight,keepaspectratio]{Figures/Vienna_MES_paper/spatial_scope_dividend_architecture_v1.png}
+  \caption{Paired comparison of the reference designs.
+  (a)~Objective differences, municipal minus regional; positive values
+  indicate that regional procurement lowers the objective. (b)~Capacity
+  differences in physical units, regional minus municipal; the values in
+  parentheses give the municipal and regional capacities.}
+  \label{fig:dividend}
+\end{figure}
+
+
+\subsection{Robustness of the reference designs}
+
+Fig.~\ref{fig:robustness} shows how the reference designs respond to four
+weather years and two import-price regimes.
+
+\begin{figure}[!htbp]
+  \centering
+  \includegraphics[width=1\linewidth,height=0.38\textheight,keepaspectratio]{Figures/Vienna_MES_paper/spatial_scope_robustness_fingerprint_v1.png}
+  \caption{Variation of the reference designs with unchanged capacities. Boxes give the
+  interquartile range and whiskers the full range over four weather years
+  (2020, 2021, 2023, 2024) and two import-price regimes (open circles: clean
+  TYNDP profile; filled circles: raw profile with scarcity hours). Panel (a)
+  additionally shows the annualised cost with 2030 and 2035 technology costs
+  and import prices (diamonds and squares); panel (c) shows the EF with the
+  SSP2-NPi and SSP2-PkBudg1000 life-cycle backgrounds (triangles). Blue:
+  regional procurement; red: Municipal.}
+  \label{fig:robustness}
+\end{figure}
+
+The cost ranking of the minimum-cost, minimum-ENS, minimum-EF and knee
+designs remains unchanged across the sensitivity analysis and the extended
+regional configurations are still cheaper than the municipal scope
+in all 32 comparisons. The import-price assumptions mainly affect designs
+that rely heavily on imported electricity. Using the price profile that
+includes hours of very high electricity prices increases the annual costs
+of the minimum-cost and minimum-EF designs by 0.63--0.67\,bn\,EUR/a
+compared with the alternative price profile. The minimum-ENS designs,
+however, become 0.10--0.16\,bn\,EUR/a cheaper because stored hydrogen
+replaces expensive electricity imports during these hours. The annual
+costs of the knee designs change by at most 0.15\,bn\,EUR/a. Using weather
+data from 2020, 2021 or 2024 instead of 2023 reduces annual costs by
+0.15--0.21\,bn\,EUR/a across the reference designs, mainly through lower
+electricity imports.
+
+The comparison using costs from different years changes the level but not the order of the designs. With 2030 technology costs and the 2030 import price, the minimum-cost and minimum-EF designs become 13--22\,\% cheaper because imports are cheaper,
+while the minimum-ENS designs become 10--14\,\% more expensive because
+hydrogen and batteries cost more under those cost assumptions; the knee designs
+change by $+$2 to $+$7\,\% with the 2030 costs and by $-$2 to $+$4\,\%
+with the 2035 costs. The life-cycle background sensitivity shifts all
+EF values upward by 10--13\,\% under SSP2-NPi and by 6--9\,\% under
+SSP2-PkBudg1000, with the largest absolute change for the minimum-ENS designs
+(287 to 315\,kPt regional, 271 to 302\,kPt Municipal). 
+
+\section{Discussion}
+\label{sec:discussion}
+
+\subsection{Main outcomes}
+
+\subsubsection{Regional vs. local procurement scope}
+
+Increasing the renewable energy procurement scope achieves reductions in all the three objectives. Access to the surrounding region decreases the cost of the design with the lowest cost compared to local procurement by 240\,mio\,EUR/a. Regional wind and existing renewable generation replace some electricity imports and lower annual system costs. During the 72-hour import interruption, additional regional generation covers only a small share of demand, and energy not served decreases from 242 to 235 GWh. Moreover, the cost of reducing ENS is lower with regional procurement along the entire Pareto front and increases toward designs with the lowest ENS. Here, only the regional scope reaches values below 20\,GWh at less than 4\,bn\,EUR/a. In comparison, EF show almost no differentiation at higher levels of ENS in both scopes but rises steeply below 25\,GWh. Regional supply therefore mainly reduces the cost of meeting a given adequacy level; its effect on environmental performance is smaller. 
+
+Both fronts show a knee region around 75--85\,GWh of ENS (a two-thirds reduction relative to the least-cost design), at 2.98 and 3.27\,bn\,EUR/a and about 211\,kPt. The design that characterises this compromise is the same in both scopes: 0.2--0.3\,GW of electrolysis, 220--230\,GWh of storage and 3--4\,GW$_\mathrm{H_2}$ of fuel-cell input, combined with heat pumps sized by the heat demand and a small battery. Regional access shifts the energy mix from solar thermal, renewable-gas boilers and large hydrogen capacities toward the more cost-efficient wind, PV expansion and thermal storage, reducing the municipal dependence on imported electricity for hydrogen production.
+
+Our findings are in line with previous studies at European scale, finding that cooperation across regions
+lowers cost, with national or sub national self-sufficiency remaining more expensive \cite{Trondle2020}. Municipal studies show that high local autonomy is reached at steeply rising cost \cite{Kuhnbach2020,Weinand2020,Schmid2023Autarky}. The result that the regional scope does not necessarily reduce the EF shows that higher self-supply does not automatically improve environmental performance once infrastructure burdens are included \cite{Petridis2026TimeResolved,Terlouw2025Autonomy}. This, however, depends on the background of future power supply assumptions: with a 2040 import mix that is already largely decarbonised, additional PV, wind and hydrogen infrastructure adds more environmental burden as the imports it displaces.
+
+\subsection{Role of hydrogen storage during supply interruptions}
+
+In both scopes the reduction of ENS below about 100\,GWh is associated with high capacities of electrolysis, hydrogen storage and fuel cells. The minimum-ENS and knee designs are characterized by 3--4\,GW$_\mathrm{H_2}$
+of fuel-cell input, which corresponds to 1.9--2.4\,GW of electric output. During the outage with the highest ENS the
+fuel cell delivers 80--175\,GWh. Batteries contribute only in the first hours.
+Regional wind and PV add less than 10\,GWh in the supply shortage event; their main effect is
+reducing annual cost and on how much hydrogen must be produced from imports.
+Hydrogen  accounts for a large part of the cost increase along the
+front, as the minimum-ENS designs spend 1.5--2.1\,bn\,EUR/a
+more than the minimum-cost designs. The International Energy Agency's
+assessment that capital intensity and conversion losses make hydrogen storage
+an expensive form of seasonal flexibility \cite{IEA2025HydrogenRoadmap,
+IEA2024SeasonalFlexibility} is therefore also confirmed in this study.
+
+\subsection{Environmental footprint}
+
+The minimum-EF designs in both scopes are import-oriented and show
+large solar-thermal capacities instead of PV. This follows from the coefficients
+of the 2040 background: the Austrian import mix under SSP2-PkBudg650 shows
+a footprint per MWh that is lower than the annualised footprint of new PV,
+battery and hydrogen infrastructure per MWh of avoided import. The EF
+objective therefore favours designs that use the existing grid and limit new
+infrastructure to heat technologies with high utilisation. This result is
+sensitive to the background. Under SSP2-NPi the EF of all designs rises by
+10--13\,\% and the import coefficient rises as well, so the relative
+disadvantage of local infrastructure becomes smaller. The ranking of the reference designs by environmental
+footprint remained the same in both alternative life-cycle scenarios. If
+imported electricity in 2040 had a higher environmental footprint than
+in the scenarios tested, a design that relies less on imports could
+achieve the lowest overall footprint. 
+
+\subsection{Methodological aspects and limitations}
+\label{sec:limitations}
+
+The surrogate-assisted search was necessary to evaluate more than 4300
+designs with the full hourly model, but the surrogates were not accurate
+enough to be trusted without the evaluation with the hourly and outage models. The prospective $R^2$ for ENS
+in the municipal scope was 0.39 at the comparison round, and only 42 of 96
+proposed candidates were non-dominated after evaluation. The reported fronts
+are therefore conservative in the sense that they contain only evaluated
+designs, but they may be incomplete in regions where the surrogate
+misdirected the search; the regional front with 483 points is denser than
+the municipal front with 188 points, and the comparison of attainment
+values at a given budget is more reliable than the comparison of individual
+extreme points. We selected the design with the smallest maximum relative
+deviation from the best value of each objective. Other knee definitions, for
+example the maximum distance to the line between the extreme points, would
+select neighbouring designs with a similar portfolio.
+
+Several modelling choices limit the interpretation. The event definition
+uses three windows selected from one reference design and one weather year,
+and the same calendar windows for all designs of that year; re-selection
+per weather year in the robustness analysis shows that the windows and the
+resulting ENS vary considerably between years. Demand response,
+vehicle-to-grid and the thermal inertia of buildings are not represented,
+which overstates the unserved heat during the event. The regional scope is a
+procurement interface without a network model; transmission capacity between
+the regions and the city, and the question of who else draws on the regional
+potential, are not addressed. The cost of regional wind is a proxy value
+rather than a catalogue value. The life-cycle score aggregates sixteen impact
+categories into one point value with the Environmental Footprint~3.1
+weighting; different weighting sets would move the EF values, although the
+ranking of designs by infrastructure intensity would persist. Finally, the
+study compares end-state designs for 2040 under one demand projection; it
+does not resolve when the capacities should be built, and the comparison using costs
+from different years only tests whether the ranking of the designs holds under earlier
+sets of year-specific cost assumptions.
+
+Two features of the regional scope should be kept in mind when the regional benefit is interpreted. First, the regional scope includes the existing regional stock of 1.67\,TWh/a of PV and wind generation as procured supply. This stock is already part of the Austrian market today; procuring it for Vienna means contracting it, for example through long-term purchase agreements, not building it. Part of the cost saving of the minimum-cost and minimum-EF roles, which add only 0.1\,GW of wind and almost no regional PV, therefore rests on an institutional rather than a physical change, and on the assumption that the contracted generation is not claimed by other consumers.
+Second, the 2040 wind generation potential of 3.64\,TWh/a is the medium realisation of the inventory for the districts that lie entirely within the two regions. A lower realisation would mainly reduce the annual cost advantage, because the ENS-oriented regional designs use 0.06--0.44\,GW of wind expansion and the wind contribution during the event itself is small (3--8\,GWh); the adequacy advantage rests on the hydrogen throughput that the
+lower annual cost makes affordable at a comparable cost level.
+
+\section{Conclusions}
+\label{sec:conclusions}
+
+This study compared two supply scopes for Vienna's sector-coupled energy
+system in 2040 with a common hourly dispatch model, a common event
+definition and a common prospective life-cycle inventory, and evaluated more
+than 4300 capacity designs against annualised cost, worst-event energy not
+served and the Environmental Footprint single score. The main results are
+the following.
+
+Access to renewable generation in the two neighbouring regions lowers
+annualised cost at every level of event adequacy by 0.3--0.5\,bn\,EUR/a
+(about 10--15\,\%) and allows ENS below 20\,GWh at less than 4\,bn\,EUR/a, which
+the municipal scope does not reach below 4.9\,bn\,EUR/a. The least-cost
+design, however, accepts almost the entire energy of the worst 72\,h window
+as unserved in both scopes; the regional benefit at the cost optimum mainly
+reduces cost, with little reduction in unserved energy.
+
+Event adequacy below about 100\,GWh is provided in both scopes by a
+hydrogen chain of 0.2--0.5\,GW of electrolysis, 200--400\,GWh of storage and
+3--4\,GW$_\mathrm{H_2}$ of fuel-cell input. Regional wind and PV change the
+annual balance and the source of the hydrogen, but they contribute less than
+10\,GWh during the event itself. The knee of both fronts lies near 80\,GWh of
+ENS, at 3.0 and 3.3\,bn\,EUR/a and 211\,kPt.
+
+The environmental footprint differs little between the two scopes. At a given
+ENS ceiling the attainable EF differs by less than 5\,\% between the scopes;
+the lowest EF is reached by import-oriented designs with large solar-thermal
+fields in both scopes; and only the regional designs below 10\,GWh of ENS
+carry a footprint above the range of the municipal front, because of the
+embodied burden of the wind, PV and hydrogen infrastructure that makes this
+adequacy level reachable. This result is conditional on a 2040 background
+with a largely decarbonised exchange mix.
+
+The ranking of the reference designs is stable under four weather years, two
+price regimes, two sets of year-specific cost assumptions and two life-cycle backgrounds, but the
+absolute ENS of storage-based designs is not: under a price profile with
+scarcity hours, the annual dispatch empties the hydrogen store and the ENS of
+the same design rises from 12 to 144\,GWh. Adequacy provided by storage
+therefore requires an operating rule for the pre-event storage state in
+addition to the capacity.
+
+For planning, the results indicate that regional procurement is the
+cheaper route to a given adequacy level and that the choice between the
+scopes is primarily a cost and governance question, whereas the
+environmental case for regional expansion depends on the background
+electricity mix that the expansion displaces. Further work should add a
+network representation of the procurement interface, flexible demand represented within the model, a probabilistic event definition and a multi-period investment
+model that resolves the timing of the hydrogen chain.
+
+
+\section*{Declaration of competing interest}
+
+The authors declare no competing interests.
+
+\section*{Acknowledgements}
+
+\bibliographystyle{elsarticle-num}
+\bibliography{references}
+
+
+% Supplementary material included after the main bibliography for review.
+% This supporting source can later be used in the journal SI document.
+\clearpage
+\begingroup
+\setcounter{table}{0}
+\setcounter{figure}{0}
+\renewcommand{\thefigure}{S\arabic{figure}}
+\renewcommand{\thetable}{S\arabic{table}}
+\section*{Supplementary Information}
+\subsection*{Model inputs}
+The following table lists the main input data, resource limits and economic
+assumptions. Source entries marked as pending remain to be completed.
+
+\begin{table}[!htbp]
+\centering
+\caption{Core inputs of the 2040 model. Demand and existing assets are
+identical in both scopes. Regional potentials are only accessible in the
+extended regional scope. Costs are Danish Energy Agency catalogue values
+for the year 2040 in 2025~EUR.}
+\label{tab:core_inputs}
+\scriptsize
+\setlength{\tabcolsep}{4pt}
+\begin{tabularx}{\linewidth}{@{}L{3.0cm}L{4.5cm}L{3.7cm}X@{}}
+\toprule
+Item & Value & Basis & Source \\
+\midrule
+\multicolumn{4}{@{}l}{\emph{Externally specified demand (annual total; hourly peak)}}\\
+Base electricity & 8.31\,TWh; 2.10\,GW & 2023 reference series, scaled & Vienna demand calibration; exact reference pending \\
+Electric-vehicle charging & 2.29\,TWh; 0.58\,GW & specified charging profile & Municipal scenario and specified charging profile; exact reference pending \\
+District heat incl.\ network losses & 8.40\,TWh; 3.42\,GW & 2023 reference series, scaled & \cite{WienEnergie2023Decarbonisation}; model scaling \\
+Non-district space heat and DHW & 6.06\,TWh; 3.83\,GW & EnergyPlus cohorts, scaled & \cite{StadtWien2024HeatingCooling,Crawley2001}; model scaling \\
+Cooling & 1.05\,TWh; 1.08\,GW & EnergyPlus cohorts, scaled & \cite{StadtWien2024HeatingCooling,Crawley2001}; model scaling \\
+\midrule
+\multicolumn{4}{@{}l}{\emph{Existing assets (fixed)}}\\
+Run-of-river hydro & 178.5\,MW; 1.10\,TWh/a & calibrated 2023 profile & Vienna energy statistics; exact reference pending \\
+PV and wind in Vienna & 164\,MW; 7.3\,MW & municipal statistics & Vienna energy statistics; exact reference pending \\
+Waste-to-energy and biogenic CHP & 0.37\,TWh/a electricity; 2.61\,TWh/a district heat (with waste heat) & utility decarbonisation plan & \cite{WienEnergie2023Decarbonisation}; model aggregation \\
+Central thermal store (Simmering) & 850\,MWh$_\mathrm{th}$ existing capacity, expandable to 3400\,MWh$_\mathrm{th}$ & existing asset; expansion at 40\,EUR/kWh$_\mathrm{th}$ & Asset and cost references pending; expansion factor is a model assumption \\
+\midrule
+\multicolumn{4}{@{}l}{\emph{Resource limits}}\\
+Local PV expansion & $\le$1830\,MW$_\mathrm{el}$ & Vienna solar-potential cadastre & \cite{Citiwatts2026}; Vienna OGD solar cadastre (2022) \\
+Regional PV (AT126/AT127, full districts) & 2040: 1.95\,TWh/a; existing 0.38\,TWh/a & KLIEN inventory, medium realisation & \cite{KLIEN2026} \\
+Regional wind (AT126/AT127, full districts) & 2040: 3.64\,TWh/a; existing 1.28\,TWh/a & KLIEN inventory, medium realisation & \cite{KLIEN2026} \\
+Deep geothermal and wastewater heat pump & 200\,MW$_{\mathrm{th}}$ geothermal; 63.6\,MW$_{\mathrm{el}}$ wastewater heat pump & Same in both scopes; wastewater limit uses COP 4.7 & Vienna heat strategy and Citiwatts \cite{StadtWien2024HeatingCooling,Citiwatts2026}; model assumptions \\
+Central heat pump & 1,354\,MW$_{\mathrm{el}}$ & Same in both scopes; based on the peak district heating load in the revised 2025 input set & Model assumption \\
+Solar thermal for the planned runs & 248.7\,MW$_{\mathrm{th}}$ rooftop; 17.8\,MW$_{\mathrm{th}}$ ground-mounted & Same in both scopes; separate Vienna limits of 301 and 15.59\,GWh/a & KLIEN medium 2040 scenario \cite{KLIEN2026} \\
+\midrule
+\multicolumn{4}{@{}l}{\emph{Prices and financing}}\\
+Electricity import price & TYNDP~2024 NT, AT00, 2040; clean profile mean 94.5\,EUR/MWh (max.\ 653); raw profile mean 130\,EUR/MWh with 83\,h at 3000\,EUR/MWh & ENTSO-E/ENTSOG scenario output, climate year 2009 & ENTSO-E/ENTSOG, TYNDP 2024; model price preprocessing \\
+Woody biomass; biogas feedstock & 45; 28\,EUR/MWh (LHV) & regional fuel-price assumptions & Model assumptions \\
+Discount rate & 8\,\% real, uniform & annuity over technology lifetime & Model assumption \\
+\midrule
+\multicolumn{4}{@{}l}{\emph{Selected investment costs (CAPEX; lifetime)}}\\
+PV (local and regional) & 460\,EUR/kW$_\mathrm{el}$; 40\,a & DEA, commercial rooftop PV & Danish Energy Agency technology catalogue \\
+Regional wind & 1800\,EUR/kW$_\mathrm{el}$; 25\,a & Vienna large-wind proxy & Model proxy; exact underlying reference pending \\
+Electrolyser; hydrogen store; fuel cell & 521\,EUR/kW$_\mathrm{el}$ (25\,a); 35\,EUR/kWh$_\mathrm{H_2}$ (30\,a); 1170\,EUR/kW$_\mathrm{el}$ (10\,a) & DEA; efficiencies 70\,\% and 60\,\% (LHV) & Danish Energy Agency technology catalogues; model efficiencies \\
+District heat pump; deep geothermal; district solar thermal & 804; 1472; 276\,EUR/kW$_\mathrm{th}$ & DEA district-heating catalogue & Danish Energy Agency district-heating catalogue \\
+\bottomrule
+\end{tabularx}
+\end{table}
+\clearpage
+\subsection*{Annual and hourly energy balances}
+The following figure provides the detailed energy balances discussed in the
+main text. The shared columns indicate design priority. Annual bars use the
+matched comparison references of Table~\ref{tab:reference}; hourly panels
+use the reference designs from the final Pareto fronts.
+
+\begin{figure}[!htbp]
+  \centering
+  \includegraphics[width=0.98\linewidth,height=0.59\textheight,keepaspectratio]{Figures/Vienna_MES_paper/annual_and_72h_energy_balances_v3.png}
+  \caption{Annual and hourly energy balances with a common design-priority
+  axis. Municipal designs (a--c) and extended regional designs (d--f) occupy
+  the same four columns. Annual heat produced (lower part of each bar) and
+  electricity supplied (upper part) in (a,d) refer to
+  Table~\ref{tab:reference}; a horizontal line separates the carriers.
+  Panels (b,e) show the January import outage (19--22 January 2023), and
+  (c,f) normal operation during 18--21 June 2023. Each hourly panel spans
+  72\,h. The common columns identify cost, ENS and EF minima and the knee;
+  the hourly designs are from the final fronts and differ from the annual
+  reference set. Callouts linked to the extended regional knee enlarge
+  small electricity and heat contributions (TWh/a) and show the electricity
+  mix used by heat pumps (\%). Coloured areas show electricity supply and
+  hatching unserved electricity; black, brown and dotted blue lines show
+  total use, final demand and electrolyser load. Imports are disabled only
+  in January.}
+  \label{fig:annual_balances}
+  \label{fig:hourly_operation}
+\end{figure}
+\clearpage
+\endgroup
+
+\end{document}

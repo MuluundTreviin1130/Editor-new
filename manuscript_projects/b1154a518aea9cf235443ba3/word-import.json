@@ -1,0 +1,1 @@
+{"docx": "82e4ef04cb4e5f5b5d6cee4de2d0c896c5255fd5a1efdec2d33bcc4e83abda41", "base": "b92eb55ed2ad49a0a511b62e238abb2cdbe770876359bf3c2f387d56add8f3fd", "text": "\\documentclass{article}\n\\begin{document}\n\\section{Results}\n\nThe city uses energy.\n\nDemand is 4\\,GWh \\cite{example}.\n\n\\begin{equation}x=4\\end{equation}\n\\end{document}\n"}

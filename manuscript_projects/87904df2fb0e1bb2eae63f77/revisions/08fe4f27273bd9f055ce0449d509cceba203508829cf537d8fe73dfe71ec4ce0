@@ -1,0 +1,60 @@
+\documentclass{article}
+\usepackage{graphicx}
+\begin{document}
+
+\section{Test section}
+
+\textbf{Word bold} example.
+
+\textit{Word italic} example.
+
+\underline{Word underlined} example.
+
+\textsf{Word sans} example.
+
+{\large Word large} example.
+
+\subsection{Convert this heading}
+
+
+
+\begin{itemize}
+\item First bullet
+\end{itemize}
+
+
+
+
+
+\begin{enumerate}
+\item First numbered item
+\end{enumerate}
+
+
+
+Insert assets here.\footnote{A technical note.}
+
+\tableofcontents
+
+
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=0.85\linewidth,keepaspectratio]{Figures/Word/33b77ad8e9ea17301e9f.png}
+\caption{An inserted image}
+\end{figure}
+
+
+
+\begin{table}[!htbp]
+\centering
+\caption{Annual demand}
+\begin{tabular}{ll}
+Scope & Value \\
+Municipal & 25 GWh
+\end{tabular}
+\end{table}
+
+
+
+\end{document}

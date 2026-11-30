@@ -1,0 +1,283 @@
+const appearance={
+  spelling:{label:'Rechtschreibung',short:'R',color:'#ac2331',dash:[]},
+  grammar:{label:'Grammatik',short:'G',color:'#1759a8',dash:[]},
+  style:{label:'Stil',short:'S',color:'#926018',dash:[4,2]},
+};
+
+export function installWritingReview({editor,toggle,canvas,popup,project=()=>'',rich=()=>null}) {
+  let worker, enabled=false, id=0, timer, frame=0, issues=[], boxes=[], checkedSource='';
+  let running=false, pending=null;
+  let selectionId=0;
+  let currentIssue=null;
+  const LT_KEY='manuscript.languagetool.public';
+  const isPublicLanguageTool=()=>localStorage.getItem(LT_KEY)==='1';
+  const setPublicLanguageTool=val=>{
+    localStorage.setItem(LT_KEY,val?'1':'0');
+    schedule();
+  };
+  const dismissKey=()=>'manuscript.review.dismissed:'+project();
+  const signature=(source,issue)=>JSON.stringify([issue.type,issue.message,source.slice(Math.max(0,issue.start-30),issue.end+30)]);
+  function dismissed(){try{return new Set(JSON.parse(localStorage.getItem(dismissKey())||'[]'));}catch{return new Set();}}
+  const selections=new Map();
+  const counters=document.createElement('span');
+  counters.className='review-counts';
+  counters.hidden=true;
+  counters.setAttribute('role','group');
+  counters.setAttribute('aria-label','Fundstellen der Schreibprüfung');
+  toggle.after(counters);
+  const mirror=document.createElement('div');
+  const text=document.createTextNode('');
+  Object.assign(mirror.style,{position:'fixed',visibility:'hidden',left:'-10000px',top:'0',
+    whiteSpace:'pre-wrap',overflowWrap:'break-word',boxSizing:'border-box'});
+  mirror.append(text);
+  document.body.append(mirror);
+
+  function redraw() {
+    frame=0;
+    const bounds=editor.getBoundingClientRect();
+    const height=editor.clientHeight,width=editor.clientWidth;
+    const scale=window.devicePixelRatio||1;
+    canvas.width=Math.round(width*scale);canvas.height=Math.round(height*scale);
+    canvas.style.width=width+'px';canvas.style.height=height+'px';
+    const pen=canvas.getContext('2d');
+    pen.scale(scale,scale);
+    boxes=[];
+    if(rich()?.active){rich().decorate(enabled&&editor.value===checkedSource?issues:[]);return;}
+    if(!enabled || !issues.length || editor.value!==checkedSource)return;
+    const style=getComputedStyle(editor);
+    Object.assign(mirror.style,{width:width+'px',font:style.font,lineHeight:style.lineHeight,
+      letterSpacing:style.letterSpacing,padding:style.padding,tabSize:style.tabSize});
+    if(text.data!==checkedSource)text.data=checkedSource;
+    const origin=mirror.getBoundingClientRect(), range=document.createRange();
+    for(const issue of issues) {
+      range.setStart(text,issue.start);range.setEnd(text,issue.end);
+      const scheme=appearance[issue.type];
+      pen.strokeStyle=scheme.color;pen.setLineDash(scheme.dash);
+      pen.lineWidth=issue.type==='spelling'?1.6:2.5;
+      for(const rect of range.getClientRects()) {
+        const x=rect.left-origin.left-editor.scrollLeft;
+        const y=rect.top-origin.top-editor.scrollTop;
+        const bottom=y+rect.height;
+        if(bottom<0 || y>height || rect.width<1)continue;
+        boxes.push({left:bounds.left+x,right:bounds.left+x+rect.width,top:bounds.top+y,
+          bottom:bounds.top+bottom+4,issue});
+        pen.beginPath();
+        pen.moveTo(x,bottom+1);
+        pen.lineTo(x+rect.width,bottom+1);
+        pen.stroke();
+      }
+    }
+  }
+  function requestRedraw() {if(!frame)frame=requestAnimationFrame(redraw)}
+  function closePopup() {popup.hidden=true}
+
+  function schedule() {
+    clearTimeout(timer);closePopup();
+    issues=[];checkedSource='';requestRedraw();
+    for(const button of counters.children)button.disabled=true;
+    const request=++id;
+    pending=null;
+    if(!enabled || !editor.value)return;
+    timer=setTimeout(()=>{
+      toggle.title='Lokale Schreibprüfung läuft';
+      pending={id:request,source:editor.value,languagetool:true,usePublic:isPublicLanguageTool()};
+      startPending();
+    },600);
+  }
+  function startPending() {
+    if(running || !pending || !enabled)return;
+    running=true;worker.postMessage(pending);pending=null;
+  }
+
+  function handleResult({data}) {
+    if(data.selection) {
+      const request=selections.get(data.id);
+      if(request) {
+        selections.delete(data.id);
+        if(data.error)request.reject(new Error('Selection review failed'));
+        else {const hidden=dismissed();request.resolve(data.issues.filter(i=>!hidden.has(signature(request.source,i))));}
+      }
+      return;
+    }
+    running=false;startPending();
+    if(data.id!==id || !enabled)return;
+    if(data.error) {
+      toggle.title='Lokale Schreibprüfung nicht verfügbar';
+      toggle.textContent='Schreibprüfung · Fehler';
+      return;
+    }
+    checkedSource=editor.value;
+    const hidden=dismissed();
+    issues=data.issues.filter(issue=>appearance[issue.type] && !hidden.has(signature(checkedSource,issue)) && issue.start>=0 &&
+      issue.end<=checkedSource.length && issue.start<issue.end);
+    const totals={spelling:0,grammar:0,style:0};
+    for(const issue of issues)totals[issue.type]++;
+    toggle.textContent='Schreibprüfung';
+    toggle.title='Rot: '+totals.spelling+' Rechtschreibung · Blau: '+totals.grammar+
+      ' Grammatik · Ocker: '+totals.style+' Stil. Markierung anklicken.';
+    counters.replaceChildren(...Object.entries(appearance).map(([type,scheme])=>{
+      const button=document.createElement('button');
+      button.type='button';button.dataset.reviewType=type;
+      button.style.color=scheme.color;button.textContent=scheme.short+' '+totals[type];
+      button.title=scheme.label+' ('+totals[type]+') · zur nächsten Fundstelle';
+      button.setAttribute('aria-label',button.title);
+      button.disabled=!totals[type];
+      button.addEventListener('click',()=>jumpToIssue(type));
+      return button;
+    }));
+    counters.hidden=false;
+    requestRedraw();
+    document.dispatchEvent(new CustomEvent('manuscript-review',{detail:{issues:issues.map(issue=>({...issue})),source:checkedSource}}));
+  }
+  function reveal(issue){
+    if(!issue||editor.value!==checkedSource)return;
+    currentIssue=issue;
+    if(rich()?.active){
+      rich().focusRange(issue.start,issue.end);
+      const rect=rich().rangeFor(issue.start,issue.end)?.getBoundingClientRect();
+      if(rect)openIssue(issue,rect);
+      return;
+    }
+    editor.focus({preventScroll:true});
+    editor.setSelectionRange(issue.start,issue.end);
+    requestRedraw();
+    requestAnimationFrame(()=>{redraw();const box=boxes.find(item=>item.issue.start===issue.start&&item.issue.end===issue.end);if(box)openIssue(issue,box);});
+  }
+
+  function jumpToIssue(type) {
+    if(editor.value!==checkedSource)return;
+    const matches=issues.filter(issue=>issue.type===type);
+    const next=matches.find(issue=>issue.start>(currentIssue?.start??editor.selectionStart)) || matches[0];
+    if(!next)return;
+    if(rich()?.active){
+      rich().focusRange(next.start,next.end);
+      const rect=rich().rangeFor(next.start,next.end)?.getBoundingClientRect();
+      if(rect)openIssue(next,rect);
+      return;
+    }
+    redraw();
+    const range=document.createRange();
+    range.setStart(text,next.start);range.setEnd(text,next.end);
+    const top=range.getBoundingClientRect().top-mirror.getBoundingClientRect().top;
+    editor.focus({preventScroll:true});
+    editor.setSelectionRange(next.start,next.start);
+    editor.scrollTop=Math.max(0,top-editor.clientHeight/3);
+    requestRedraw();
+    requestAnimationFrame(()=>{redraw();const box=boxes.find(b=>b.issue===next);if(box)openIssue(next,box);});
+  }
+  function ensureWorker() {
+    if(worker)return;
+    worker=new Worker('/writing/grammar_worker.mjs',{type:'module'});
+    worker.addEventListener('message',handleResult);
+    worker.addEventListener('error',()=>{
+      worker.terminate();worker=undefined;
+      running=false;pending=null;
+      for(const request of selections.values())request.reject(new Error('Selection review not available'));
+      selections.clear();
+      if(enabled) {
+        toggle.title='Lokale Schreibprüfung nicht verfügbar';
+        toggle.textContent='Schreibprüfung · Fehler';
+      }
+    });
+  }
+  function setEnabled(value) {
+    enabled=value;
+    toggle.setAttribute('aria-pressed',String(enabled));
+    if(enabled)ensureWorker();
+    else {
+      toggle.textContent='Schreibprüfung';
+      toggle.title='Schreibprüfung einschalten';
+      counters.hidden=true;
+    }
+    schedule();
+  }
+  function inspect(source,start,end) {
+    if(source===checkedSource)return Promise.resolve(issues);
+    ensureWorker();
+    return new Promise((resolve,reject)=>{
+      const request=++selectionId;
+      selections.set(request,{resolve,reject,source});
+      worker.postMessage({id:request,source,selection:{start,end}});
+    });
+  }
+
+  function showIssue(event) {
+    if(!enabled || editor.selectionStart!==editor.selectionEnd)return;
+    const candidates=boxes.filter(({left,right,top,bottom})=>left<=event.clientX &&
+      event.clientX<=right && top<=event.clientY && event.clientY<=bottom);
+    const hit=candidates.sort((a,b)=>(a.right-a.left)-(b.right-b.left))[0];
+    if(!hit){closePopup();return}
+    openIssue(hit.issue,hit);
+  }
+  async function applyReplacement(source,issue,replacement){
+    if(editor.value!==source)return closePopup();
+    closePopup();
+    if(rich()?.active){
+      await rich().editMarkup({source,start:issue.start,end:issue.end},{start:issue.start,end:issue.end,text:replacement,position:issue.start+replacement.length});
+      return;
+    }
+    editor.setRangeText(replacement,issue.start,issue.end,'end');
+    editor.focus({preventScroll:true});
+    editor.dispatchEvent(new Event('input',{bubbles:true}));
+  }
+
+  function openIssue(issue,hit) {
+    const source=checkedSource;
+    currentIssue=issue;
+    const heading=document.createElement('strong'), description=document.createElement('p');
+    heading.textContent=appearance[issue.type].label;heading.style.color=appearance[issue.type].color;
+    description.textContent=issue.message;
+    popup.replaceChildren(heading,description,...issue.replacements.map(replacement=>{
+      const button=document.createElement('button');
+      button.type='button';
+      button.textContent=replacement||'Stelle entfernen';
+      button.addEventListener('click',()=>applyReplacement(source,issue,replacement));
+      return button;
+    }));
+    for(const [label,action] of [['Weiter',()=>jumpToIssue(issue.type)],['Verwerfen',()=>{
+      const ignored=dismissed();ignored.add(signature(source,issue));
+      try{localStorage.setItem(dismissKey(),JSON.stringify([...ignored]));}catch{description.textContent='Verwerfen konnte nicht gespeichert werden.';return;}
+      const remaining=issues.filter(i=>i!==issue);
+      handleResult({data:{id,issues:remaining}});
+      closePopup();jumpToIssue(issue.type);
+    }]]){
+      const b=document.createElement('button');b.type='button';b.textContent=label;b.onclick=action;popup.append(b);
+    }
+    popup.hidden=false;
+    popup.style.left=Math.max(8,Math.min(hit.left,window.innerWidth-popup.offsetWidth-8))+'px';
+    popup.style.top=Math.max(8,hit.bottom+popup.offsetHeight+8<=window.innerHeight?
+      hit.bottom+4:hit.top-popup.offsetHeight-4)+'px';
+  }
+
+  toggle.addEventListener('click',()=>setEnabled(!enabled));
+  editor.addEventListener('input',schedule);
+  editor.addEventListener('scroll',()=>{closePopup();requestRedraw()});
+  editor.addEventListener('click',showIssue);
+  popup.addEventListener('pointerdown',event=>event.preventDefault());
+  document.addEventListener('pointerdown',event=>{if(!popup.contains(event.target))closePopup()});
+  document.addEventListener('keydown',event=>{if(event.key==='Escape')closePopup()});
+  new ResizeObserver(requestRedraw).observe(editor);
+  setEnabled(true);
+  const wordProseEl=document.getElementById('word-prose');
+  const openRichIssueAtPoint=event=>{
+    if(!enabled||!rich()?.active)return;
+    if(event.target.closest('button,a,.citation-link,.word-edit-object,.margin-note'))return;
+    const sel=getSelection();
+    if(sel&&!sel.isCollapsed)return;
+    const pos=document.caretRangeFromPoint?.(event.clientX,event.clientY);
+    if(!pos)return;
+    const n=rich().offsetAt(pos.startContainer,pos.startOffset);
+    if(n==null)return;
+    const issue=issues.find(i=>i.start<=n && n<i.end);
+    if(issue){const rect=rich().rangeFor(issue.start,issue.end)?.getBoundingClientRect();if(rect)openIssue(issue,rect);}
+  };
+  wordProseEl?.addEventListener('click',openRichIssueAtPoint);
+  wordProseEl?.addEventListener('dblclick',openRichIssueAtPoint);
+  function dismiss(issue){
+    const ignored=dismissed();
+    ignored.add(signature(checkedSource,issue));
+    try{localStorage.setItem(dismissKey(),JSON.stringify([...ignored]));}catch{return;}
+    schedule();
+  }
+  return {schedule,inspect,redraw:requestRedraw,reveal,dismiss,applyReplacement,isPublicLanguageTool,setPublicLanguageTool,current:()=>issues.slice()};
+}

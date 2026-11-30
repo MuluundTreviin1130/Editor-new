@@ -1,0 +1,16 @@
+{
+  "id": "8274e7b9-98c1-48d2-8f95-88b59dc9e401",
+  "pdf_revision": "",
+  "first_page": 0,
+  "last_page": 0,
+  "quote": "The water is warm.",
+  "comment": "Was bedeutet warm hier? In einem kurzen Satz antworten.",
+  "created_at": "2026-11-25T22:16:05.726081+00:00",
+  "manuscript": "C:\\Users\\Philipp Thunshirn\\Documents\\ChatGPT\\PhD\\tmp\\review-qa-kdzb7zzq\\fixture.tex",
+  "kind": "text",
+  "status": "reviewed",
+  "response": {
+    "answer": "Bitte prüfen, welche Wassertemperatur oder welcher Temperaturbereich hier mit „warm“ gemeint ist.",
+    "replacement": ""
+  }
+}

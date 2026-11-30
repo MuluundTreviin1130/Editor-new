@@ -1,0 +1,26 @@
+{
+  "name": "manuskript-editor",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Wissenschaftlicher Manuskript-Editor mit paralleler LaTeX-, Word- und PDF-Ansicht",
+  "main": "server.js",
+  "scripts": {
+    "dev": "node server.js",
+    "start": "node server.js",
+    "test": "node --test tests/*.test.js",
+    "build": "node --check server.js server/security.js server/projects.js server/projection.js server/references.js server/services.js server/language.js server/templates.js server/thesaurus.js server/docx_bridge.js server/integrations.js",
+    "lint": "node --check server.js server/security.js server/projects.js server/projection.js server/references.js server/services.js server/language.js server/templates.js server/thesaurus.js server/docx_bridge.js server/integrations.js"
+  },
+  "dependencies": {
+    "docx": "^9.16.2",
+    "express": "^4.21.2",
+    "harper.js": "2.4.0",
+    "jszip": "^3.10.2",
+    "mammoth": "^1.13.0",
+    "pdfjs-dist": "^5.0.375"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

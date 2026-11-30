@@ -1,0 +1,724 @@
+import {citationContext, citationEdit, citationKey, citationLabel} from './citations.mjs';
+import {buildLocalStyleVariants} from './style_rules.mjs';
+const byId = id => document.getElementById(id);
+
+export async function request(url, action, payload, signal) {
+  const options = action ? {
+    method: 'POST', headers: {'Content-Type': 'application/json', 'X-Editor-Action': action},
+    body: JSON.stringify(payload), signal,
+  } : {signal};
+  const response = await fetch(url, options);
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw Error(data.message || 'Der lokale Editor-Dienst hat nicht geantwortet.');
+  return data;
+}
+
+function control(label, run) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.textContent = label;
+  button.addEventListener('click', run);
+  return button;
+}
+
+function prose(text) {
+  return text.replace(/\\[,;!]|~/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+function numbers(text) {
+  return (text.replace(/--+/g,'–').match(/[+-]?\d+(?:[.,]\d+)*/g) || []).sort();
+}
+
+export function writingSignature(text) {
+  const anchors = text.match(/\\[a-zA-Z@]+\*?(?:\[[^\]\n]*\])?(?:\{[^{}\n]*\})?|\$[^$\n]*\$/g) || [];
+  const units=text.match(/\b(?:[kMGT]W(?:h)?|kPt|EUR|CO2|ENS|NSGA-III)\b/g)||[];
+  const negation=text.match(/\b(?:not|never|without|neither)\b/gi)||[];
+  return JSON.stringify([anchors.sort(), numbers(text),units.sort(),negation.length]);
+}
+
+function latexText(text) {
+  const escaped = {
+    '\\': '\\textbackslash{}', '~': '\\textasciitilde{}', '^': '\\textasciicircum{}',
+    '–': '--', '—': '---', '≥': '\\ensuremath{\\geq}', '≤': '\\ensuremath{\\leq}',
+    '−': '\\ensuremath{-}',
+  };
+  return text.trim().replace(/\s+/g, ' ').replace(/[\\~^#%$&_{}–—≥≤−]/g, char => escaped[char] ?? '\\'+char);
+}
+
+export function checkedTable(data, excerpt, citationKeys) {
+  const textCell = cell => typeof cell === 'string' && cell.length <= 320;
+  if (!data || !textCell(data.caption) || !data.caption.trim()
+      || !Array.isArray(data.columns) || data.columns.length < 2 || data.columns.length > 6
+      || !data.columns.every(cell => textCell(cell) && cell.trim())
+      || !Array.isArray(data.rows) || !data.rows.length || data.rows.length > 16) {
+    throw Error('Die Antwort enthält keine vollständige Tabelle mit 2–6 Spalten und bis zu 16 Zeilen.');
+  }
+  const source = prose(excerpt);
+  const known = new Set(citationKeys);
+  const cited = new Set([...excerpt.matchAll(/\\cite[a-zA-Z]*\*?(?:\[[^\]]*\])*\{([^}]+)\}/g)]
+    .flatMap(match => match[1].split(',').map(key => key.trim())));
+  const rows = data.rows.map(row => {
+    if (!Array.isArray(row?.cells) || row.cells.length !== data.columns.length
+        || !row.cells.every(textCell) || typeof row.evidence !== 'string'
+        || !prose(row.evidence) || !source.includes(prose(row.evidence))
+        || !Array.isArray(row.references)
+        || !row.references.every(key => /^[A-Za-z0-9_.:+-]+$/.test(key) && known.has(key) && cited.has(key))) {
+      throw Error('Mindestens eine Zeile stimmt mit dem markierten Text oder seinen Quellen nicht überein.');
+    }
+    const evidenceNumbers = new Set(numbers(row.evidence));
+    const unsupported = numbers(row.cells.join(' ')).some(number => !evidenceNumbers.has(number));
+    if (unsupported) throw Error('Mindestens eine Tabellenzahl fehlt im dazugehörigen Belegsatz.');
+    return {cells: row.cells, references: [...new Set(row.references)], evidence: row.evidence};
+  });
+  return {caption: data.caption, columns: data.columns, rows};
+}
+
+export function tableToLatex(table, existingSource) {
+  const hasReferences = table.rows.some(row => row.references.length);
+  const headers = table.columns.map(latexText);
+  if (hasReferences) headers.push('Source');
+  const alignment = '>{\\raggedright\\arraybackslash}X'.repeat(headers.length);
+  const tag = table.caption.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 44) || 'summary';
+  let key = 'tab:'+tag;
+  for (let index=2; existingSource.includes('\\label{'+key+'}'); index++) key = 'tab:'+tag+'-'+index;
+  const line = cells => cells.join(' & ') + ' \\\\';
+  return [
+    '\\begin{table}[!htbp]', '\\centering',
+    '\\caption{'+latexText(table.caption)+'}', '\\label{'+key+'}', '\\footnotesize',
+    '\\begin{tabularx}{\\linewidth}{@{}'+alignment+'@{}}', '\\toprule', line(headers), '\\midrule',
+    ...table.rows.map(row => {
+      const cells = row.cells.map(latexText);
+      if (hasReferences) cells.push(row.references.length ? '\\cite{'+row.references.join(',')+'}' : '');
+      return line(cells);
+    }),
+    '\\bottomrule', '\\end{tabularx}', '\\end{table}',
+  ].join('\n');
+}
+
+function tabularPreview(table) {
+  const preview = document.createElement('table');
+  const caption = document.createElement('caption');
+  caption.textContent = table.caption;
+  preview.append(caption);
+  const header = preview.createTHead().insertRow();
+  const bibliography = table.rows.some(row => row.references.length);
+  const headings = bibliography ? [...table.columns, 'Source'] : table.columns;
+  for (const heading of headings) {
+    const column = document.createElement('th');
+    column.scope = 'col';
+    column.textContent = heading;
+    header.append(column);
+  }
+  const body = preview.createTBody();
+  for (const row of table.rows) {
+    const entry = body.insertRow();
+    entry.title = row.evidence;
+    for (const cell of row.cells) entry.insertCell().textContent = cell;
+    if (bibliography) entry.insertCell().textContent = row.references.join(', ');
+  }
+  return preview;
+}
+
+// `word` is the host for a DOCX file. `view` is the Word view of a LaTeX file: it shows the same
+// LaTeX text as the editor, so every LaTeX tool (Zotero, table, style) stays available there.
+export function installAuthoring({editor, hint, isSaved, citationKeys, addCitationKey, reviewSelection, word, view, prepareGit}) {
+  const tools = byId('authoring-tools');
+  const editorSnapshot = () => word ? word.selection()
+    : view?.snapshot() || ({source: editor.value, start: editor.selectionStart, end: editor.selectionEnd});
+  function insert(snapshot, text, start=snapshot.start, end=snapshot.end) {
+    if (word) return word.replace(snapshot, snapshot.source.slice(0,start)+text+snapshot.source.slice(end));
+    if (!snapshot || snapshot.source !== editor.value) return false;
+    if (view?.active()) return view.replace(start, end, text);
+    editor.setRangeText(text, start, end, 'end');
+    editor.dispatchEvent(new Event('input', {bubbles: true}));
+    editor.focus({preventScroll: true});
+    return true;
+  }
+
+  const dialog = byId('authoring-dialog'), status = byId('authoring-status');
+  const preview = byId('authoring-preview'), response = byId('authoring-result');
+  const generate = byId('authoring-generate'), copy = byId('authoring-copy');
+  const localStyle = byId('authoring-local-style');
+  let active, capabilities, provider, version = 0;
+  request('/authoring/capabilities').then(data=>{capabilities=data;}).catch(()=>{});
+  const options = {expectedInputs:[{type:'text',languages:['en']}],expectedOutputs:[{type:'text',languages:['en']}]};
+  const title = {style:'Stil überarbeiten',table:'Tabelle aus Text',translation:'Englisch parallel'};
+
+  async function openAuthoring(feature) {
+    if (tools) tools.open = false;
+    let snapshot;
+    try { snapshot = await editorSnapshot(); }
+    catch (error) { hint(error.message); return; }
+    const selection = snapshot.source.slice(snapshot.start, snapshot.end);
+    const excerpt = selection.trim();
+    if ((feature !== 'translation' && !excerpt) || excerpt.length > 6000) {
+      hint('Bitte im '+(word?'Word-Dokument':'Text')+' einen Ausschnitt mit bis zu 6000 Zeichen markieren.');
+      return;
+    }
+    if (feature === 'style' && /\n[ \t]*\n/.test(excerpt)) {
+      hint('Bitte einen Satz oder höchstens einen Absatz für den Stilvorschlag markieren.');
+      return;
+    }
+    if (feature === 'style') {
+      snapshot.start += selection.length-selection.trimStart().length;
+      snapshot.end = snapshot.start+excerpt.length;
+    }
+    const token = ++version;
+    active = {feature, snapshot, excerpt};
+    preview.replaceChildren();
+    response.value = '';
+    status.textContent = 'Werkzeug wird geladen …';
+    generate.hidden = true;
+    localStyle.hidden = feature !== 'style';
+    localStyle.disabled = false;
+    copy.disabled = true;
+    byId('authoring-title').textContent = title[feature];
+    byId('authoring-model').hidden = feature === 'translation';
+    byId('authoring-translation').hidden = feature !== 'translation';
+    byId('authoring-excerpt').textContent = excerpt;
+    if (feature === 'translation') {
+      translationSource.value = excerpt;
+      translationResult.value = '';
+      translationApply.disabled = true;
+    }
+    dialog.showModal();
+    try {
+      capabilities = await request('/authoring/capabilities');
+      if (token !== version) return;
+      if (feature === 'translation') {
+        setTranslationLanguages();
+        scheduleTranslation();
+        return;
+      }
+      const available = await globalThis.LanguageModel?.availability(options).catch(() => 'unavailable');
+      if (token !== version) return;
+      const models = Array.isArray(capabilities?.models) ? capabilities.models : [];
+      const chosenId = byId('ai-model')?.value || '';
+      const chosenReady = models.find(m => m.id === chosenId && m.ready);
+      const anyReady = chosenReady || models.find(m => m.ready);
+      provider = anyReady ? anyReady : (available && available !== 'unavailable' ? {id:'browser',label:'Browser-KI'} : null);
+      generate.hidden = !provider;
+      generate.disabled = false;
+      copy.disabled = false;
+      generate.textContent = provider
+        ? (provider.id === 'browser' ? 'Auf diesem Gerät erzeugen' : `Direktvorschläge (${provider.label})`)
+        : 'Vorschläge erzeugen';
+      if (provider) {
+        status.textContent = `Erzeuge 3 Stilvarianten mit ${provider.label} …`;
+        generate.click();
+      } else if (feature === 'style') {
+        const localVariants = buildLocalStyleVariants(excerpt);
+        if (Object.keys(localVariants).length) {
+          render(localVariants);
+          status.textContent = 'Direktvorschläge aus der lokalen Stilprüfung (für KI-Varianten Modell im Reiter „KI“ wählen).';
+        } else {
+          status.textContent = 'Kein externes KI-Modell konfiguriert (im Reiter „KI“ z. B. Gemini, Ollama oder OpenAI aktivieren) – Anfrage kann kopiert werden.';
+        }
+      } else {
+        status.textContent = 'Für direkte Vorschläge im Reiter „KI“ ein Modell wählen – oder Anfrage kopieren.';
+      }
+    } catch (error) {
+      if (token === version) status.textContent = error.message;
+    }
+  }
+
+  function promptFor(draft) {
+    const task = capabilities.tasks[draft.feature];
+    return [task.instructions, 'Return only a JSON object with this schema:', JSON.stringify(task.schema),
+      'Manuscript selection:', draft.excerpt].join('\n\n');
+  }
+
+  copy.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(promptFor(active));
+      status.textContent = 'Anfrage kopiert. Die JSON-Antwort kannst du hier einfügen.';
+    } catch { status.textContent = 'Die Zwischenablage ist gerade nicht verfügbar.'; }
+  });
+  generate.addEventListener('click', async () => {
+    const draft = active, token = version;
+    generate.disabled = true;
+    status.textContent = 'Vorschlag wird erzeugt …';
+    let session;
+    try {
+      let data;
+      if (provider && provider.id !== 'browser') {
+        data = await request('/authoring/generate','generate-selection',{feature:draft.feature,model:provider.id,text:draft.excerpt});
+      } else if (provider?.id === 'browser') {
+        session = await globalThis.LanguageModel.create(options);
+        const raw = await session.prompt(promptFor(draft), {responseConstraint: capabilities.tasks[draft.feature].schema});
+        data = JSON.parse(raw);
+      } else if (draft.feature === 'style') {
+        data = buildLocalStyleVariants(draft.excerpt);
+      }
+      if (token === version) render(data);
+    } catch(error) {
+      if (token !== version) return;
+      if (draft.feature === 'style') {
+        const fallback = buildLocalStyleVariants(draft.excerpt);
+        if (Object.keys(fallback).length) {
+          render(fallback);
+          status.textContent = 'Direkte lokale Stilvorschläge (KI gerade nicht aktiv).';
+          return;
+        }
+      }
+      status.textContent = error.message;
+    } finally {
+      session?.destroy();
+      if (token === version) generate.disabled = false;
+    }
+  });
+  localStyle.addEventListener('click', async () => {
+    const {snapshot,excerpt} = active, token = version;
+    localStyle.disabled = true;
+    status.textContent = 'Lokale Stilprüfung läuft …';
+    try {
+      const issues = await reviewSelection(snapshot.source,snapshot.start,snapshot.end);
+      if (token !== version) return;
+      preview.replaceChildren();
+      const signature = writingSignature(excerpt), choices = new Set([excerpt]);
+      for (const issue of issues) {
+        if (issue.type !== 'style' || issue.start < snapshot.start || issue.end > snapshot.end) continue;
+        const text = excerpt.slice(0,issue.start-snapshot.start) + issue.replacements[0]
+          + excerpt.slice(issue.end-snapshot.start);
+        if (choices.has(text) || writingSignature(text) !== signature) continue;
+        choices.add(text);
+        showWording(issue.message,text,snapshot);
+      }
+      status.textContent = choices.size > 1 ? '' : 'Für diese Stelle gibt es keinen lokalen Stilvorschlag.';
+    } catch(error) {
+      if (token === version) status.textContent = error.message;
+    } finally {
+      if (token === version) localStyle.disabled = false;
+    }
+  });
+  response.addEventListener('input', () => {
+    preview.replaceChildren();
+    if (!active || !response.value.trim()) return;
+    try {
+      const value = response.value.trim();
+      const fenced = /^~~~(?:json)?\s*([\s\S]*?)\s*~~~$/.exec(value)
+        || /^\x60\x60\x60(?:json)?\s*([\s\S]*?)\s*\x60\x60\x60$/.exec(value);
+      render(JSON.parse(fenced ? fenced[1] : value));
+    } catch (error) {
+      status.textContent = error instanceof SyntaxError ? 'Bitte die vollständige JSON-Antwort einfügen.' : error.message;
+    }
+  });
+
+  function showWording(label, text, snapshot) {
+    const key='manuscript.style.declined:'+byId('filepath').textContent;
+    const signature=JSON.stringify([snapshot.source.slice(Math.max(0,snapshot.start-24),snapshot.end+24),text]);
+    const ignored=()=>JSON.parse(localStorage.getItem(key)||'[]');
+    if(ignored().includes(signature))return;
+    const group = document.createElement('section'), heading = document.createElement('strong');
+    const paragraph = document.createElement('p');
+    group.className = 'wording-option';
+    heading.textContent = label;
+    paragraph.textContent = text;
+    group.append(heading, paragraph, control('Übernehmen', async event => {
+      const button = event.currentTarget;
+      button.disabled = true;
+      try {
+        if (await insert(snapshot, text)) dialog.close();
+        else status.textContent = 'Der Text wurde geändert. Bitte die Stelle erneut markieren.';
+      } catch (error) { status.textContent = error.message; }
+      finally { button.disabled = false; }
+    }));
+    group.append(control('Weiter',()=>{
+      const options=[...preview.querySelectorAll('.wording-option')];
+      const next=options[(options.indexOf(group)+1)%options.length];
+      next?.querySelector('button')?.focus();next?.scrollIntoView({block:'nearest'});
+    }),control('Verwerfen',()=>{
+      localStorage.setItem(key,JSON.stringify([...new Set([...ignored(),signature])]));
+      const next=group.nextElementSibling||group.previousElementSibling;
+      group.remove();next?.querySelector('button')?.focus();
+      if(!preview.children.length)status.textContent='Alle Vorschläge für diese Stelle bearbeitet.';
+    }));
+    preview.append(group);
+  }
+
+  function render(data) {
+    const {feature, excerpt, snapshot} = active;
+    preview.replaceChildren();
+    status.textContent = '';
+    if (feature === 'style') {
+      const signature = writingSignature(excerpt);
+      const seen = new Set([excerpt]);
+      const local = buildLocalStyleVariants(excerpt);
+      const merged = {
+        concise: data?.concise || local.concise || '',
+        plain: data?.plain || local.plain || '',
+        academic: data?.academic || local.academic || '',
+      };
+      for (const [key,label] of [['concise','Straffer'],['plain','Verständlicher'],['academic','Wissenschaftlich nüchtern']]) {
+        const rawText = typeof merged[key] === 'string' ? merged[key].trim() : '';
+        const candidate = rawText && !seen.has(rawText) && writingSignature(rawText) === signature
+          ? rawText
+          : (typeof local[key] === 'string' && !seen.has(local[key].trim()) && writingSignature(local[key].trim()) === signature ? local[key].trim() : '');
+        if (!candidate) continue;
+        seen.add(candidate);
+        showWording(label,candidate,snapshot);
+      }
+      if (!preview.children.length) status.textContent = 'Kein abweichender Vorschlag mit denselben Zahlen und LaTeX-Verweisen.';
+      return;
+    }
+    const table = checkedTable(data, excerpt, citationKeys());
+    if (word) {
+      preview.append(tabularPreview(table), control('Als Word-Tabelle nach dem Absatz einfügen', async event => {
+        const button = event.currentTarget;
+        button.disabled = true;
+        try { await word.table(snapshot,table); dialog.close(); }
+        catch (error) { status.textContent = error.message; }
+        finally { button.disabled = false; }
+      }));
+      return;
+    }
+    const latex = tableToLatex(table, snapshot.source);
+    const buttons = document.createElement('div');
+    buttons.className = 'actions';
+    buttons.append(
+      control('LaTeX kopieren', async () => {
+        try { await navigator.clipboard.writeText(latex); status.textContent = 'Tabellencode kopiert.'; }
+        catch { status.textContent = 'Die Zwischenablage ist gerade nicht verfügbar.'; }
+      }),
+      control('Nach dem Absatz einfügen', async () => {
+        const remainder = snapshot.source.slice(snapshot.end);
+        const boundary = remainder.search(/\n[ \t]*\n|\\end\{document\}/);
+        const index = boundary < 0 ? snapshot.end : snapshot.end+boundary;
+        if (await insert(snapshot, '\n\n'+latex+'\n', index, index)) dialog.close();
+        else status.textContent = 'Der Quelltext wurde geändert. Bitte die Stelle erneut markieren.';
+      }),
+    );
+    preview.append(tabularPreview(table), buttons);
+  }
+
+  const translationSource = byId('translation-source'), translationResult = byId('translation-result');
+  const language = byId('translation-language'), browserTranslate = byId('browser-translate');
+  const translationApply = byId('translation-apply');
+  let timer, controller, translationVersion = 0, translator;
+  const languages = {de:'Deutsch',en:'Englisch',es:'Spanisch',fr:'Französisch',it:'Italienisch',pt:'Portugiesisch',
+    pl:'Polnisch',nl:'Niederländisch',cs:'Tschechisch',sk:'Slowakisch',hu:'Ungarisch',ro:'Rumänisch',
+    da:'Dänisch',sv:'Schwedisch',no:'Norwegisch',fi:'Finnisch',tr:'Türkisch',uk:'Ukrainisch',ru:'Russisch',
+    ar:'Arabisch',he:'Hebräisch',hi:'Hindi',zh:'Chinesisch',ja:'Japanisch',ko:'Koreanisch',el:'Griechisch',
+    bg:'Bulgarisch',hr:'Kroatisch',sl:'Slowenisch',sr:'Serbisch',id:'Indonesisch',vi:'Vietnamesisch',th:'Thai'};
+  function setTranslationLanguages() {
+    const selected = language.value;
+    const available = globalThis.Translator ? Object.keys(languages) : ['de', ...capabilities.translations];
+    language.replaceChildren(...[...new Set(available)].map(code => new Option(languages[code] || code,code)));
+    if (available.includes(selected)) language.value = selected;
+  }
+  browserTranslate.addEventListener('click', async () => {
+    const sourceLanguage = language.value;
+    browserTranslate.disabled = true;
+    status.textContent = 'Browser-Modell wird vorbereitet …';
+    try {
+      const settings = {sourceLanguage,targetLanguage:'en'};
+      if (await globalThis.Translator.availability(settings) === 'unavailable') {
+        throw Error('Dieses Sprachpaar ist in diesem Browser nicht verfügbar.');
+      }
+      const instance = await globalThis.Translator.create(settings);
+      if (language.value === sourceLanguage && active?.feature === 'translation') {
+        translator?.instance.destroy();
+        translator = {sourceLanguage,instance};
+        scheduleTranslation();
+      } else instance.destroy();
+    } catch(error) { status.textContent = error.message; }
+    finally { browserTranslate.disabled = false; }
+  });
+  function scheduleTranslation() {
+    clearTimeout(timer);
+    controller?.abort();
+    const ticket = ++translationVersion;
+    const text = translationSource.value, code = language.value;
+    const target = byId('translate-to')?.value || 'en';
+    translationApply.disabled = true;
+    translationResult.value = '';
+    browserTranslate.hidden = true;
+    const local = Boolean(capabilities?.freeTranslator || capabilities?.translations?.includes(code));
+    const browser = translator?.sourceLanguage === code && translator.instance;
+    if (!local && !browser) {
+      browserTranslate.hidden = !globalThis.Translator;
+      status.textContent = globalThis.Translator ? 'Für dieses Sprachpaar kannst du das Browser-Modell starten.' :
+        'Für dieses Sprachpaar ist hier kein Modell verfügbar.';
+      return;
+    }
+    status.textContent = '';
+    if (!text.trim()) return;
+    timer = setTimeout(async () => {
+      controller = new AbortController();
+      try {
+        const translated = local ? (await request('/authoring/translate','translate-draft',
+          {language:code,targetLanguage:target,model:byId('ai-model')?.value||'',text},controller.signal)).text : await browser.translate(text,{signal:controller.signal});
+        if (ticket !== translationVersion) return;
+        translationResult.value = translated;
+        translationApply.disabled = !translated.trim();
+      } catch(error) {
+        if (ticket === translationVersion) status.textContent = error.message;
+      }
+    }, 350);
+  }
+  translationSource.addEventListener('input',scheduleTranslation);
+  language.addEventListener('change',scheduleTranslation);
+  translationApply.addEventListener('click', async () => {
+    if (!translationResult.value.trim()) return;
+    translationApply.disabled=true;
+    try {
+      if (await insert(active.snapshot, translationResult.value)) dialog.close();
+      else status.textContent = 'Die markierte Stelle wurde inzwischen geändert.';
+    } catch (error) { status.textContent=error.message; }
+    finally { translationApply.disabled=false; }
+  });
+  byId('open-style').addEventListener('click', () => openAuthoring('style'));
+  byId('open-table').addEventListener('click', () => openAuthoring('table'));
+  byId('open-translation').addEventListener('click', () => translateInPlace());
+  async function translateInPlace() {
+    const from = byId('translate-from')?.value || 'de';
+    const to = byId('translate-to')?.value || 'en';
+    let snapshot;
+    try { snapshot = await editorSnapshot(); }
+    catch (error) { hint(error.message); return; }
+    const excerpt = snapshot.source.slice(snapshot.start, snapshot.end);
+    if (!excerpt.trim()) { hint('Bitte den Satz im Text markieren. Die Übersetzung ersetzt ihn an derselben Stelle.'); return; }
+    if (excerpt.length > 6000) { hint('Bitte höchstens 6000 Zeichen markieren.'); return; }
+    if (from === to) { hint('Ausgangssprache und Zielsprache sind gleich.'); return; }
+    hint('Übersetzung läuft …');
+    try {
+      const model = byId('ai-model')?.value || '';
+      const data = await request('/authoring/translate','translate-draft',{language:from,targetLanguage:to,model,text:excerpt});
+      const text = data.text;
+      if (await insert(snapshot, text)) hint('Übersetzung übernommen');
+      else hint('Die markierte Stelle wurde inzwischen geändert.');
+    } catch (error) { hint(error.message); }
+  }
+  dialog.addEventListener('close', () => {
+    active = null;
+    version++;
+    translationVersion++;
+    clearTimeout(timer);
+    controller?.abort();
+  });
+  if (word) {
+    translationApply.textContent = 'Englisch in Word übernehmen';
+    byId('commit-message').value='Update manuscript';
+  }
+
+  const github = byId('github-dialog'), gitButton = byId('github-push'), gitStatus = byId('github-status');
+  const message = byId('commit-message');
+  const branchList = byId('github-branches'), filter = byId('github-filter'), refresh = byId('github-refresh');
+  const selection=byId('github-selection');
+  let gitPreview, branches, selectedBranch='', gitTicket=0, publishing=false;
+  function renderBranches() {
+    const names=branches.branches.filter(name=>name.toLowerCase().includes(filter.value.trim().toLowerCase()));
+    const preferred=[branches.default,'main','master'];
+    const ordered=[...new Set([...preferred.filter(name=>names.includes(name)),...names])];
+    branchList.replaceChildren(...ordered.map(name=>{
+      const row=document.createElement('li');
+      const button=control(name,()=>{
+        selectedBranch=name;
+        selection.textContent='Zielbranch '+name;
+        for(const option of branchList.querySelectorAll('button'))option.setAttribute('aria-pressed',String(option===button));
+        loadPreview();
+      });
+      button.setAttribute('aria-pressed',String(name===selectedBranch));
+      row.append(button);
+      return row;
+    }));
+    if(!ordered.length){
+      const empty=document.createElement('li');
+      empty.textContent='Keine passenden Branches gefunden.';
+      branchList.append(empty);
+    }
+    branchList.hidden=false;
+  }
+  async function loadPreview() {
+    const ticket=++gitTicket;
+    gitPreview = null;
+    gitButton.disabled = true;
+    byId('github-files').replaceChildren();
+    const target=selectedBranch;
+    if (!target) { gitStatus.textContent=''; return; }
+    gitStatus.textContent = 'Manuskript wird mit dem Zielbranch verglichen …';
+    try {
+      const data = word ? await word.git('preview',{branch:target}) : await request('/github?branch='+encodeURIComponent(target));
+      if (!github.open || ticket!==gitTicket) return;
+      if(data.branch!==target)throw Error('Der Vorschau-Branch stimmt nicht mit der Auswahl überein.');
+      gitPreview = data;
+      if(data.directory)byId('github-target').textContent=data.repository+' / '+data.directory;
+      for (const file of data.files) {
+        const li = document.createElement('li');
+        li.textContent = file;
+        byId('github-files').append(li);
+      }
+      message.hidden = byId('commit-label').hidden = !data.files.length;
+      gitButton.textContent = data.files.length ? 'Commit und Push' : 'Push';
+      gitStatus.textContent = !isSaved() ? 'Bitte zuerst die offenen TeX-Änderungen speichern.' : data.note
+        || (data.ahead ? data.ahead+' lokale Commits warten bereits auf den Push.' : '');
+      gitButton.disabled = !isSaved() || !!data.note;
+    } catch(error) { if(ticket===gitTicket) gitStatus.textContent = error.message; }
+  }
+  async function loadBranches(force) {
+    const ticket=++gitTicket;
+    gitPreview=null;
+    filter.disabled=refresh.disabled=gitButton.disabled=true;
+    branchList.hidden=true;
+    gitStatus.textContent='Branches werden geladen …';
+    try {
+      const result=word ? await word.git('branches',{refresh:force}) : await request('/github/branches'+(force?'?refresh=1':''));
+      if (!github.open || ticket!==gitTicket) return;
+      branches=result;
+      byId('github-target').textContent=branches.repository+' · '+branches.from;
+      if(!branches.branches.includes(selectedBranch))selectedBranch='';
+      selection.textContent=selectedBranch?'Zielbranch '+selectedBranch:'Zielbranch auswählen';
+      renderBranches();
+      filter.disabled=refresh.disabled=false;
+      await loadPreview();
+    } catch(error) { if(ticket===gitTicket){gitStatus.textContent=error.message;refresh.disabled=false;} }
+  }
+  byId('open-github').addEventListener('click', async () => {
+    if(publishing)return;
+    if(prepareGit){
+      try{if(!await prepareGit())return;}catch(error){hint(error.message);return;}
+    }
+    selectedBranch='';
+    filter.value=''; selection.textContent='Zielbranch auswählen'; byId('github-files').replaceChildren();
+    github.showModal();
+    loadBranches(false);
+  });
+  filter.addEventListener('input',renderBranches);
+  refresh.addEventListener('click',()=>loadBranches(true));
+  github.addEventListener('close',()=>{++gitTicket;});
+  gitButton.addEventListener('click', async () => {
+    if (!gitPreview || gitPreview.branch!==selectedBranch || !isSaved() || publishing) return;
+    publishing=true;
+    filter.disabled=refresh.disabled=gitButton.disabled = true;
+    const branchButtons=[...branchList.querySelectorAll('button')];
+    branchButtons.forEach(button=>{button.disabled=true;});
+    gitStatus.textContent = 'GitHub-Push läuft …';
+    try {
+      const payload={branch:gitPreview.branch,revision:gitPreview.revision,message:message.value};
+      const result = word ? await word.git('push',payload) : await request('/github/push','publish-manuscript',payload);
+      gitStatus.textContent = 'Commit '+result.commit+' liegt auf '+result.repository+' · '+result.branch+'.';
+    } catch(error) { gitStatus.textContent = error.message; }
+    finally {
+      gitPreview=null;publishing=false;filter.disabled=refresh.disabled=false;
+      branchButtons.forEach(button=>{button.disabled=false;});
+    }
+  });
+
+  if(word)return;
+  const zotero = byId('zotero-dialog'), zoteroStatus = byId('zotero-status'), results = byId('zotero-results');
+  const query=byId('zotero-query');
+  let citationPosition, searchTicket=0, searchTimer, searchController, selected=0, citing=false;
+  function openZotero() {
+    tools.open = false;
+    citationPosition = editorSnapshot();
+    const ctx=citationContext(editor.value,citationPosition.end);
+    query.value=ctx?.prefix || '';
+    results.replaceChildren();
+    zoteroStatus.textContent='';
+    zotero.showModal();
+    query.focus();
+    if(query.value.trim().length>=2)searchNow();
+  }
+  byId('open-zotero').addEventListener('click',openZotero);
+  document.addEventListener('keydown',event=>{
+    if(!zotero.open && document.activeElement===editor && event.altKey && (event.ctrlKey || event.metaKey) && event.code==='KeyC'){
+      event.preventDefault();openZotero();
+    }
+  });
+  byId('zotero-start').addEventListener('click', async () => {
+    try {
+      await request('/zotero/start','start-zotero',{});
+      zoteroStatus.textContent = 'Zotero geöffnet. Sobald es bereit ist, kannst du suchen.';
+    } catch(error) { zoteroStatus.textContent = error.message; }
+  });
+  function mark(index) {
+    if(!results.children.length)return;
+    selected=(index+results.children.length)%results.children.length;
+    Array.from(results.children).forEach((entry,i)=>entry.classList.toggle('chosen',i===selected));
+    query.setAttribute('aria-activedescendant',results.children[selected].id);
+    results.children[selected].scrollIntoView({block:'nearest'});
+  }
+  async function searchNow() {
+    clearTimeout(searchTimer);
+    searchController?.abort();
+    const ticket = ++searchTicket;
+    searchController=new AbortController();
+    results.replaceChildren();
+    query.removeAttribute('aria-activedescendant');
+    const term=query.value.trim();
+    if(term.length<2){zoteroStatus.textContent='';return;}
+    zoteroStatus.textContent = 'Bibliothek wird durchsucht …';
+    try {
+      const data = await request('/citations?q='+encodeURIComponent(term),null,null,searchController.signal);
+      if (ticket !== searchTicket || !zotero.open) return;
+      const papers=[...data.local,...data.items];
+      for (const paper of papers) {
+        const entry = document.createElement('li');
+        entry.id='citation-result-'+results.children.length;
+        const details = document.createElement('div'), attachments = document.createElement('div');
+        details.textContent = citationLabel(paper);
+        const cite = control(paper.title, async () => {
+          const anchor = citationPosition;
+          if (citing) return;
+          if (anchor.source !== editor.value) {
+            zoteroStatus.textContent = 'Bitte Zotero erneut von der gewünschten TeX-Stelle aus öffnen.';
+            return;
+          }
+          citing=true; cite.disabled = true;
+          try {
+            const key = await citationKey(paper,request);
+            addCitationKey(key);
+            const ctx=citationContext(anchor.source,anchor.end);
+            const edit=citationEdit(anchor.source,ctx,key,anchor.end);
+            if (zotero.open && citationPosition === anchor &&
+                await insert(anchor,edit.text,edit.start,edit.end)) zotero.close();
+            else zoteroStatus.textContent = 'Zitatschlüssel für die aktuelle Datei: '+key;
+          } catch(error) { zoteroStatus.textContent = error.message; }
+          finally { citing=false; cite.disabled = false; }
+        });
+        cite.className='citation-choice';
+        cite.title='Zitat einfügen';
+        const showAttachments = control('PDFs anzeigen', async () => {
+          showAttachments.disabled = true;
+          try {
+            const pdfs = await request('/zotero/attachments?'+new URLSearchParams({key:paper.key,library:paper.library}));
+            attachments.replaceChildren(...pdfs.map(pdf => control('PDF im Editor · '+pdf.title, () => {
+              document.dispatchEvent(new CustomEvent('manuscript-zotero-pdf',{detail:{url:'/zotero/file?key='+encodeURIComponent(pdf.key)+'&library='+encodeURIComponent(paper.library||'personal')}}));
+            })));
+            if (!pdfs.length) attachments.textContent = 'Kein PDF-Anhang vorhanden.';
+          } catch(error) { zoteroStatus.textContent = error.message; showAttachments.disabled = false; }
+        });
+        entry.append(cite, details);
+        if (paper.key) entry.append(showAttachments, attachments);
+        results.append(entry);
+      }
+      if(papers.length)mark(0);
+      zoteroStatus.textContent = [papers.length ? '' : (data.building ? '' : 'Keine Treffer.'), data.notice].filter(Boolean).join(' ');
+      // While Zotero is read for the first time the list grows; ask again until it is complete.
+      if(data.building)searchTimer=setTimeout(()=>{if(ticket===searchTicket&&zotero.open&&!citing)searchNow();},3000);
+    } catch(error) {
+      if (ticket === searchTicket) zoteroStatus.textContent = error.message;
+    }
+  }
+  query.addEventListener('input',()=>{
+    ++searchTicket; searchController?.abort(); clearTimeout(searchTimer);
+    results.replaceChildren();query.removeAttribute('aria-activedescendant');
+    zoteroStatus.textContent=query.value.trim().length>=2?'Suche …':'';
+    searchTimer=setTimeout(searchNow,180);
+  });
+  query.addEventListener('keydown',event=>{
+    if(!results.children.length)return;
+    if(event.key==='ArrowDown'||event.key==='ArrowUp'){
+      event.preventDefault();mark(selected+(event.key==='ArrowDown'?1:-1));
+    }
+  });
+  byId('zotero-search').addEventListener('submit',event=>{
+    event.preventDefault();
+    const choice=results.children[selected]?.querySelector('.citation-choice');
+    if(choice)choice.click(); else searchNow();
+  });
+  zotero.addEventListener('close',()=>{
+    ++searchTicket; clearTimeout(searchTimer);searchController?.abort();
+    editor.focus({preventScroll:true});
+  });
+}

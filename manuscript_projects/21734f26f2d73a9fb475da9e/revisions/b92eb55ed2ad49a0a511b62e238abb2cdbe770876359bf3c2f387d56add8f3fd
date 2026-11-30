@@ -1,0 +1,10 @@
+\documentclass{article}
+\begin{document}
+\section{Results}
+
+The city imports energy.
+
+Demand is 4\,GWh \cite{example}.
+
+\begin{equation}x=4\end{equation}
+\end{document}

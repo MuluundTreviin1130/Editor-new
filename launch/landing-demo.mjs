@@ -164,7 +164,9 @@ render();
 try {
   const video = '/demo/muluwrites-tour.webm';
   if ((await fetch(video, {method:'HEAD'})).ok) {
-    $('#video-info video').src = video;
-    $('#video-info').hidden = false;
+    const section = $('#video-info');
+    section.querySelector('video').src = video;
+    section.hidden = false;
+    if (location.hash === '#video-info') section.scrollIntoView();
   }
 } catch {}

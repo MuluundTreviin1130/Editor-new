@@ -1,0 +1,183 @@
+import { randomBytes } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import { createServer, request } from 'node:http';
+
+const cookieName = 'mulu_owner';
+const sessionSeconds = 8 * 60 * 60;
+const staticFiles = new Map([
+  ['/', ['index.html', 'text/html; charset=utf-8']],
+  ['/launch.css', ['launch.css', 'text/css; charset=utf-8']],
+  ['/launch.mjs', ['launch.mjs', 'text/javascript; charset=utf-8']],
+]);
+const editorEntry = new Set(['ansicht', 'mode', 'doc', 'closed', 'einladung']);
+
+class RequestError extends Error {
+  constructor(status, message) {
+    super(message);
+    this.status = status;
+  }
+}
+
+export function firebaseIdentity(key) {
+  return async (operation, payload) => {
+    if (!key) throw new RequestError(503, 'Die E-Mail-Anmeldung ist noch nicht verbunden.');
+    const endpoint = new URL('https://identitytoolkit.googleapis.com/v1/accounts:' + operation);
+    endpoint.searchParams.set('key', key);
+    const response = await fetch(endpoint, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(10_000),
+    });
+    const result = await response.json();
+    if (!response.ok) throw new RequestError(401, 'E-Mail oder Passwort stimmt nicht oder das Konto ist bereits eingerichtet.');
+    return result;
+  };
+}
+
+async function credentials(req) {
+  if (req.headers['content-type'] !== 'application/json') throw new RequestError(415, 'Ungültiges Formular.');
+  const chunks = [];
+  let bytes = 0;
+  for await (const chunk of req) {
+    bytes += chunk.length;
+    if (bytes > 4096) throw new RequestError(413, 'Das Formular ist zu groß.');
+    chunks.push(chunk);
+  }
+  try {
+    const data = JSON.parse(Buffer.concat(chunks));
+    return {
+      email: typeof data.email === 'string' ? data.email.trim().toLowerCase() : '',
+      password: typeof data.password === 'string' ? data.password : '',
+    };
+  } catch {
+    throw new RequestError(400, 'Ungültiges Formular.');
+  }
+}
+
+function json(res, code, body) {
+  res.writeHead(code, {'Content-Type':'application/json; charset=utf-8'});
+  res.end(JSON.stringify(body));
+}
+
+function sessionToken(req) {
+  return (req.headers.cookie || '').split(';').map(value => value.trim())
+    .find(value => value.startsWith(cookieName + '='))?.slice(cookieName.length + 1) || '';
+}
+
+function stripHopHeaders(headers) {
+  const connection = String(headers.connection || '').toLowerCase().split(',').map(value => value.trim());
+  const excluded = new Set([...connection, 'connection', 'keep-alive', 'transfer-encoding',
+    'te', 'trailer', 'upgrade', 'proxy-authenticate', 'proxy-authorization']);
+  return Object.fromEntries(Object.entries(headers).filter(([key]) => !excluded.has(key)));
+}
+
+function forward(req, res, path, editorPort) {
+  const headers = stripHopHeaders(req.headers);
+  headers.host = '127.0.0.1:' + editorPort;
+  delete headers.cookie;
+  delete headers.authorization;
+  const upstream = request({host:'127.0.0.1', port:editorPort, path, method:req.method, headers}, reply => {
+    const outgoing = stripHopHeaders(reply.headers);
+    outgoing['cache-control'] = 'private, no-store';
+    delete outgoing['set-cookie'];
+    res.writeHead(reply.statusCode, outgoing);
+    reply.pipe(res);
+  });
+  upstream.setTimeout(300_000, () => upstream.destroy());
+  upstream.on('error', () => {
+    if (res.headersSent) res.destroy();
+    else json(res, 502, {message:'Der Gemini-Editor ist gerade nicht erreichbar.'});
+  });
+  res.on('close', () => { if (!res.writableFinished) upstream.destroy(); });
+  req.pipe(upstream);
+}
+
+export function createGateway({ origin, ownerEmail, editorPort, identity }) {
+  const target = new URL(origin);
+  if (origin !== target.origin || (target.protocol !== 'https:' &&
+      !(target.protocol === 'http:' && ['localhost','127.0.0.1'].includes(target.hostname)))) {
+    throw new Error('PUBLIC_ORIGIN muss die HTTPS-Adresse der Website sein. Für lokale Tests ist Loopback-HTTP erlaubt.');
+  }
+  const owner = ownerEmail.trim().toLowerCase();
+  if (!owner.includes('@')) throw new Error('MULU_OWNER_EMAIL fehlt.');
+  const sessions = new Map();
+  let attempts = [];
+  const authCookie = (value, seconds) => `${cookieName}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${seconds}` +
+    (target.protocol === 'https:' ? '; Secure' : '');
+
+  async function handle(req, res) {
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Frame-Options', 'DENY');
+    res.setHeader('Referrer-Policy', 'same-origin');
+    if (!req.url?.startsWith('/') || req.url.startsWith('//') || req.url.includes('\\')) {
+      throw new RequestError(400, 'Ungültige Adresse.');
+    }
+    const url = new URL(req.url, origin);
+    const path = url.pathname;
+    const read = ['GET','HEAD'].includes(req.method);
+    if (!read && req.headers.origin !== origin) throw new RequestError(403, 'Ungültiger Ursprung.');
+    const token = sessionToken(req);
+    const now = Date.now();
+    for (const [key, expires] of sessions) if (expires <= now) sessions.delete(key);
+    const signedIn = sessions.has(token);
+    const landing = path === '/' && ![...url.searchParams.keys()].some(key => editorEntry.has(key));
+    if (read && staticFiles.has(path) && (path !== '/' || landing)) {
+      const [file, contentType] = staticFiles.get(path);
+      const bytes = await readFile(new URL(file, import.meta.url));
+      res.writeHead(200, {'Content-Type':contentType, 'Content-Length':bytes.length,
+        'Content-Security-Policy':"default-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"});
+      return res.end(req.method === 'HEAD' ? undefined : bytes);
+    }
+    if (path === '/account/status' && read) return json(res, 200, {signedIn});
+    if (path === '/account/logout' && req.method === 'POST') {
+      sessions.delete(token);
+      res.setHeader('Set-Cookie', authCookie('', 0));
+      return json(res, 200, {signedIn:false});
+    }
+    if (req.method === 'POST' && ['/account/register','/account/login'].includes(path)) {
+      const {email, password} = await credentials(req);
+      const registering = path.endsWith('/register');
+      if (email !== owner) throw new RequestError(403, 'Dieses Konto hat keinen Zugriff.');
+      if (password.length < (registering ? 15 : 1) || password.length > 128) {
+        throw new RequestError(400, registering ? 'Wähle ein Passwort mit mindestens 15 Zeichen.' : 'Bitte gib dein Passwort ein.');
+      }
+      attempts = attempts.filter(attempt => now - attempt < 60_000);
+      if (attempts.length >= 8) throw new RequestError(429, 'Bitte warte eine Minute.');
+      attempts.push(now);
+      const account = await identity(registering ? 'signUp' : 'signInWithPassword',
+        {email, password, returnSecureToken:true});
+      const verified = await identity('lookup', {idToken:account.idToken});
+      const user = verified.users?.[0];
+      if (user?.email?.toLowerCase() !== owner || user.disabled) throw new RequestError(403, 'Dieses Konto hat keinen Zugriff.');
+      if (!user.emailVerified) {
+        await identity('sendOobCode', {requestType:'VERIFY_EMAIL', idToken:account.idToken, continueUrl:origin+'/?login=1'});
+        return json(res, 200, {signedIn:false, message:'Bestätigungsmail gesendet. Öffne den Link und melde dich anschließend an.'});
+      }
+      const next = randomBytes(32).toString('base64url');
+      sessions.delete(token);
+      sessions.set(next, now + sessionSeconds * 1000);
+      res.setHeader('Set-Cookie', authCookie(next, sessionSeconds));
+      return json(res, 200, {signedIn:true});
+    }
+    if (path.startsWith('/account/')) throw new RequestError(404, 'Unbekannte Kontoaktion.');
+    if (!signedIn) {
+      if (read && ['/', '/editor', '/editor.html', '/word'].includes(path)) {
+        res.writeHead(303, {Location:'/?login=1'});
+        return res.end();
+      }
+      throw new RequestError(401, 'Bitte bei MuluWrites anmelden.');
+    }
+    const route = path === '/editor' || path === '/editor.html' ? '/' : path;
+    const search = route === '/' && !url.search ? '?ansicht=manuskript&mode=word' : url.search;
+    forward(req, res, route + search, editorPort);
+  }
+
+  return createServer((req, res) => {
+    handle(req, res).catch(error => {
+      if (res.headersSent) return res.destroy();
+      json(res, error.status || 503, {message:error.status ? error.message : 'Der Anmeldedienst ist gerade nicht verfügbar.'});
+    });
+  });
+}

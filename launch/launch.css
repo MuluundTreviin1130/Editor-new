@@ -1,0 +1,63 @@
+:root { color-scheme: light; color: #1f352b; background: #f7f5e9; font: 1rem/1.55 "Segoe UI", system-ui, sans-serif }
+* { box-sizing: border-box }
+[hidden] { display: none !important }
+body { margin: 0 }
+a { color: inherit; text-decoration: none }
+button,input { font: inherit }
+button { cursor: pointer }
+:focus-visible { outline: 3px solid #b9643e; outline-offset: 4px }
+.site-header, footer { width: min(1160px, calc(100% - 48px)); margin: auto; min-height: 82px; display: flex; align-items: center; justify-content: space-between; gap: 22px }
+.brand { font: 400 1.8rem/1 Georgia, serif; letter-spacing: -.075em; white-space: nowrap }
+nav { display: flex; align-items: center; gap: clamp(12px, 3vw, 34px) }
+.nav-features:hover { text-decoration: underline; text-underline-offset: .3em }
+.secondary,.primary { display: inline-flex; min-height: 46px; align-items: center; justify-content: center; padding: .6rem 1.15rem; border: 1px solid #466656; border-radius: 6px; font-weight: 600 }
+.secondary { background: transparent; color: #1f352b }
+.secondary:hover { background: #e5ebde }
+.primary { background: #1f4736; color: #fffef5; border-color: #1f4736 }
+.primary:hover { background: #315a45 }
+main { width: min(1160px, calc(100% - 48px)); margin: auto }
+.hero { min-height: min(660px, 80svh); display: grid; align-items: center; grid-template-columns: 1fr 1fr; gap: clamp(36px, 7vw, 94px); padding: 72px 0 98px }
+h1,h2,h3 { margin: 0; font-family: Georgia, serif; font-weight: 400 }
+h1 { font-size: clamp(3.6rem, 8vw, 7.4rem); line-height: .98; letter-spacing: -.075em }
+h1 em { color: #416a51 }
+.hero-copy p { max-width: 33ch; margin: 1.6rem 0; font-size: clamp(1.05rem, 2vw, 1.25rem); color: #44584c }
+.paper { margin: 0; border: 1px solid #b9cbbd; border-radius: 10px; background: #fefdf7; box-shadow: 12px 18px 0 #dce4d3; align-self: center }
+.paper-tabs { display: flex; gap: 16px; padding: 10px 20px; border-radius: 9px 9px 0 0; background: #e5eddf; font-size: .875rem }
+.paper-tabs span:first-child { font-weight: 650 }
+.paper-body { padding: clamp(26px,6vw,64px); font: 1.1rem/1.5 Georgia, serif }
+.paper-body h2 { font-size: clamp(1.9rem,3.1vw,3rem); line-height: 1.1; margin: .25em 0 .5em; letter-spacing: -.04em }
+.paper-body small { color: #566d5d; font: 600 .81rem system-ui,sans-serif; letter-spacing: .12em }
+.markup { padding: .5em .7em; background: #ecf0e5; border-left: 3px solid #789c7f }
+.markup del { color: #973c30 }.markup ins { color: #285b38; text-decoration: none; font-weight: 700 }
+.formula { margin: 1.15rem 0 0; font-size: 1.28rem; text-align: center }
+.workflow { padding: 62px 0 84px; border-top: 1px solid #c6d3c1 }
+.workflow h2 { font-size: clamp(2.05rem,4vw,3.3rem); letter-spacing: -.05em }
+.steps { display: grid; grid-template-columns: repeat(3,1fr); gap: 1.5rem; margin-top: 2rem }
+.steps article { border-top: 1px solid #819889; padding-top: 1rem }
+.step-number { color: #456955; font: 600 .9rem ui-monospace, monospace }
+.steps h3 { font-size: 1.8rem; margin: .25rem 0 }
+.steps p { color: #425b4c; max-width: 38ch; margin: .5rem 0 0 }
+footer { border-top: 1px solid #c6d3c1 }
+dialog { width: min(420px, calc(100% - 28px)); border: 1px solid #b8c9bb; color: #203b2e; background: #fffef8; border-radius: 12px; padding: 32px }
+dialog::backdrop { background: #142c22a3 }
+dialog h2 { font-size: 2rem; margin-bottom: 1rem }
+dialog form, dialog label { display: grid; gap: .35rem }
+dialog form { gap: .95rem }
+dialog input { width: 100%; min-height: 45px; border: 1px solid #a4b9aa; border-radius: 6px; padding: .45rem .65rem; background: white }
+#form-status { margin: 0; color: #44584c }
+#form-status:empty { display: none }
+.close,.text-button { color: inherit; background: transparent; border: 0 }
+.close { position: absolute; right: 12px; top: 10px; width: 40px; height: 40px; font-size: 1.4rem }
+.text-button { padding: .4rem; text-decoration: underline; text-underline-offset: .3em }
+@media(max-width: 760px) {
+  .hero { grid-template-columns: 1fr; min-height: 0; padding: 52px 0 68px }
+  .steps { grid-template-columns: 1fr }
+  .steps p { max-width: none }
+}
+@media(max-width: 410px) {
+  .site-header,footer,main { width: calc(100% - 32px) }
+  .site-header { gap: 10px }
+  .site-header .brand { font-size: 1.5rem }
+  .secondary { padding-inline: .65rem }
+  .nav-features { font-size: .9rem }
+}

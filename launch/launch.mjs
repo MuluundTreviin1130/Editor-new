@@ -4,12 +4,13 @@ const status = document.querySelector('#form-status');
 const submit = document.querySelector('#submit');
 const toggle = document.querySelector('#switch');
 let setup = false;
+let local = false;
 
 function setMode(register) {
   setup = register;
   status.textContent = '';
   document.querySelector('#account-title').textContent = register ? 'Konto einrichten' : 'Anmelden';
-  submit.textContent = register ? 'Bestätigungsmail senden' : 'Anmelden';
+  submit.textContent = register ? (local ? 'Lokales Konto einrichten' : 'Bestätigungsmail senden') : 'Anmelden';
   toggle.textContent = register ? 'Zur Anmeldung' : 'Konto einrichten';
   form.elements.password.autocomplete = register ? 'new-password' : 'current-password';
   form.elements.password.minLength = register ? 15 : 1;
@@ -61,7 +62,10 @@ document.querySelector('.logout').onclick = async () => {
 
 try {
   const response = await fetch('/account/status');
-  const {signedIn} = await response.json();
+  const account = await response.json();
+  const {signedIn} = account;
+  local = account.local === true;
+  if (local) document.querySelector('.login').textContent = 'Lokal anmelden';
   if (signedIn) {
     document.querySelector('.login').hidden = true;
     document.querySelectorAll('.signed-in').forEach(element => { element.hidden = false; });

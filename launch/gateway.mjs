@@ -93,7 +93,7 @@ function forward(req, res, path, editorPort) {
   req.pipe(upstream);
 }
 
-export function createGateway({ origin, ownerEmail, editorPort, identity }) {
+export function createGateway({ origin, ownerEmail, editorPort, identity, localAccount }) {
   const target = new URL(origin);
   if (origin !== target.origin || (target.protocol !== 'https:' &&
       !(target.protocol === 'http:' && ['localhost','127.0.0.1'].includes(target.hostname)))) {
@@ -101,6 +101,9 @@ export function createGateway({ origin, ownerEmail, editorPort, identity }) {
   }
   const owner = ownerEmail.trim().toLowerCase();
   if (!owner.includes('@')) throw new Error('MULU_OWNER_EMAIL fehlt.');
+  if (localAccount && !(target.protocol === 'http:' && ['localhost','127.0.0.1'].includes(target.hostname))) {
+    throw new Error('Der lokale Zugang erfordert eine Loopback-Adresse.');
+  }
   const sessions = new Map();
   let attempts = [];
   const authCookie = (value, seconds) => `${cookieName}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${seconds}` +
@@ -130,7 +133,7 @@ export function createGateway({ origin, ownerEmail, editorPort, identity }) {
         'Content-Security-Policy':"default-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"});
       return res.end(req.method === 'HEAD' ? undefined : bytes);
     }
-    if (path === '/account/status' && read) return json(res, 200, {signedIn});
+    if (path === '/account/status' && read) return json(res, 200, {signedIn, local:!!localAccount});
     if (path === '/account/logout' && req.method === 'POST') {
       sessions.delete(token);
       res.setHeader('Set-Cookie', authCookie('', 0));
@@ -146,14 +149,21 @@ export function createGateway({ origin, ownerEmail, editorPort, identity }) {
       attempts = attempts.filter(attempt => now - attempt < 60_000);
       if (attempts.length >= 8) throw new RequestError(429, 'Bitte warte eine Minute.');
       attempts.push(now);
-      const account = await identity(registering ? 'signUp' : 'signInWithPassword',
-        {email, password, returnSecureToken:true});
-      const verified = await identity('lookup', {idToken:account.idToken});
-      const user = verified.users?.[0];
-      if (user?.email?.toLowerCase() !== owner || user.disabled) throw new RequestError(403, 'Dieses Konto hat keinen Zugriff.');
-      if (!user.emailVerified) {
-        await identity('sendOobCode', {requestType:'VERIFY_EMAIL', idToken:account.idToken, continueUrl:origin+'/?login=1'});
-        return json(res, 200, {signedIn:false, message:'Bestätigungsmail gesendet. Öffne den Link und melde dich anschließend an.'});
+      if (localAccount) {
+        const result = await localAccount(email, password, registering);
+        if (result === 'already-registered') throw new RequestError(409, 'Das lokale Konto ist bereits eingerichtet. Geh zur Anmeldung.');
+        if (result === 'setup-required') throw new RequestError(401, 'Wähle zuerst „Konto einrichten“.');
+        if (result !== 'verified') throw new RequestError(401, 'E-Mail oder Passwort stimmt nicht.');
+      } else {
+        const account = await identity(registering ? 'signUp' : 'signInWithPassword',
+          {email, password, returnSecureToken:true});
+        const verified = await identity('lookup', {idToken:account.idToken});
+        const user = verified.users?.[0];
+        if (user?.email?.toLowerCase() !== owner || user.disabled) throw new RequestError(403, 'Dieses Konto hat keinen Zugriff.');
+        if (!user.emailVerified) {
+          await identity('sendOobCode', {requestType:'VERIFY_EMAIL', idToken:account.idToken, continueUrl:origin+'/?login=1'});
+          return json(res, 200, {signedIn:false, message:'Bestätigungsmail gesendet. Öffne den Link und melde dich anschließend an.'});
+        }
       }
       const next = randomBytes(32).toString('base64url');
       sessions.delete(token);

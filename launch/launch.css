@@ -9,7 +9,7 @@ button { cursor: pointer }
 .site-header, footer { width: min(1160px, calc(100% - 48px)); margin: auto; min-height: 82px; display: flex; align-items: center; justify-content: space-between; gap: 22px }
 .brand { font: 400 1.8rem/1 Georgia, serif; letter-spacing: -.075em; white-space: nowrap }
 nav { display: flex; align-items: center; gap: clamp(12px, 3vw, 34px) }
-.nav-features:hover { text-decoration: underline; text-underline-offset: .3em }
+nav a:hover { text-decoration: underline; text-underline-offset: .3em }
 .secondary,.primary { display: inline-flex; min-height: 46px; align-items: center; justify-content: center; padding: .6rem 1.15rem; border: 1px solid #466656; border-radius: 6px; font-weight: 600 }
 .secondary { background: transparent; color: #1f352b }
 .secondary:hover { background: #e5ebde }
@@ -18,17 +18,22 @@ nav { display: flex; align-items: center; gap: clamp(12px, 3vw, 34px) }
 main { width: min(1160px, calc(100% - 48px)); margin: auto }
 .hero { min-height: min(660px, 80svh); display: grid; align-items: center; grid-template-columns: 1fr 1fr; gap: clamp(36px, 7vw, 94px); padding: 72px 0 98px }
 h1,h2,h3 { margin: 0; font-family: Georgia, serif; font-weight: 400 }
-h1 { font-size: clamp(3.6rem, 8vw, 7.4rem); line-height: .98; letter-spacing: -.075em }
+h1 { font-size: clamp(3.6rem, 7vw, 6.6rem); line-height: .98; letter-spacing: -.075em }
 h1 em { color: #416a51 }
 .hero-copy p { max-width: 33ch; margin: 1.6rem 0; font-size: clamp(1.05rem, 2vw, 1.25rem); color: #44584c }
+.hero-actions { display: flex; flex-wrap: wrap; gap: .65rem }
 .paper { margin: 0; border: 1px solid #b9cbbd; border-radius: 10px; background: #fefdf7; box-shadow: 12px 18px 0 #dce4d3; align-self: center }
-.paper-tabs { display: flex; gap: 16px; padding: 10px 20px; border-radius: 9px 9px 0 0; background: #e5eddf; font-size: .875rem }
-.paper-tabs span:first-child { font-weight: 650 }
+.paper-tabs { display: flex; gap: 8px; padding: 7px 14px; border-radius: 9px 9px 0 0; background: #e5eddf; font-size: .875rem }
+.paper-tabs button { color: #263e32; background: transparent; border: 1px solid transparent; padding: .36rem .62rem; border-radius: 5px }
+.paper-tabs button[aria-pressed="true"] { border-color: #bacdbd; background: #fcfcf4; font-weight: 650 }
 .paper-body { padding: clamp(26px,6vw,64px); font: 1.1rem/1.5 Georgia, serif }
+.paper-body pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; color: #294b3b; font: .94rem/1.65 ui-monospace, monospace }
 .paper-body h2 { font-size: clamp(1.9rem,3.1vw,3rem); line-height: 1.1; margin: .25em 0 .5em; letter-spacing: -.04em }
 .paper-body small { color: #566d5d; font: 600 .81rem system-ui,sans-serif; letter-spacing: .12em }
 .markup { padding: .5em .7em; background: #ecf0e5; border-left: 3px solid #789c7f }
-.markup del { color: #973c30 }.markup ins { color: #285b38; text-decoration: none; font-weight: 700 }
+.markup button { padding: 0 .25rem; border: 0; border-bottom: 2px dotted #a34532; color: #8b3524; background: #fbe7de; border-radius: 2px; font-weight: 700 }
+.markup button[data-corrected="true"] { color: #285b38; border-color: #3a7b4b; background: #dcebdc }
+#demo-feedback { color: #47604f; margin: .45rem 0; font: .85rem/1.4 system-ui,sans-serif }
 .formula { margin: 1.15rem 0 0; font-size: 1.28rem; text-align: center }
 .workflow { padding: 62px 0 84px; border-top: 1px solid #c6d3c1 }
 .workflow h2 { font-size: clamp(2.05rem,4vw,3.3rem); letter-spacing: -.05em }
@@ -60,4 +65,5 @@ dialog input { width: 100%; min-height: 45px; border: 1px solid #a4b9aa; border-
   .site-header .brand { font-size: 1.5rem }
   .secondary { padding-inline: .65rem }
   .nav-features { font-size: .9rem }
+  .nav-tour { display: none }
 }

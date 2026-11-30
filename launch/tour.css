@@ -1,0 +1,77 @@
+#manuscript-tour {
+  position: fixed;
+  inset: 0;
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  overflow: hidden;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: #1a2d28;
+  font: 1rem/1.5 "Segoe UI", system-ui, sans-serif;
+}
+#manuscript-tour::backdrop { background: transparent }
+#manuscript-tour .tour-ring {
+  position: absolute;
+  box-sizing: border-box;
+  border: 2px solid #afcdbb;
+  border-radius: 8px;
+  box-shadow: 0 0 0 200vmax rgb(19 36 31 / 62%);
+  transition: left .28s ease, top .28s ease, width .28s ease, height .28s ease;
+}
+#manuscript-tour .tour-card {
+  position: absolute;
+  box-sizing: border-box;
+  width: min(340px, calc(100% - 24px));
+  max-height: calc(100% - 24px);
+  overflow: auto;
+  padding: 18px 20px;
+  background: #fffefa;
+  border: 1px solid #c2cbc2;
+  border-radius: 10px;
+  box-shadow: 0 14px 56px rgb(13 29 21 / 22%);
+  transition: left .28s ease, top .28s ease;
+}
+#manuscript-tour .tour-head, #manuscript-tour .tour-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .75rem;
+}
+#manuscript-tour .tour-count { font-size: .85rem; color: #4a6558; font-variant-numeric: tabular-nums }
+#manuscript-tour .tour-chapters { width: 100%; height: 36px; margin-top: .4rem; padding: 0 .4rem; border: 1px solid #bdc8bd; border-radius: 5px; color: #263e32; background: #f4f6f0; font: inherit }
+#manuscript-tour h2 { margin: .5rem 0; font: 500 1.5rem/1.15 Georgia, serif; letter-spacing: -.03em }
+#manuscript-tour p { margin: 0; font: inherit }
+#manuscript-tour .tour-actions { margin-top: 1.1rem }
+#manuscript-tour button {
+  appearance: none;
+  min-height: 36px;
+  cursor: pointer;
+  padding: .35rem .85rem;
+  border: 1px solid #bdc8bd;
+  border-radius: 5px;
+  background: transparent;
+  font: 550 .94rem/1.4 "Segoe UI", system-ui, sans-serif;
+  color: #263e32;
+}
+#manuscript-tour .tour-close { padding: 0; width: 36px; border: 0; font-size: 1.4rem }
+#manuscript-tour .tour-next { background: #203b33; color: white; border-color: #203b33 }
+#manuscript-tour button:focus-visible { outline: 2px solid #94601a; outline-offset: 2px }
+#manuscript-tour button:disabled { opacity: .42; cursor: default }
+.tour-target {
+  position: relative;
+  z-index: 1;
+  scroll-margin: 14px;
+}
+.tour-target.tour-small-target { scale: 1.14 }
+@media (prefers-reduced-motion: reduce) {
+  #manuscript-tour .tour-ring, #manuscript-tour .tour-card { transition: none }
+  .tour-target.tour-small-target { scale: 1 }
+}
+@media print {
+  #manuscript-tour[open] { display: none }
+}

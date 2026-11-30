@@ -5,6 +5,8 @@ const submit = document.querySelector('#submit');
 const toggle = document.querySelector('#switch');
 let setup = false;
 let local = false;
+const params = new URLSearchParams(location.search);
+const afterLogin = params.get('next') === 'tour' ? '/editor-tour' : '/editor';
 
 function setMode(register) {
   setup = register;
@@ -42,7 +44,7 @@ form.onsubmit = async event => {
   try {
     const result = await auth(setup ? 'register' : 'login', {email, password});
     if (result.signedIn) {
-      location.assign('/editor');
+      location.assign(afterLogin);
       return;
     }
     setMode(false);
@@ -60,6 +62,30 @@ document.querySelector('.logout').onclick = async () => {
   location.assign('/');
 };
 
+const demo = [
+  [document.querySelector('#demo-paper'), document.querySelector('#demo-manuscript')],
+  [document.querySelector('#demo-tex'), document.querySelector('#demo-source')],
+];
+for (const [button] of demo) {
+  button.onclick = () => {
+    for (const [tab, panel] of demo) {
+      panel.hidden = tab !== button;
+      tab.setAttribute('aria-pressed', String(tab === button));
+    }
+  };
+}
+const correction = document.querySelector('#demo-correct');
+correction.onclick = () => {
+  const corrected = correction.textContent === 'is';
+  correction.textContent = corrected ? 'are' : 'is';
+  correction.dataset.corrected = String(corrected);
+  correction.setAttribute('aria-label', corrected ? 'Grammatikvorschlag zurücknehmen' : 'Grammatikvorschlag übernehmen: are');
+  document.querySelector('#demo-verb').textContent = correction.textContent;
+  document.querySelector('#demo-feedback').textContent = corrected
+    ? '„Are“ passt zum Plural. Die Korrektur steht auch im LaTeX-Quelltext.'
+    : 'Klick auf „is“, um die Korrektur zu übernehmen.';
+};
+
 try {
   const response = await fetch('/account/status');
   const account = await response.json();
@@ -69,10 +95,10 @@ try {
   if (signedIn) {
     document.querySelector('.login').hidden = true;
     document.querySelectorAll('.signed-in').forEach(element => { element.hidden = false; });
-  } else if (new URLSearchParams(location.search).has('login')) {
+  } else if (params.has('login')) {
     dialog.showModal();
     history.replaceState(null, '', '/');
   }
 } catch {
-  if (new URLSearchParams(location.search).has('login')) dialog.showModal();
+  if (params.has('login')) dialog.showModal();
 }

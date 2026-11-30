@@ -2,6 +2,8 @@
 
 Die Startseite und der Kontozugang laufen vor dem unveränderten Gemini-Editor aus `Editor-new`. Der Editor selbst lauscht ausschließlich am Loopback-Port. Das Gateway liefert die Startseite aus, prüft die bestätigte Besitzeradresse und leitet eingeloggte Anfragen an den Editor weiter. Der Standard-Word-Modus und vorhandene Dokument-Links funktionieren über dieselbe Website.
 
+Die Startseite zeigt ein klickbares Beispiel mit Manuskript- und LaTeX-Ansicht. „Tour ansehen“ öffnet nach der Anmeldung einen geführten Rundgang durch die echten Bedienelemente. Die Tour hat 28 Stationen mit einem Kapitelmenü. Das Gateway lädt die Führung nur beim direkten Tour-Einstieg.
+
 ## Vor dem Hosting
 
 1. `Editor-new` in einen separaten Ordner laden und dort die Abhängigkeiten installieren. Den Ordner per `GEMINI_EDITOR_DIR` angeben.

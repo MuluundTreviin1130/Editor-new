@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import { createGateway } from './gateway.mjs';
 
 test('only the verified owner reaches the unchanged editor and its data routes', async () => {
-  const upstream = createServer((req, res) => res.end('editor ' + req.url));
+  const upstream = createServer((req, res) => res.end(req.url === '/' ? '<html><body>editor</body></html>' : 'editor ' + req.url));
   upstream.listen(0, '127.0.0.1');
   await once(upstream, 'listening');
   const editorPort = upstream.address().port;
@@ -32,6 +32,7 @@ test('only the verified owner reaches the unchanged editor and its data routes',
       assert.equal((await fetch(base+path)).status, 401);
     }
     assert.equal((await fetch(base+'/editor', {redirect:'manual'})).headers.get('location'), '/?login=1');
+    assert.equal((await fetch(base+'/editor-tour', {redirect:'manual'})).headers.get('location'), '/?login=1&next=tour');
     const payload = {email:ownerEmail, password:'disposable-test-passphrase'};
     assert.equal((await post('/account/register', payload, {origin:'https://outside.example.test'})).status, 403);
     assert.equal((await post('/account/register', {...payload, email:'outsider@example.test'})).status, 403);
@@ -46,6 +47,8 @@ test('only the verified owner reaches the unchanged editor and its data routes',
     assert.match(login.headers.get('set-cookie'), /HttpOnly; SameSite=Lax; Max-Age=\d+; Secure/);
     const cookie = login.headers.get('set-cookie').split(';')[0];
     assert.equal(await (await fetch(base+'/editor', {headers:{cookie}})).text(), 'editor /?ansicht=manuskript&mode=word');
+    const tour = await (await fetch(base+'/editor-tour', {headers:{cookie}})).text();
+    assert.match(tour, /editor-tour\.mjs/);
     assert.equal(await (await fetch(base+'/?ansicht=manuskript&doc=123', {headers:{cookie}})).text(), 'editor /?ansicht=manuskript&doc=123');
     assert.equal(await (await fetch(base+'/source', {headers:{cookie}})).text(), 'editor /source');
     await post('/account/logout', {}, {cookie});

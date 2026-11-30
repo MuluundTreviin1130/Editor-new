@@ -14,6 +14,7 @@
     <a class="brand" href="/">Mulu<em>Writes</em></a>
     <nav aria-label="Hauptnavigation">
       <a class="nav-features" href="#workflow">Funktionen</a>
+      <a class="nav-tour" href="/editor-tour">Tour</a>
       <button class="login secondary" type="button">Anmelden</button>
       <a class="secondary signed-in" href="/editor" hidden>Editor öffnen</a>
     </nav>
@@ -23,16 +24,37 @@
       <div class="hero-copy">
         <h1 id="hero-title">Vom Entwurf<br>zum <em>Paper.</em></h1>
         <p>Schreiben, prüfen und mit LaTeX arbeiten. Ein Editor für wissenschaftliche Manuskripte.</p>
-        <a class="primary" href="/editor">Editor öffnen</a>
+        <div class="hero-actions">
+          <a class="primary" href="/editor">Editor öffnen</a>
+          <a class="secondary" href="/editor-tour">Tour ansehen</a>
+        </div>
       </div>
       <figure class="paper" aria-label="Beispiel für ein wissenschaftliches Manuskript">
-        <div class="paper-tabs"><span>Manuskript</span><span>LaTeX</span></div>
-        <div class="paper-body" lang="en">
+        <div class="paper-tabs" aria-label="Beispielansicht">
+          <button id="demo-paper" type="button" aria-pressed="true" aria-controls="demo-manuscript">Manuskript</button>
+          <button id="demo-tex" type="button" aria-pressed="false" aria-controls="demo-source">LaTeX</button>
+        </div>
+        <div class="paper-body" id="demo-manuscript" lang="en">
           <small>METHODS</small>
           <h2>Winter sampling</h2>
           <p>We compared two temperature sensors under the same conditions.</p>
-          <div class="markup">These designs <del>is</del> <ins>are</ins> suitable for winter sampling.</div>
+          <div class="markup">These designs <button id="demo-correct" type="button" aria-label="Grammatikvorschlag übernehmen: are">is</button> suitable for winter sampling.</div>
+          <p id="demo-feedback" lang="de" role="status">Klick auf „is“, um die Korrektur zu übernehmen.</p>
           <div class="formula" aria-label="Mean absolute error">MAE = <span>1⁄n</span> ∑ | yᵢ − ŷᵢ |</div>
+        </div>
+        <div class="paper-body" id="demo-source" hidden>
+          <pre><code>\section{Methods}
+
+We compared two temperature sensors
+under the same conditions.
+
+These designs <span id="demo-verb">is</span> suitable for
+winter sampling.
+
+\[
+\mathrm{MAE} = \frac{1}{n}
+\sum_{i=1}^{n} |y_i-\hat y_i|
+\]</code></pre>
         </div>
       </figure>
     </section>
@@ -40,8 +62,8 @@
       <h2 id="workflow-title">Ein Manuskript. Drei Schritte.</h2>
       <div class="steps">
         <article><span class="step-number">01</span><h3>Schreiben</h3><p>Beginne mit einem leeren Blatt oder öffne eine bestehende TeX-Datei. Wechsle zwischen Manuskript und LaTeX-Quelltext.</p></article>
-        <article><span class="step-number">02</span><h3>Prüfen</h3><p>Erhalte Vorschläge zu englischer Grammatik und Stil. Prüfe ausgewählte Änderungen direkt an der Textstelle.</p></article>
-        <article><span class="step-number">03</span><h3>Ausarbeiten</h3><p>Ergänze Formeln, Abbildungen und Referenzen. Nutze die PDF-Vorschau, um die Fassung als Ganzes zu beurteilen.</p></article>
+        <article><span class="step-number">02</span><h3>Prüfen</h3><p>Prüfe englische Grammatik und Stil direkt an der Textstelle. Rechts findest du die Fundstellen, Anmerkungen und den KI-Chat.</p></article>
+        <article><span class="step-number">03</span><h3>Ausarbeiten</h3><p>Füge Zotero-Quellen, Tabellen und Formeln hinzu. Verfolge Änderungen und überprüfe das fertige Layout in der PDF-Vorschau.</p></article>
       </div>
     </section>
   </main>

@@ -8,6 +8,8 @@ const staticFiles = new Map([
   ['/', ['index.html', 'text/html; charset=utf-8']],
   ['/launch.css', ['launch.css', 'text/css; charset=utf-8']],
   ['/launch.mjs', ['launch.mjs', 'text/javascript; charset=utf-8']],
+  ...['editor-tour.mjs', 'tour-overlay.mjs'].map(name => ['/guide/' + name, [name, 'text/javascript; charset=utf-8']]),
+  ['/guide/tour.css', ['tour.css', 'text/css; charset=utf-8']],
 ]);
 const editorEntry = new Set(['ansicht', 'mode', 'doc', 'closed', 'einladung']);
 
@@ -173,11 +175,27 @@ export function createGateway({ origin, ownerEmail, editorPort, identity, localA
     }
     if (path.startsWith('/account/')) throw new RequestError(404, 'Unbekannte Kontoaktion.');
     if (!signedIn) {
-      if (read && ['/', '/editor', '/editor.html', '/word'].includes(path)) {
-        res.writeHead(303, {Location:'/?login=1'});
+      if (read && ['/', '/editor', '/editor.html', '/editor-tour', '/word'].includes(path)) {
+        res.writeHead(303, {Location: path === '/editor-tour' ? '/?login=1&next=tour' : '/?login=1'});
         return res.end();
       }
       throw new RequestError(401, 'Bitte bei MuluWrites anmelden.');
+    }
+    if (read && path === '/editor-tour') {
+      if (!url.searchParams.has('mode')) {
+        url.searchParams.set('mode', 'word');
+        res.writeHead(303, {Location:path + url.search});
+        return res.end();
+      }
+      const editorResponse = await fetch('http://127.0.0.1:' + editorPort + '/', {
+        redirect:'error', signal:AbortSignal.timeout(10_000),
+      });
+      if (!editorResponse.ok) throw new RequestError(502, 'Der Editor ist gerade nicht erreichbar.');
+      const original = await editorResponse.text();
+      if (!original.includes('</html>')) throw new RequestError(502, 'Der Editor konnte nicht für die Tour geladen werden.');
+      const page = original.replace('</html>', '<script type="module" src="/guide/editor-tour.mjs"></script></html>');
+      res.writeHead(200, {'Content-Type':'text/html; charset=utf-8'});
+      return res.end(req.method === 'HEAD' ? undefined : page);
     }
     const route = path === '/editor' || path === '/editor.html' ? '/' : path;
     const search = route === '/' && !url.search ? '?ansicht=manuskript&mode=word' : url.search;

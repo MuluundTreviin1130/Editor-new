@@ -8,13 +8,14 @@
   <title>MuluWrites · Editor für wissenschaftliche Manuskripte</title>
   <link rel="stylesheet" href="/launch.css">
   <script src="/launch.mjs" type="module"></script>
+  <script src="/landing-demo.mjs" type="module"></script>
 </head>
 <body>
   <header class="site-header">
     <a class="brand" href="/">Mulu<em>Writes</em></a>
     <nav aria-label="Hauptnavigation">
       <a class="nav-features" href="#workflow">Funktionen</a>
-      <a class="nav-tour" href="/editor-tour">Tour</a>
+      <a class="nav-tour" href="#workflow">Tour</a>
       <button class="login secondary" type="button">Anmelden</button>
       <a class="secondary signed-in" href="/editor" hidden>Editor öffnen</a>
     </nav>
@@ -25,13 +26,20 @@
         <h1 id="hero-title">Ein Editor für dein <em>Paper.</em></h1>
         <p>Schreibe wissenschaftliche Texte, prüfe dein Englisch und arbeite in LaTeX weiter.</p>
         <div class="hero-actions">
-          <a class="primary" href="/editor">Editor öffnen</a>
-          <a class="tour-link" href="/editor-tour">Tour ansehen</a>
+          <a class="primary" href="#workflow">Tour ausprobieren</a>
+          <a class="tour-link" href="/editor">Editor öffnen</a>
         </div>
       </div>
-      <figure class="paper" aria-label="Beispiel für ein wissenschaftliches Manuskript">
+    </section>
+    <section id="workflow" class="workflow" aria-labelledby="workflow-title">
+      <div class="tour-intro">
+        <h2 id="workflow-title">Was MuluWrites kann</h2>
+        <p>Probiere die Werkzeuge an einem Beispiel-Paper aus. Die Tour ist ohne Konto zugänglich.</p>
+      </div>
+      <div class="demo-steps" id="demo-steps" aria-label="Stationen des Rundgangs"></div>
+      <figure class="paper" aria-label="Interaktive Manuskript-Demo">
         <div class="paper-bar">
-          <span lang="en">Winter sampling</span>
+          <span id="demo-title" lang="en">Review-Paper</span>
           <div class="paper-tabs" aria-label="Beispielansicht">
             <button id="demo-paper" type="button" aria-pressed="true" aria-controls="demo-manuscript">Manuskript</button>
             <button id="demo-tex" type="button" aria-pressed="false" aria-controls="demo-source">LaTeX</button>
@@ -39,43 +47,35 @@
         </div>
         <div class="paper-workspace">
           <div class="paper-body" id="demo-manuscript" lang="en">
-            <h2>Methods</h2>
-            <p>We compared two temperature sensors under the same conditions.</p>
-            <div class="markup">These designs <button id="demo-correct" type="button" aria-label="Grammatikvorschlag übernehmen: are">is</button> suitable for winter sampling.</div>
-            <div class="formula" aria-label="Mean absolute error">MAE = <span>1⁄n</span> ∑ | yᵢ − ŷᵢ |</div>
+            <small id="demo-kicker" lang="de"></small>
+            <h3 id="demo-heading"></h3>
+            <p id="demo-paragraph"></p>
+            <div id="demo-extra"></div>
           </div>
-          <div class="paper-body" id="demo-source" hidden>
-          <pre><code>\section{Methods}
-
-We compared two temperature sensors
-under the same conditions.
-
-These designs <span id="demo-verb">is</span> suitable for
-winter sampling.
-
-\[
-\mathrm{MAE} = \frac{1}{n}
-\sum_{i=1}^{n} |y_i-\hat y_i|
-\]</code></pre>
-          </div>
-          <aside class="paper-review" aria-label="Schreibprüfung im Beispiel">
-            <h3>Schreibprüfung</h3>
+          <div class="paper-body" id="demo-source" hidden><pre><code id="demo-code"></code></pre></div>
+          <aside class="paper-review" aria-label="Aktuelle Tourstation">
+            <h3 id="demo-tool"></h3>
             <div class="review-card">
-              <p lang="en"><del>is</del> <ins>are</ins></p>
-              <p id="demo-feedback" role="status">„These designs“ steht im Plural.</p>
-              <button id="demo-apply" class="apply" type="button">Übernehmen</button>
+              <p id="demo-description"></p>
+              <label id="demo-comment" hidden>Dein Kommentar<input id="demo-comment-text" maxlength="160" placeholder="z. B. Abkürzung beim ersten Auftreten erklären"></label>
+              <button id="demo-action" class="apply" type="button"></button>
+              <a id="demo-link" hidden target="_blank" rel="noopener noreferrer">Quelle ansehen</a>
             </div>
           </aside>
         </div>
+        <figcaption class="demo-caption">
+          <span id="demo-status" role="status"></span>
+          <div class="demo-nav">
+            <button class="secondary" id="demo-back" type="button">Zurück</button>
+            <button class="secondary" id="demo-next" type="button">Weiter</button>
+          </div>
+        </figcaption>
       </figure>
+      <p class="after-demo"><a href="/editor-tour">Tour im vollständigen Editor</a></p>
     </section>
-    <section id="workflow" class="workflow" aria-labelledby="workflow-title">
-      <h2 id="workflow-title">Was MuluWrites kann</h2>
-      <div class="steps">
-        <article><h3>Am selben Manuskript schreiben</h3><p>Öffne eine TeX-Datei und wechsle zwischen formatiertem Manuskript und LaTeX-Quelltext.</p></article>
-        <article><h3>Englischen Fachtext prüfen</h3><p>Entscheide direkt an der Textstelle über Grammatik- und Stilvorschläge. Fundstellen, Kommentare und KI-Chat sind rechts erreichbar.</p></article>
-        <article><h3>Quellen und Ergebnisse einarbeiten</h3><p>Füge Zotero-Quellen, Tabellen und Formeln hinzu. Verfolge Änderungen und sieh dir das Layout im PDF an.</p></article>
-      </div>
+    <section class="video-section" id="video-info" hidden aria-labelledby="video-title">
+      <h2 id="video-title">MuluWrites in einer halben Minute</h2>
+      <video controls playsinline preload="none" aria-label="Kurzer Screencast der interaktiven Tour"></video>
     </section>
   </main>
   <footer>

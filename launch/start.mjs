@@ -22,6 +22,7 @@ if (local && !['127.0.0.1','localhost'].includes(host)) {
 const gateway = createGateway({
   origin, ownerEmail:MULU_OWNER_EMAIL, editorPort, identity:firebaseIdentity(FIREBASE_WEB_API_KEY),
   localAccount:local ? localAccount(join(process.env.LOCALAPPDATA || homedir(), 'MuluWrites', 'admin.json')) : undefined,
+  localDemo:local ? new URL('../.mulu-demo/', import.meta.url) : undefined,
 });
 const editorEnvironment = {...process.env, HOST:'127.0.0.1', APP_PORT:String(editorPort)};
 // The public gateway owns sign-in. The editor only accepts loopback connections.

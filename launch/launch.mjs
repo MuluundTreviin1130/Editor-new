@@ -62,33 +62,6 @@ document.querySelector('.logout').onclick = async () => {
   location.assign('/');
 };
 
-const demo = [
-  [document.querySelector('#demo-paper'), document.querySelector('#demo-manuscript')],
-  [document.querySelector('#demo-tex'), document.querySelector('#demo-source')],
-];
-for (const [button] of demo) {
-  button.onclick = () => {
-    for (const [tab, panel] of demo) {
-      panel.hidden = tab !== button;
-      tab.setAttribute('aria-pressed', String(tab === button));
-    }
-  };
-}
-const correction = document.querySelector('#demo-correct');
-const apply = document.querySelector('#demo-apply');
-correction.onclick = () => {
-  const corrected = correction.textContent === 'is';
-  correction.textContent = corrected ? 'are' : 'is';
-  correction.dataset.corrected = String(corrected);
-  correction.setAttribute('aria-label', corrected ? 'Grammatikvorschlag zurücknehmen' : 'Grammatikvorschlag übernehmen: are');
-  document.querySelector('#demo-verb').textContent = correction.textContent;
-  document.querySelector('#demo-feedback').textContent = corrected
-    ? 'Übernommen. Die Korrektur steht auch im LaTeX-Quelltext.'
-    : '„These designs“ steht im Plural.';
-  apply.textContent = corrected ? 'Rückgängig' : 'Übernehmen';
-};
-apply.onclick = () => correction.click();
-
 try {
   const response = await fetch('/account/status');
   const account = await response.json();

@@ -28,6 +28,8 @@ test('only the verified owner reaches the unchanged editor and its data routes',
   try {
     const home = await fetch(base);
     assert.match(await home.text(), /Ein Editor für dein/);
+    assert.equal((await fetch(base+'/demo/review.json')).status, 404);
+    assert.equal((await fetch(base+'/demo/muluwrites-tour.webm')).status, 404);
     for (const path of ['/source', '/preview.pdf', '/project/image', '/project/export-zip', '/writing/shell.mjs']) {
       assert.equal((await fetch(base+path)).status, 401);
     }

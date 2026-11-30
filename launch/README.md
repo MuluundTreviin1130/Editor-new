@@ -2,7 +2,9 @@
 
 Die Startseite und der Kontozugang laufen vor dem unveränderten Gemini-Editor aus `Editor-new`. Der Editor selbst lauscht ausschließlich am Loopback-Port. Das Gateway liefert die Startseite aus, prüft die bestätigte Besitzeradresse und leitet eingeloggte Anfragen an den Editor weiter. Der Standard-Word-Modus und vorhandene Dokument-Links funktionieren über dieselbe Website.
 
-Die Startseite zeigt ein klickbares Beispiel mit Manuskript- und LaTeX-Ansicht. „Tour ansehen“ öffnet nach der Anmeldung einen geführten Rundgang durch die echten Bedienelemente. Die Tour hat 28 Stationen mit einem Kapitelmenü. Das Gateway lädt die Führung nur beim direkten Tour-Einstieg.
+„Tour ausprobieren“ startet auf der Startseite eine interaktive Demo in sieben Stationen ohne Anmeldung. Die Werkzeuge ändern nur den Zustand des Beispiels im Browser. Die vollständige Tour im Editor hat weiterhin 28 Stationen und ist nach der Anmeldung erreichbar.
+
+Die lokale Vorschau kann aus dem ignorierten Ordner `.mulu-demo/` ein `review.json` mit einem kuratierten Review-Ausschnitt und `muluwrites-tour.webm` als Screencast laden. Das Gateway bietet diese beiden Dateien ausschließlich beim lokalen Start. Im Hosted-Modus verwendet die Demo einen allgemeinen Beispieltext.
 
 ## Vor dem Hosting
 

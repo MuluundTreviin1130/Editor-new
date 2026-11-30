@@ -8,8 +8,13 @@ const staticFiles = new Map([
   ['/', ['index.html', 'text/html; charset=utf-8']],
   ['/launch.css', ['launch.css', 'text/css; charset=utf-8']],
   ['/launch.mjs', ['launch.mjs', 'text/javascript; charset=utf-8']],
+  ['/landing-demo.mjs', ['landing-demo.mjs', 'text/javascript; charset=utf-8']],
   ...['editor-tour.mjs', 'tour-overlay.mjs'].map(name => ['/guide/' + name, [name, 'text/javascript; charset=utf-8']]),
   ['/guide/tour.css', ['tour.css', 'text/css; charset=utf-8']],
+]);
+const localDemoFiles = new Map([
+  ['/demo/review.json', ['review.json', 'application/json; charset=utf-8']],
+  ['/demo/muluwrites-tour.webm', ['muluwrites-tour.webm', 'video/webm']],
 ]);
 const editorEntry = new Set(['ansicht', 'mode', 'doc', 'closed', 'einladung']);
 
@@ -95,7 +100,7 @@ function forward(req, res, path, editorPort) {
   req.pipe(upstream);
 }
 
-export function createGateway({ origin, ownerEmail, editorPort, identity, localAccount }) {
+export function createGateway({ origin, ownerEmail, editorPort, identity, localAccount, localDemo }) {
   const target = new URL(origin);
   if (origin !== target.origin || (target.protocol !== 'https:' &&
       !(target.protocol === 'http:' && ['localhost','127.0.0.1'].includes(target.hostname)))) {
@@ -106,6 +111,7 @@ export function createGateway({ origin, ownerEmail, editorPort, identity, localA
   if (localAccount && !(target.protocol === 'http:' && ['localhost','127.0.0.1'].includes(target.hostname))) {
     throw new Error('Der lokale Zugang erfordert eine Loopback-Adresse.');
   }
+  if (localDemo && !localAccount) throw new Error('Der Review-Ausschnitt ist nur für die lokale Vorschau vorgesehen.');
   const sessions = new Map();
   let attempts = [];
   const authCookie = (value, seconds) => `${cookieName}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${seconds}` +
@@ -128,6 +134,19 @@ export function createGateway({ origin, ownerEmail, editorPort, identity, localA
     for (const [key, expires] of sessions) if (expires <= now) sessions.delete(key);
     const signedIn = sessions.has(token);
     const landing = path === '/' && ![...url.searchParams.keys()].some(key => editorEntry.has(key));
+    if (read && localDemoFiles.has(path)) {
+      if (!localDemo) throw new RequestError(404, 'Lokales Beispiel nicht vorhanden.');
+      const [file, type] = localDemoFiles.get(path);
+      let content;
+      try {
+        content = await readFile(new URL(file, localDemo));
+      } catch (error) {
+        if (error.code === 'ENOENT') throw new RequestError(404, 'Lokales Beispiel nicht vorhanden.');
+        throw error;
+      }
+      res.writeHead(200, {'Content-Type':type, 'Content-Length':content.length});
+      return res.end(req.method === 'HEAD' ? undefined : content);
+    }
     if (read && staticFiles.has(path) && (path !== '/' || landing)) {
       const [file, contentType] = staticFiles.get(path);
       const bytes = await readFile(new URL(file, import.meta.url));

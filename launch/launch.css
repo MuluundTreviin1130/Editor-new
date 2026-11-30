@@ -54,26 +54,38 @@ h1 em { color: var(--accent) }
 .paper-tabs button[aria-pressed="true"] { border-color: #e5d9ce; background: #fff; color: #2c2624; font-weight: 650 }
 .paper-workspace { display: grid; grid-template-columns: minmax(0,1fr) minmax(190px,27%) }
 .paper-body { min-height: 306px; padding: clamp(28px,5vw,70px); font: clamp(1rem,2.1vw,1.18rem)/1.6 Georgia,serif }
-.paper-body h2 { font: 400 clamp(1.7rem,2.6vw,2.6rem)/1.1 Georgia,serif; letter-spacing: -.035em }
 .paper-body pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; color: #53433b; font: .9rem/1.5 ui-monospace, monospace }
-.markup { margin: .75em 0 }
-.markup button { padding: 0 .18rem; border: 0; border-bottom: 2px dotted #a93d2b; color: #8b3323; background: #fbe6df; border-radius: 2px; font-weight: 700 }
-.markup button[data-corrected="true"] { color: #2b6548; border-color: #397654; background: #e4efe6 }
-.formula { margin-top: 1.2em; font-size: 1.25rem }
 .paper-review { border-left: 1px solid var(--line); background: #f9f6f2; padding: 20px 16px }
 .paper-review h3 { font-size: .88rem; font-weight: 650; margin-bottom: 12px }
 .review-card { padding: 12px; border: 1px solid #e9ded4; border-radius: 9px; background: white; text-align: left }
 .review-card p { margin: 0 0 .45rem; font-size: .86rem }
-.review-card p[lang] { color: #452c23; font-size: 1rem; font-weight: 650 }
-.review-card del { color: #a93d2b }
-.review-card ins { color: #2b6548; text-decoration: none; margin-left: .25em }
-#demo-feedback { color: #61534c }
 .apply { padding: .4rem .65rem; border: 1px solid #e7d5c9; border-radius: 5px; color: #783220; background: #faece4; font-weight: 650; font-size: .83rem }
-.workflow { padding: clamp(70px,12vw,150px) 0 74px; max-width: 930px; margin: auto }
-.workflow h2 { font: 400 clamp(2rem,4vw,3.5rem)/1.1 Georgia,serif; letter-spacing: -.055em; margin-bottom: 28px }
-.steps article { display: grid; grid-template-columns: 1fr 1fr; gap: 16px 36px; padding: 25px 0; border-top: 1px solid var(--line) }
-.steps h3 { font-size: clamp(1.04rem,2vw,1.5rem); font-weight: 650; letter-spacing: -.025em }
-.steps p { color: #665750; max-width: 51ch; margin: 0 }
+.workflow, .video-section { padding: clamp(52px,8vw,105px) 0 65px; max-width: 930px; margin: auto }
+.workflow h2, .video-section h2 { font: 400 clamp(2rem,4vw,3.5rem)/1.1 Georgia,serif; letter-spacing: -.055em }
+.tour-intro { margin-bottom: 24px }
+.tour-intro p { margin: .6rem 0 0; color: #665750 }
+.demo-steps { display: flex; flex-wrap: wrap; gap: .45rem }
+.demo-steps button { padding: .5rem .72rem; border: 1px solid var(--line); border-radius: 7px; color: #4f443f; background: #fffdf9; font-size: .88rem }
+.demo-steps button[aria-pressed="true"] { border-color: #a93d2b; background: #fae9e1; color: #7c2e21; font-weight: 650 }
+.workflow .paper { margin-top: 16px }
+.paper-body > small { display: block; margin-bottom: .7rem; color: #665750; font: .82rem system-ui,sans-serif }
+.paper-body > h3 { font: 400 clamp(1.7rem,2.6vw,2.6rem)/1.15 Georgia,serif; letter-spacing: -.03em }
+.paper-body mark { background: #fde7dc; color: #823222; border-bottom: 1px dashed currentColor }
+.paper-body.demo-two-columns { column-count: 2; column-gap: 1.2rem; column-rule: 1px solid var(--line) }
+.paper-body.demo-two-columns > :is(small,h3) { column-span: all }
+.example-label { font: 650 .9rem system-ui,sans-serif; color: #665750 }
+.example-note { margin: .55rem 0 0; border-left: 2px solid #c3644d; padding-left: .8rem }
+.demo-caption { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 16px; border-top: 1px solid var(--line); color: #665750; background: #f9f6f2; font-size: .88rem }
+.demo-nav { display: flex; gap: .4rem }
+.demo-nav .secondary { min-height: 35px; padding: .35rem .75rem }
+.demo-nav button:disabled { opacity: .45; cursor: default }
+.review-card label { display: grid; gap: 4px; margin: 10px 0; font-size: .85rem }
+.review-card input { width: 100%; padding: .45rem; border: 1px solid var(--line); border-radius: 5px }
+.review-card a, .after-demo a { text-decoration: underline; text-underline-offset: .2em }
+.review-card a { display: block; margin-top: .55rem; font-size: .85rem }
+.after-demo { margin: 18px 0 0; text-align: right; font-size: .94rem }
+.video-section { padding-top: 0 }
+.video-section video { width: 100%; display: block; margin: 1.25rem 0 0; border: 1px solid var(--line); border-radius: 12px; background: #292322 }
 footer { border-top: 1px solid var(--line) }
 dialog { width: min(422px, calc(100% - 28px)); border: 1px solid var(--line); color: #2c2624; background: #fffdf9; border-radius: 14px; padding: 32px }
 dialog::backdrop { background: #24171391 }
@@ -87,7 +99,6 @@ dialog input { width: 100%; min-height: 45px; border: 1px solid #cdbdb0; border-
 .close { position: absolute; right: 12px; top: 10px; width: 40px; height: 40px; font-size: 1.4rem }
 .text-button { padding: .4rem; text-decoration: underline; text-underline-offset: .3em }
 @media(max-width: 680px) {
-  .steps article { grid-template-columns: 1fr; gap: 8px }
   .paper-workspace { grid-template-columns: 1fr }
   .paper-body { min-height: 0 }
   .paper-review { border-left: 0; border-top: 1px solid var(--line) }

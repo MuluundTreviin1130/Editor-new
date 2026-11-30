@@ -22,27 +22,29 @@
   <main>
     <section class="hero" aria-labelledby="hero-title">
       <div class="hero-copy">
-        <h1 id="hero-title">Vom Entwurf<br>zum <em>Paper.</em></h1>
-        <p>Schreiben, prüfen und mit LaTeX arbeiten. Ein Editor für wissenschaftliche Manuskripte.</p>
+        <h1 id="hero-title">Ein Editor für dein <em>Paper.</em></h1>
+        <p>Schreibe wissenschaftliche Texte, prüfe dein Englisch und arbeite in LaTeX weiter.</p>
         <div class="hero-actions">
           <a class="primary" href="/editor">Editor öffnen</a>
-          <a class="secondary" href="/editor-tour">Tour ansehen</a>
+          <a class="tour-link" href="/editor-tour">Tour ansehen</a>
         </div>
       </div>
       <figure class="paper" aria-label="Beispiel für ein wissenschaftliches Manuskript">
-        <div class="paper-tabs" aria-label="Beispielansicht">
-          <button id="demo-paper" type="button" aria-pressed="true" aria-controls="demo-manuscript">Manuskript</button>
-          <button id="demo-tex" type="button" aria-pressed="false" aria-controls="demo-source">LaTeX</button>
+        <div class="paper-bar">
+          <span lang="en">Winter sampling</span>
+          <div class="paper-tabs" aria-label="Beispielansicht">
+            <button id="demo-paper" type="button" aria-pressed="true" aria-controls="demo-manuscript">Manuskript</button>
+            <button id="demo-tex" type="button" aria-pressed="false" aria-controls="demo-source">LaTeX</button>
+          </div>
         </div>
-        <div class="paper-body" id="demo-manuscript" lang="en">
-          <small>METHODS</small>
-          <h2>Winter sampling</h2>
-          <p>We compared two temperature sensors under the same conditions.</p>
-          <div class="markup">These designs <button id="demo-correct" type="button" aria-label="Grammatikvorschlag übernehmen: are">is</button> suitable for winter sampling.</div>
-          <p id="demo-feedback" lang="de" role="status">Klick auf „is“, um die Korrektur zu übernehmen.</p>
-          <div class="formula" aria-label="Mean absolute error">MAE = <span>1⁄n</span> ∑ | yᵢ − ŷᵢ |</div>
-        </div>
-        <div class="paper-body" id="demo-source" hidden>
+        <div class="paper-workspace">
+          <div class="paper-body" id="demo-manuscript" lang="en">
+            <h2>Methods</h2>
+            <p>We compared two temperature sensors under the same conditions.</p>
+            <div class="markup">These designs <button id="demo-correct" type="button" aria-label="Grammatikvorschlag übernehmen: are">is</button> suitable for winter sampling.</div>
+            <div class="formula" aria-label="Mean absolute error">MAE = <span>1⁄n</span> ∑ | yᵢ − ŷᵢ |</div>
+          </div>
+          <div class="paper-body" id="demo-source" hidden>
           <pre><code>\section{Methods}
 
 We compared two temperature sensors
@@ -55,15 +57,24 @@ winter sampling.
 \mathrm{MAE} = \frac{1}{n}
 \sum_{i=1}^{n} |y_i-\hat y_i|
 \]</code></pre>
+          </div>
+          <aside class="paper-review" aria-label="Schreibprüfung im Beispiel">
+            <h3>Schreibprüfung</h3>
+            <div class="review-card">
+              <p lang="en"><del>is</del> <ins>are</ins></p>
+              <p id="demo-feedback" role="status">„These designs“ steht im Plural.</p>
+              <button id="demo-apply" class="apply" type="button">Übernehmen</button>
+            </div>
+          </aside>
         </div>
       </figure>
     </section>
     <section id="workflow" class="workflow" aria-labelledby="workflow-title">
-      <h2 id="workflow-title">Ein Manuskript. Drei Schritte.</h2>
+      <h2 id="workflow-title">Was MuluWrites kann</h2>
       <div class="steps">
-        <article><span class="step-number">01</span><h3>Schreiben</h3><p>Beginne mit einem leeren Blatt oder öffne eine bestehende TeX-Datei. Wechsle zwischen Manuskript und LaTeX-Quelltext.</p></article>
-        <article><span class="step-number">02</span><h3>Prüfen</h3><p>Prüfe englische Grammatik und Stil direkt an der Textstelle. Rechts findest du die Fundstellen, Anmerkungen und den KI-Chat.</p></article>
-        <article><span class="step-number">03</span><h3>Ausarbeiten</h3><p>Füge Zotero-Quellen, Tabellen und Formeln hinzu. Verfolge Änderungen und überprüfe das fertige Layout in der PDF-Vorschau.</p></article>
+        <article><h3>Am selben Manuskript schreiben</h3><p>Öffne eine TeX-Datei und wechsle zwischen formatiertem Manuskript und LaTeX-Quelltext.</p></article>
+        <article><h3>Englischen Fachtext prüfen</h3><p>Entscheide direkt an der Textstelle über Grammatik- und Stilvorschläge. Fundstellen, Kommentare und KI-Chat sind rechts erreichbar.</p></article>
+        <article><h3>Quellen und Ergebnisse einarbeiten</h3><p>Füge Zotero-Quellen, Tabellen und Formeln hinzu. Verfolge Änderungen und sieh dir das Layout im PDF an.</p></article>
       </div>
     </section>
   </main>

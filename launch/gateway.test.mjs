@@ -27,7 +27,7 @@ test('only the verified owner reaches the unchanged editor and its data routes',
   });
   try {
     const home = await fetch(base);
-    assert.match(await home.text(), /Vom Entwurf/);
+    assert.match(await home.text(), /Ein Editor für dein/);
     for (const path of ['/source', '/preview.pdf', '/project/image', '/project/export-zip', '/writing/shell.mjs']) {
       assert.equal((await fetch(base+path)).status, 401);
     }

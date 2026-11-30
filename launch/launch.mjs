@@ -12,7 +12,7 @@ function setMode(register) {
   setup = register;
   status.textContent = '';
   document.querySelector('#account-title').textContent = register ? 'Konto einrichten' : 'Anmelden';
-  submit.textContent = register ? (local ? 'Lokales Konto einrichten' : 'Bestätigungsmail senden') : 'Anmelden';
+  submit.textContent = register ? (local ? 'Konto erstellen' : 'Bestätigungsmail senden') : 'Anmelden';
   toggle.textContent = register ? 'Zur Anmeldung' : 'Konto einrichten';
   form.elements.password.autocomplete = register ? 'new-password' : 'current-password';
   form.elements.password.minLength = register ? 15 : 1;
@@ -75,6 +75,7 @@ for (const [button] of demo) {
   };
 }
 const correction = document.querySelector('#demo-correct');
+const apply = document.querySelector('#demo-apply');
 correction.onclick = () => {
   const corrected = correction.textContent === 'is';
   correction.textContent = corrected ? 'are' : 'is';
@@ -82,16 +83,17 @@ correction.onclick = () => {
   correction.setAttribute('aria-label', corrected ? 'Grammatikvorschlag zurücknehmen' : 'Grammatikvorschlag übernehmen: are');
   document.querySelector('#demo-verb').textContent = correction.textContent;
   document.querySelector('#demo-feedback').textContent = corrected
-    ? '„Are“ passt zum Plural. Die Korrektur steht auch im LaTeX-Quelltext.'
-    : 'Klick auf „is“, um die Korrektur zu übernehmen.';
+    ? 'Übernommen. Die Korrektur steht auch im LaTeX-Quelltext.'
+    : '„These designs“ steht im Plural.';
+  apply.textContent = corrected ? 'Rückgängig' : 'Übernehmen';
 };
+apply.onclick = () => correction.click();
 
 try {
   const response = await fetch('/account/status');
   const account = await response.json();
   const {signedIn} = account;
   local = account.local === true;
-  if (local) document.querySelector('.login').textContent = 'Lokal anmelden';
   if (signedIn) {
     document.querySelector('.login').hidden = true;
     document.querySelectorAll('.signed-in').forEach(element => { element.hidden = false; });

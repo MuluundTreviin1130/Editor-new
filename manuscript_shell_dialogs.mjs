@@ -66,16 +66,36 @@ export function installDialogs(api){
       row=>[row.title,row.publisher||''],row=>{journal.value=row.title;});
     const people=el('div');
     const cards=[];
+    const PROFILE_KEY='manuscript.authorProfile.v1';
+    const loadProfile=()=>{try{return JSON.parse(localStorage.getItem(PROFILE_KEY)||'null');}catch{return null;}};
     function addCard(person,origin){
-      const input=(value,type='text')=>{const node=el('input',{type,autocomplete:'off'});node.value=value||'';return node;};
-      const f={name:input(person.name),email:input(person.email,'email'),orcid:input(person.orcid),org:input(person.org),
-        dept:input(person.dept),city:input(person.city),country:input(person.country),corr:el('input',{type:'checkbox'})};
+      const input=(value,type='text',ac='off')=>{const node=el('input',{type,autocomplete:ac});node.value=value||'';return node;};
+      const f={name:input(person.name,'text','name'),email:input(person.email,'email','email'),orcid:input(person.orcid,'text','off'),org:input(person.org,'text','organization'),
+        dept:input(person.dept,'text','organization-title'),city:input(person.city,'text','address-level2'),country:input(person.country,'text','country-name'),corr:el('input',{type:'checkbox'})};
       f.corr.checked=Boolean(person.corr);
       f.orcid.placeholder='0000-0000-0000-0000';
       const found=el('div',{class:'pick',hidden:true});
       const card=el('fieldset',{class:'author-card'},el('legend',{text:'Autor'}));
       const entry={f,origin,card};
       const fill=row=>{for(const key of ['name','email','orcid','org','dept','city','country'])if(row[key])f[key].value=row[key];};
+      const fillProfile=button('Mein Profil einfügen',()=>{
+        const saved=loadProfile();
+        if(!saved){view.status.textContent='Noch kein Profil gespeichert. Trage deine Daten ein und klicke auf „Als Profil merken“.';return;}
+        fill(saved);
+        view.status.textContent='Gespeichertes Autorenprofil eingefügt.';
+      },{class:'quiet',title:'Eigene gespeicherte Autorendaten automatisch ausfüllen'});
+      const saveProfile=button('Als Profil merken',()=>{
+        const prof={name:f.name.value.trim(),email:f.email.value.trim(),orcid:f.orcid.value.trim(),org:f.org.value.trim(),dept:f.dept.value.trim(),city:f.city.value.trim(),country:f.country.value.trim()};
+        if(!prof.name){view.status.textContent='Bitte zuerst mindestens deinen Namen eintragen.';return;}
+        localStorage.setItem(PROFILE_KEY,JSON.stringify(prof));
+        view.status.textContent='Profil für die Ausfüllhilfe gespeichert.';
+      },{class:'quiet',title:'Diese Autorendaten für zukünftige Manuskripte als Ausfüllhilfe merken'});
+      const copyPrev=button('Einrichtung vom 1. Autor',()=>{
+        const first=cards[0];
+        if(!first||first===entry){view.status.textContent='Bitte zuerst die Einrichtung beim ersten Autor ausfüllen.';return;}
+        for(const key of ['org','dept','city','country'])f[key].value=first.f[key].value;
+        view.status.textContent='Einrichtung, Abteilung, Stadt und Land vom 1. Autor übernommen.';
+      },{class:'quiet',title:'Einrichtung und Adresse vom ersten Autor übernehmen'});
       const searchOrcid=button('ORCID suchen',async()=>{
         const name=f.name.value.trim();
         if(name.length<3){view.status.textContent='Bitte zuerst den Namen eintragen.';return;}
@@ -92,7 +112,7 @@ export function installDialogs(api){
       const remove=button('Autor entfernen',()=>{cards.splice(cards.indexOf(entry),1);card.remove();});
       card.append(el('div',{class:'grid2'},field('Name',f.name),field('E-Mail',f.email),field('ORCID',f.orcid),
         field('Einrichtung',f.org),field('Abteilung oder Adresse',f.dept),field('Stadt',f.city),field('Land',f.country)),
-        found,el('div',{class:'tools'},el('label',{},f.corr,' Korrespondenzautor'),searchOrcid,remove));
+        found,el('div',{class:'tools'},el('label',{},f.corr,' Korrespondenzautor'),fillProfile,saveProfile,cards.length?copyPrev:null,searchOrcid,remove));
       f.corr.onchange=()=>{if(f.corr.checked)for(const other of cards)if(other!==entry)other.f.corr.checked=false;};
       // Authors that were used before fill the whole card.
       suggest(f.name,async query=>(await get('/svc/people?q='+encodeURIComponent(query))).people||[],
@@ -517,13 +537,74 @@ export function installDialogs(api){
       }
     };
 
+    // --- Direct Cloud Push (OneDrive, Dropbox, Nextcloud WebDAV) & Live GitHub Status ---
+    const directPushHeading=el('h3',{text:'Direkter Cloud-Push (OneDrive, Dropbox, Nextcloud & GitHub)'});
+    const directPushGrid=el('div',{class:'cloud-push-grid'},el('p',{class:'muted',text:'Lade Verbindungsstatus …'}));
+
+    const runCloudPush=async(provider,label,msgEl,btn)=>{
+      btn.disabled=true;
+      msgEl.textContent=`Sende Manuskript an ${label} …`;
+      try{
+        if(api.isDirty())await api.saveAll();
+        const done=await post('/cloud/push',{provider,text:editor.value,filename:safeBaseSlug()+'.tex'},'cloud-push');
+        msgEl.textContent=`✓ Gespeichert in ${label}: ${done.path||done.filename||'Manuskript'}`;
+      }catch(err){
+        msgEl.textContent=err.message||`Push zu ${label} fehlgeschlagen.`;
+      }finally{
+        btn.disabled=false;
+      }
+    };
+
+    get('/api/connections?origin='+encodeURIComponent(window.location.origin)).then(conn=>{
+      const c=conn.cloud||{};
+      const gh=conn.apps?.github||{};
+      const makePushCard=(title,connected,desc,provider,customActions=null)=>{
+        const msg=el('p',{class:'cp-msg',text:desc});
+        const card=el('div',{class:'cloud-push-card'},
+          el('div',{class:'cp-head'},
+            el('span',{text:title}),
+            el('span',{class:'conn-badge '+(connected?'on':'off'),text:connected?'Verbunden':'Nicht verbunden'})),
+          msg);
+        const acts=el('div',{class:'conn-actions'});
+        if(customActions){
+          acts.append(...customActions);
+        }else if(connected){
+          const pushBtn=button('Jetzt hochladen (Push)',()=>runCloudPush(provider,title,msg,pushBtn),{class:'primary'});
+          acts.append(pushBtn);
+        }else{
+          acts.append(button('In Verbindungen einrichten',()=>{view.close();window.manuscriptShell?.openConnectionsHub?.('cloud');}));
+        }
+        card.append(acts);
+        return card;
+      };
+      directPushGrid.replaceChildren(
+        makePushCard('Microsoft OneDrive',Boolean(c.onedrive?.connected),
+          c.onedrive?.connected?'Direkter Upload in /Manuskript-Editor auf OneDrive.':'Per OAuth oder Token verbinden für 1-Klick-Push.','onedrive'),
+        makePushCard('Dropbox',Boolean(c.dropbox?.connected),
+          c.dropbox?.connected?'Direkter Upload in /Manuskript-Editor auf Dropbox.':'Per OAuth oder Token verbinden für 1-Klick-Push.','dropbox'),
+        makePushCard('Nextcloud / Uni-Cloud',Boolean(c.nextcloud?.connected),
+          c.nextcloud?.connected?`WebDAV aktiv (${c.nextcloud.user||'Konto'}).`:'WebDAV-Zugang (Sciebo, Nextcloud, ownCloud) verbinden.','nextcloud'),
+        makePushCard('GitHub',Boolean(gh.connected),
+          gh.connected?`Verbunden als ${gh.account||'GitHub'}${gh.repository?' · '+gh.repository:''}`:'Per OAuth oder Token verbinden für Push & Vorlagen-Import.','github',[
+            ...(gh.connected?[
+              button('Auf GitHub pushen',()=>{view.close();$('#open-github')?.click();},{class:'primary'}),
+              button('Vorlagen (.zip) laden',()=>{view.close();importGitHubTemplates();}),
+            ]:[
+              button('GitHub verbinden',()=>{view.close();window.manuscriptShell?.openConnectionsHub?.('apps');},{class:'primary'}),
+            ]),
+          ])
+      );
+    }).catch(()=>{
+      directPushGrid.replaceChildren(el('p',{class:'muted',text:who}));
+    });
+
     view.body.append(
       gdriveSection,
-      el('h3',{text:'Lokaler Cloud-Ordner (OneDrive, Dropbox, Desktop-Drive)'}),
-      el('p',{class:'muted',text:'Das Manuskript wird in einen Ordner kopiert, den dein Cloud-Dienst auf diesem Computer abgleicht. Der Abgleich läuft vom Manuskript in den Cloud-Ordner.'}),
-      folderRow(folder),quick,el('label',{},auto,' Bei jedem Speichern abgleichen'),
-      el('h3',{text:'GitHub'}),el('p',{class:'muted',text:who}),
-      el('div',{style:'display:flex;gap:6px'},button('GitHub verbinden',()=>{view.close();$('#github-connect')?.click();}),button('Auf GitHub veröffentlichen',()=>{view.close();$('#open-github')?.click();})));
+      directPushHeading,
+      directPushGrid,
+      el('h3',{text:'Lokaler Cloud-Ordner (iCloud Drive, Desktop-OneDrive, Dropbox)'}),
+      el('p',{class:'muted',text:'Optional: Das Manuskript zusätzlich in einen lokalen Ordner kopieren, den dein Desktop-Cloud-Client abgleicht.'}),
+      folderRow(folder),quick,el('label',{},auto,' Bei jedem Speichern abgleichen'));
 
     let home='';
     get('/svc/cloud').then(data=>{
@@ -568,52 +649,217 @@ export function installDialogs(api){
     });
   }
 
-  // ------------------------------------------------------------ journal templates
+  // ------------------------------------------------------------ scientific publisher & imported LaTeX templates
   let templates=[],lastTemplate='';
   const stateOf=row=>!row.installed?'Klasse nicht installiert':row.missing?.length?'Paket fehlt: '+row.missing.join(', '):'';
+  function populateTemplateSelect(select,rows,includeCurrent=true){
+    select.replaceChildren();
+    const list=includeCurrent?rows:rows.filter(r=>!r.current);
+    const groups=new Map();
+    for(const row of list){
+      const groupName=row.current?'Aktuelles Dokument':row.origin==='imported'?'Importierte Vorlagen':(row.publisher||'Weitere Verlage');
+      if(!groups.has(groupName))groups.set(groupName,[]);
+      groups.get(groupName).push(row);
+    }
+    for(const [groupName,items] of groups.entries()){
+      const og=el('optgroup',{label:groupName});
+      for(const row of items){
+        const opt=new Option(row.label+(stateOf(row)?' ('+stateOf(row)+')':''),row.id);
+        opt.disabled=Boolean(stateOf(row));
+        og.append(opt);
+      }
+      select.append(og);
+    }
+    if(!list.length)select.add(new Option('Keine Vorlage verfügbar',''));
+  }
   async function loadTemplates(){
     const select=$('#word-page-layout');
     try{
       const data=await get('/svc/templates');
       templates=data.templates||[];
       if(select){
-        select.replaceChildren(new Option('Vorschau als …',''),...templates.map(row=>{
-          const option=new Option(row.label+(stateOf(row)?' ('+stateOf(row)+')':''),row.id);
-          option.disabled=Boolean(stateOf(row));
-          return option;
-        }));
-        select.title='Zeigt das Manuskript rechts in der gewählten Vorlage. Die Datei bleibt dabei unverändert.';
+        populateTemplateSelect(select,templates,true);
+        select.title='Wähle aus allen wissenschaftlichen Verlagsvorlagen (Elsevier, IEEE, Springer Nature, Nature, ACM, MDPI, Wiley, APS, ACS, …) oder importiere eigene .zip/.tex/.cls-Vorlagen.';
       }
       const reset=$('#template-reset');
       if(reset)reset.hidden=!data.backup;
     }catch(error){hint(error.message);}
   }
   document.addEventListener('manuscript-template',event=>{if(event.detail?.template)lastTemplate=event.detail.template;});
-  async function applyTemplate(){
-    if(!templates.length)await loadTemplates();
-    const view=sheet('template-dialog','Vorlage übernehmen');
-    const select=el('select');
-    for(const row of templates){
-      const option=new Option(row.label+(stateOf(row)?' ('+stateOf(row)+')':''),row.id);
-      option.disabled=Boolean(stateOf(row));select.add(option);
-    }
-    if(lastTemplate)select.value=lastTemplate;
-    view.body.append(el('p',{class:'muted',text:'Stellt das Manuskript auf die Vorlage um: Dokumentklasse, Titelblatt und Literaturstil werden angepasst, der Text bleibt. Der bisherige Stand wird gesichert und lässt sich mit „Zurücksetzen“ wiederherstellen.'}),
-      el('div',{class:'grid2'},field('Vorlage',select,true)),
-      el('p',{class:'muted',text:'Die Vorlage einer Zeitschrift fehlt? Lade sie von der Seite der Zeitschrift (zip, cls oder tex) und lies sie über „Vorlage importieren“ ein.'}));
-    view.actions.append(button('Übernehmen',async()=>{
-      if(!select.value){view.status.textContent='Bitte eine Vorlage wählen.';return;}
-      view.status.textContent='Wird umgestellt …';
-      try{
-        const done=await post('/svc/template-apply',{text:editor.value,template:select.value});
-        view.close();
-        await setSource(done.text,0);
-        document.dispatchEvent(new CustomEvent('manuscript-template',{detail:{template:''}}));
-        const reset=$('#template-reset');if(reset)reset.hidden=false;
-        hint('Vorlage übernommen'+(done.copied?.length?', kopiert: '+done.copied.join(', '):'')+'. Mit „PDF aktualisieren“ entsteht das neue PDF.');
-      }catch(error){view.status.textContent=error.message;}
-    }),button('Vorlage importieren',async()=>{await importTemplate();view.close();applyTemplate();}),button('Abbrechen',()=>view.close()));
+  function openImportedTemplateDialog(done){
+    const view=sheet('imported-template-dialog','LaTeX-Vorlage importiert');
+    const titleInput=el('input',{type:'text',value:done.label.replace(/\s*\([^)]*\)\s*$/,'').trim()||'Neues Manuskript',placeholder:'Titel des neuen Manuskripts'});
+    view.body.append(
+      el('p',{text:done.label+' wurde erfolgreich eingelesen ('+done.files+' Dateien).'}),
+      el('p',{class:'muted',text:'Du kannst die Vorlage direkt als neues Dokument im Word-Modus öffnen (alle .cls/.sty/.bst-Dateien bleiben im Hintergrund aktiv) oder auf dein aktuell geöffnetes Manuskript anwenden.'}),
+      el('div',{class:'grid2'},field('Titel für neues Dokument',titleInput,true)));
+    view.actions.append(
+      button('Als neues Dokument in Word öffnen',async()=>{
+        view.status.textContent='Neues Dokument wird erstellt …';
+        try{
+          const created=await post('/svc/template-create-project',{template:done.id,title:titleInput.value.trim()},'template-create-project');
+          view.close();
+          hint('Vorlage „'+done.label+'“ als neues Dokument erstellt. Öffne Word-Ansicht …');
+          location.href='/?doc='+encodeURIComponent(created.key||created.project)+'&mode=word';
+        }catch(error){view.status.textContent=error.message;}
+      },{class:'primary'}),
+      button('Auf aktuelles Manuskript anwenden',async()=>{
+        view.status.textContent='Wird umgestellt …';
+        try{
+          const applied=await post('/svc/template-apply',{text:editor.value,template:done.id});
+          view.close();
+          await setSource(applied.text,0);
+          await loadTemplates();
+          const select=$('#word-page-layout');if(select)select.value='';
+          document.dispatchEvent(new CustomEvent('manuscript-template',{detail:{template:'',columns:applied.columns||1,applied:true}}));
+          document.dispatchEvent(new CustomEvent('manuscript-live-preview-refresh'));
+          const reset=$('#template-reset');if(reset)reset.hidden=false;
+          hint('Vorlage übernommen'+(applied.copied?.length?', kopiert: '+applied.copied.join(', '):'')+'.');
+        }catch(error){view.status.textContent=error.message;}
+      }),
+      button('Schließen',()=>view.close()));
     view.open();
+  }
+  async function applyTemplate(){
+    await loadTemplates();
+    const available=templates.filter(row=>!row.current);
+    const view=sheet('template-dialog','Wissenschaftliche Verlagsvorlagen');
+    const searchInput=el('input',{type:'search',placeholder:'Verlag oder Klasse filtern (z. B. Elsevier, IEEE, Springer, Nature, MDPI, Wiley, ACM …)','aria-label':'Vorlage suchen'});
+    const select=el('select',{size:10,style:'width:100%'});
+    const repaintSelect=()=>{
+      const q=searchInput.value.trim().toLowerCase();
+      const filtered=q?available.filter(r=>`${r.publisher||''} ${r.label||''} ${r.docclassName||''}`.toLowerCase().includes(q)):available;
+      populateTemplateSelect(select,filtered,false);
+      if(lastTemplate&&filtered.some(r=>r.id===lastTemplate))select.value=lastTemplate;
+      else if(filtered[0])select.value=filtered[0].id;
+    };
+    searchInput.addEventListener('input',repaintSelect);
+    repaintSelect();
+    const titleInput=el('input',{type:'text',placeholder:'Optionaler Titel für neues Dokument'});
+    view.body.append(
+      el('p',{class:'muted',text:'Wähle eine Vorlage eines wissenschaftlichen Verlags (oder eine eigene importierte Vorlage). Der bisherige Stand wird vor dem Umstellen automatisch gesichert.'}),
+      el('div',{class:'grid2'},
+        field('Verlag / Vorlage suchen',searchInput,true),
+        field('Verlagsvorlage',select,true),
+        field('Titel (bei neuem Dokument)',titleInput,true)));
+    view.actions.append(
+      button('Auf aktuelles Manuskript anwenden',async()=>{
+        if(!select.value){view.status.textContent='Bitte eine Vorlage wählen.';return;}
+        view.status.textContent='Wird umgestellt …';
+        try{
+          const done=await post('/svc/template-apply',{text:editor.value,template:select.value});
+          view.close();
+          await setSource(done.text,0);
+          await loadTemplates();
+          const topSelect=$('#word-page-layout');
+          if(topSelect){
+            topSelect.value=[...topSelect.options].some(o=>o.value===select.value)?select.value:'';
+          }
+          document.dispatchEvent(new CustomEvent('manuscript-template',{detail:{template:select.value,columns:done.columns,title:done.label||select.value,applied:true}}));
+          document.dispatchEvent(new CustomEvent('manuscript-live-preview-refresh'));
+          const reset=$('#template-reset');if(reset)reset.hidden=false;
+          hint('Vorlage „'+(done.label||select.value)+'“ übernommen'+(done.copied?.length?', kopiert: '+done.copied.join(', '):'')+'.');
+        }catch(error){view.status.textContent=error.message;}
+      },{class:'primary'}),
+      button('Als neues Dokument in Word öffnen',async()=>{
+        if(!select.value){view.status.textContent='Bitte eine Vorlage wählen.';return;}
+        view.status.textContent='Neues Dokument wird erstellt …';
+        try{
+          const created=await post('/svc/template-create-project',{template:select.value,title:titleInput.value.trim()},'template-create-project');
+          view.close();
+          location.href='/?doc='+encodeURIComponent(created.key||created.project)+'&mode=word';
+        }catch(error){view.status.textContent=error.message;}
+      }),
+      button('Aus GitHub-Repo laden (.zip)',async()=>{view.close();await importGitHubTemplates();}),
+      button('Eigene Vorlage importieren (.zip / .tex / .cls)',async()=>{view.close();await importTemplate();}),
+      button('Abbrechen',()=>view.close()));
+    view.open();
+    searchInput.focus();
+  }
+  async function importGitHubTemplates(initialRepo=''){
+    const view=sheet('github-templates-dialog','LaTeX-Vorlagen (.zip) aus GitHub laden');
+    const repoSelect=el('select',{'aria-label':'GitHub Repository auswählen'});
+    const listBox=el('div',{class:'gh-tpl-list'},el('p',{class:'muted',text:'Repositories werden geladen …'}));
+    const importBtn=button('Ausgewählte Vorlagen importieren',async()=>{
+      const checked=[...listBox.querySelectorAll('input[type="checkbox"]:checked')].map(cb=>({path:cb.value,name:cb.dataset.name}));
+      if(!checked.length){view.status.textContent='Bitte mindestens eine Vorlage auswählen.';return;}
+      importBtn.disabled=true;
+      view.status.textContent=`Importiere ${checked.length} Vorlage(n) aus ${repoSelect.value} …`;
+      try{
+        const done=await post('/github/import-templates',{repository:repoSelect.value,files:checked},'import-github-templates');
+        await loadTemplates();
+        const okCount=(done.imported||[]).length;
+        const errCount=(done.errors||[]).length;
+        if(okCount){
+          lastTemplate=done.imported[0].id;
+          view.close();
+          hint(`${okCount} LaTeX-Vorlage(n) aus ${done.repository} importiert`+(errCount?` (${errCount} übersprungen)`:'')+'.');
+          await applyTemplate();
+        }else{
+          view.status.textContent=done.errors?.[0]?.message||'Keine Vorlage konnte importiert werden.';
+          importBtn.disabled=false;
+        }
+      }catch(err){
+        view.status.textContent=err.message;
+        importBtn.disabled=false;
+      }
+    },{class:'primary',disabled:true});
+
+    const loadRepoFiles=async()=>{
+      const repo=repoSelect.value;
+      if(!repo)return;
+      importBtn.disabled=true;
+      listBox.replaceChildren(el('p',{class:'muted',text:`Suche .zip / .cls / .tex Vorlagen in ${repo} …`}));
+      view.status.textContent='';
+      try{
+        const data=await get('/github/repo-templates?repo='+encodeURIComponent(repo));
+        const files=data.files||[];
+        if(!files.length){
+          listBox.replaceChildren(el('p',{class:'muted',text:`In „${repo}“ wurden keine .zip-, .cls- oder .tex-Vorlagen gefunden.`}));
+          return;
+        }
+        listBox.replaceChildren(...files.map(f=>{
+          const isZip=f.name.toLowerCase().endsWith('.zip');
+          const cb=el('input',{type:'checkbox',value:f.path,data:{name:f.name}});
+          if(isZip)cb.checked=true;
+          const kb=f.size?`${Math.max(1,Math.round(f.size/1024))} KB`:'';
+          return el('label',{class:'gh-tpl-row'},cb,el('strong',{text:f.name}),el('span',{class:'muted',text:f.path!==f.name?f.path:''}),el('small',{text:kb}));
+        }));
+        importBtn.disabled=false;
+        view.status.textContent=`${files.length} Vorlagen-Datei(en) in ${repo} gefunden. Importierte .zip-Vorlagen gelten für das gesamte Dokument.`;
+      }catch(err){
+        listBox.replaceChildren();
+        view.status.textContent=err.message;
+      }
+    };
+
+    repoSelect.addEventListener('change',loadRepoFiles);
+    view.body.append(
+      el('p',{class:'muted',text:'Wähle dein GitHub-Repository (z. B. „editor new“), um hochgeladene LaTeX-Vorlagen (.zip) komplett einzulesen und auf das gesamte Dokument anzuwenden.'}),
+      el('div',{class:'gh-repo-bar'},el('label',{text:'Repository'}),repoSelect,button('Aktualisieren',loadRepoFiles)),
+      listBox);
+    view.actions.append(importBtn,button('Schließen',()=>view.close()));
+    view.open();
+
+    try{
+      const data=await get('/github/repos');
+      const repos=data.repos||[];
+      repoSelect.replaceChildren();
+      if(!repos.length){
+        listBox.replaceChildren(el('p',{class:'muted',text:'Bitte zuerst GitHub unter „Verbindungen → Apps & Dienste“ verbinden.'}));
+        return;
+      }
+      for(const r of repos){
+        repoSelect.add(new Option(r.fullName+(r.private?' (privat)':''),r.fullName));
+      }
+      const preferred=initialRepo||
+        repos.find(r=>/editor[\s_-]*new/i.test(r.fullName))?.fullName||
+        (data.current&&repos.some(r=>r.fullName===data.current)?data.current:repos[0].fullName);
+      repoSelect.value=preferred;
+      await loadRepoFiles();
+    }catch(err){
+      listBox.replaceChildren(el('p',{class:'muted',text:err.message||'GitHub ist noch nicht verbunden. Bitte unter „Verbindungen → Apps & Dienste“ anmelden.'}));
+    }
   }
   async function importTemplate(){
     return new Promise(resolve=>{
@@ -632,7 +878,10 @@ export function installDialogs(api){
           const done=await post('/svc/template-import',{filename:file.name,base64},'import-template');
           await loadTemplates();
           lastTemplate=done.id;
-          hint(done.label+' ist eingelesen ('+done.files+' Dateien) und steht jetzt in der Vorlagenliste.');
+          const select=$('#word-page-layout');
+          if(select)select.value=done.id;
+          hint(done.label+' wurde eingelesen ('+done.files+' Dateien).');
+          openImportedTemplateDialog(done);
         }catch(error){hint(error.message);}
         resolve();
       };
@@ -676,7 +925,7 @@ export function installDialogs(api){
     catch(error){log.textContent=error.message;}
   }
 
-  return {titlePage,abbreviations,crossReference,exportFiles,openOrCreateProject,cloud,applyTemplate,importTemplate,resetTemplate,buildLog,
+  return {titlePage,abbreviations,crossReference,exportFiles,openOrCreateProject,cloud,applyTemplate,importTemplate,importGitHubTemplates,resetTemplate,buildLog,
     onCloud(listener){cloudListeners.push(listener);},
     ready(){
       loadTemplates();

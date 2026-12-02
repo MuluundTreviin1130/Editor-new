@@ -331,3 +331,205 @@ export async function fetchGitHubImage(sourcePath, imgPath) {
     return null;
   }
 }
+
+export async function listGitHubRepos() {
+  const pat = getSecret('github');
+  if (!pat) throw new Error('GitHub ist noch nicht verbunden. Bitte unter „Verbindungen → Apps & Dienste“ anmelden.');
+  const rows = await githubFetch('/user/repos?per_page=100&sort=updated&affiliation=owner,collaborator,organization_member');
+  return {
+    ok: true,
+    repos: (Array.isArray(rows) ? rows : []).map((r) => ({
+      full_name: r.full_name,
+      name: r.name,
+      private: Boolean(r.private),
+      default_branch: r.default_branch || 'main',
+      updated_at: r.updated_at || '',
+      description: r.description || '',
+    })),
+  };
+}
+
+export async function selectGitHubRepo(sourcePath, repository) {
+  const cleanRepo = String(repository || '').trim().replace(/^https?:\/\/github\.com\//, '').replace(/\.git$/, '');
+  if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(cleanRepo)) {
+    throw new Error('Bitte ein gültiges Repository im Format besitzer/repo auswählen.');
+  }
+  const pat = getSecret('github');
+  if (!pat) throw new Error('GitHub ist noch nicht verbunden.');
+  const [user, repoInfo] = await Promise.all([
+    githubFetch('/user', { token: pat }),
+    githubFetch(`/repos/${cleanRepo}`, { token: pat }),
+  ]);
+  writeGithubMeta(sourcePath, { repository: cleanRepo, account: user.login || '' });
+  branchCache.clear();
+  return {
+    ok: true,
+    repository: cleanRepo,
+    account: user.login || '',
+    default_branch: repoInfo.default_branch || 'main',
+  };
+}
+
+export async function listGitHubRepoTemplates(repository) {
+  const cleanRepo = String(repository || '').trim().replace(/^https?:\/\/github\.com\//, '').replace(/\.git$/, '');
+  if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(cleanRepo)) {
+    throw new Error('Bitte zuerst ein GitHub-Repository wählen (z. B. nutzername/editor-new).');
+  }
+  const repoInfo = await githubFetch(`/repos/${cleanRepo}`);
+  const branch = repoInfo.default_branch || 'main';
+  const tree = await githubFetch(`/repos/${cleanRepo}/git/trees/${encodeURIComponent(branch)}?recursive=1`);
+  const entries = (tree.tree || [])
+    .filter((n) => n.type === 'blob' && /\.(zip|cls|tex)$/i.test(n.path))
+    .map((n) => ({
+      path: n.path,
+      name: path.basename(n.path),
+      ext: path.extname(n.path).toLowerCase(),
+      sha: n.sha,
+      size: Number(n.size) || 0,
+    }))
+    .sort((a, b) => {
+      if (a.ext === '.zip' && b.ext !== '.zip') return -1;
+      if (b.ext === '.zip' && a.ext !== '.zip') return 1;
+      return a.name.localeCompare(b.name);
+    });
+  return {
+    ok: true,
+    repository: cleanRepo,
+    branch,
+    files: entries,
+  };
+}
+
+export async function fetchGitHubTemplateFile(repository, filePath, sha = '') {
+  const cleanRepo = String(repository || '').trim();
+  const cleanPath = String(filePath || '').replace(/^\/+/, '');
+  if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(cleanRepo) || !cleanPath || cleanPath.includes('..')) {
+    throw new Error('Ungültiger Repository- oder Dateipfad.');
+  }
+  let base64 = '';
+  if (sha) {
+    const blob = await githubFetch(`/repos/${cleanRepo}/git/blobs/${encodeURIComponent(sha)}`);
+    base64 = String(blob.content || '').replace(/\s+/g, '');
+  } else {
+    const data = await githubFetch(`/repos/${cleanRepo}/contents/${cleanPath.split('/').map(encodeURIComponent).join('/')}`);
+    if (data.content) {
+      base64 = String(data.content).replace(/\s+/g, '');
+    } else if (data.sha) {
+      const blob = await githubFetch(`/repos/${cleanRepo}/git/blobs/${encodeURIComponent(data.sha)}`);
+      base64 = String(blob.content || '').replace(/\s+/g, '');
+    }
+  }
+  if (!base64) throw new Error(`Datei „${cleanPath}“ konnte nicht von GitHub geladen werden.`);
+  return { filename: path.basename(cleanPath), base64 };
+}
+
+// ---------------- Direct Cloud Push (Dropbox, Microsoft OneDrive, Nextcloud WebDAV) ----------------
+
+function manuscriptFilesForCloud(sourcePath, textOverride = null) {
+  const baseDir = path.dirname(sourcePath);
+  const slug = path.basename(baseDir).replace(/[^a-z0-9äöüß_-]+/gi, '-').replace(/^-|-$/g, '') || 'manuskript';
+  const texContent = typeof textOverride === 'string' ? textOverride : readSourceText(sourcePath);
+  const files = [
+    { name: path.basename(sourcePath), buffer: Buffer.from(texContent, 'utf8'), mime: 'text/x-tex' },
+  ];
+  const bibPath = findBibPath(sourcePath);
+  if (bibPath && fs.existsSync(bibPath)) {
+    files.push({ name: path.basename(bibPath), buffer: fs.readFileSync(bibPath), mime: 'text/plain' });
+  }
+  const pdfPath = path.join(baseDir, `${path.basename(sourcePath, path.extname(sourcePath))}.pdf`);
+  if (fs.existsSync(pdfPath)) {
+    files.push({ name: path.basename(pdfPath), buffer: fs.readFileSync(pdfPath), mime: 'application/pdf' });
+  }
+  return { slug, files };
+}
+
+export async function pushToCloudProvider(sourcePath, provider, { text, folder = 'Manuskript-Editor' } = {}) {
+  const id = String(provider || '').toLowerCase().trim();
+  const cleanFolder = String(folder || 'Manuskript-Editor').replace(/^\/+|\/+$/g, '').replace(/\.\./g, '') || 'Manuskript-Editor';
+  const { slug, files } = manuscriptFilesForCloud(sourcePath, text);
+  const uploaded = [];
+
+  if (id === 'dropbox') {
+    const token = getSecret('dropbox');
+    if (!token) throw new Error('Dropbox ist noch nicht verbunden. Bitte unter „Verbindungen → Cloud-Anbieter“ anmelden.');
+    for (const f of files) {
+      const remotePath = `/${cleanFolder}/${slug}/${f.name}`;
+      const res = await fetch('https://content.dropboxapi.com/2/files/upload', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/octet-stream',
+          'Dropbox-API-Arg': JSON.stringify({ path: remotePath, mode: 'overwrite', autorename: false, mute: false }),
+        },
+        body: f.buffer,
+      });
+      if (!res.ok) {
+        const errText = await res.text().catch(() => '');
+        throw new Error(`Dropbox-Upload fehlgeschlagen (HTTP ${res.status}): ${errText.slice(0, 140)}`);
+      }
+      uploaded.push(remotePath);
+    }
+    return { ok: true, provider: 'dropbox', folder: `/${cleanFolder}/${slug}`, files: uploaded };
+  }
+
+  if (id === 'onedrive') {
+    const token = getSecret('onedrive');
+    if (!token) throw new Error('Microsoft OneDrive ist noch nicht verbunden. Bitte unter „Verbindungen → Cloud-Anbieter“ anmelden.');
+    for (const f of files) {
+      const remoteRel = `${cleanFolder}/${slug}/${f.name}`;
+      const encoded = remoteRel.split('/').map(encodeURIComponent).join('/');
+      const res = await fetch(`https://graph.microsoft.com/v1.0/me/drive/root:/${encoded}:/content`, {
+        method: 'PUT',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': f.mime,
+        },
+        body: f.buffer,
+      });
+      if (!res.ok) {
+        const errText = await res.text().catch(() => '');
+        throw new Error(`OneDrive-Upload fehlgeschlagen (HTTP ${res.status}): ${errText.slice(0, 140)}`);
+      }
+      uploaded.push(remoteRel);
+    }
+    return { ok: true, provider: 'onedrive', folder: `${cleanFolder}/${slug}`, files: uploaded };
+  }
+
+  if (id === 'nextcloud') {
+    const baseUrl = getSecret('nextcloud_url').replace(/\/+$/, '');
+    const user = getSecret('nextcloud_user');
+    const pass = getSecret('nextcloud_password');
+    if (!baseUrl || !user || !pass) {
+      throw new Error('Nextcloud / WebDAV ist noch nicht verbunden. Bitte unter „Verbindungen → Cloud-Anbieter“ einrichten.');
+    }
+    const auth = Buffer.from(`${user}:${pass}`).toString('base64');
+    // Best-effort folder creation (ignore 405 Method Not Allowed if already exists)
+    await fetch(`${baseUrl}/${encodeURIComponent(cleanFolder)}`, {
+      method: 'MKCOL',
+      headers: { Authorization: `Basic ${auth}` },
+    }).catch(() => {});
+    await fetch(`${baseUrl}/${encodeURIComponent(cleanFolder)}/${encodeURIComponent(slug)}`, {
+      method: 'MKCOL',
+      headers: { Authorization: `Basic ${auth}` },
+    }).catch(() => {});
+    for (const f of files) {
+      const url = `${baseUrl}/${encodeURIComponent(cleanFolder)}/${encodeURIComponent(slug)}/${encodeURIComponent(f.name)}`;
+      const res = await fetch(url, {
+        method: 'PUT',
+        headers: {
+          Authorization: `Basic ${auth}`,
+          'Content-Type': f.mime,
+        },
+        body: f.buffer,
+      });
+      if (!res.ok) {
+        throw new Error(`Nextcloud-Upload für ${f.name} fehlgeschlagen (HTTP ${res.status}).`);
+      }
+      uploaded.push(`${cleanFolder}/${slug}/${f.name}`);
+    }
+    return { ok: true, provider: 'nextcloud', folder: `${cleanFolder}/${slug}`, files: uploaded };
+  }
+
+  throw new Error(`Unbekannter Cloud-Anbieter: ${provider}`);
+}
+

@@ -160,16 +160,19 @@ export function installWordTools(shared,hint,source,openPreview,projectRequest=r
   });
   const layout=el('word-page-layout');
   if(layout)layout.onchange=async()=>{
-    if(!layout.value)return;
+    const chosen=layout.value||'';
+    if(!chosen){
+      document.dispatchEvent(new CustomEvent('manuscript-template',{detail:{template:'',token:'',title:'',columns:0}}));
+      return;
+    }
     layout.disabled=true;
-    hint('Layoutvorschau wird erstellt …');
+    hint('PDF wird in der gewählten Verlagsvorlage erstellt …');
     try{
-      const chosen=layout.value;
       const preview=await request('/project/template-preview','word-template-preview',{text:source(),template:chosen});
-      hint(preview.title+' steht rechts. Das ist eine umgerechnete Vorschau, kein garantiertes Verlagslayout. Die Datei bleibt unverändert.');
-      document.dispatchEvent(new CustomEvent('manuscript-template',{detail:{template:chosen,token:preview.token,title:preview.title}}));
+      hint(preview.title+' ('+(preview.columns||1)+'-spaltig) wird rechts als A4-PDF angezeigt.');
+      document.dispatchEvent(new CustomEvent('manuscript-template',{detail:{template:chosen,token:preview.token,title:preview.title,columns:preview.columns,publisher:preview.publisher}}));
     }catch(error){hint(error.message);}
-    finally{layout.value='';layout.disabled=false;}
+    finally{layout.disabled=false;}
   };
   el('word-paragraph-styles').onclick=()=>{
     body.replaceChildren();status.textContent='';
@@ -237,11 +240,45 @@ export function installWordTools(shared,hint,source,openPreview,projectRequest=r
     };
   }
   const pointSize=el('word-pt');
-  if(pointSize)pointSize.onchange=()=>{
-    const size=Number(pointSize.value);
-    if(size>=8&&size<=36)shared.applyStyle('fontsize:'+size);
-    pointSize.value='';
+  let lastPt=11;
+  if(pointSize){
+    let heldPt=null;
+    const grabPt=()=>{const s=shared.currentSelection();if(s&&s.end>s.start)heldPt=s;};
+    pointSize.addEventListener('pointerdown',grabPt);
+    pointSize.addEventListener('focus',grabPt);
+    pointSize.onchange=()=>{
+      const size=Number(pointSize.value);
+      if(size>=8&&size<=36){
+        lastPt=size;
+        const target=shared.currentSelection();
+        const use=target&&target.end>target.start?target:heldPt;
+        shared.applyStyle('fontsize:'+size,use||undefined);
+      }
+      heldPt=null;
+      pointSize.value='';
+    };
+  }
+  const stepFontSize=delta=>{
+    const sel=shared.currentSelection();
+    if(!sel||sel.end<=sel.start){
+      // Adjust overall Word view base font size cleanly when nothing is highlighted
+      const prose=el('word-prose');
+      if(prose){
+        const cur=parseFloat(getComputedStyle(prose).fontSize)||16;
+        const next=Math.max(12,Math.min(26,Math.round(cur+delta)));
+        prose.style.fontSize=next+'px';
+      }
+      return;
+    }
+    const raw=sel.source.slice(sel.start,sel.end);
+    const m=/\\fontsize\{(\d+(?:\.\d+)?)\}/.exec(raw);
+    const base=m?Number(m[1]):lastPt;
+    const next=Math.max(8,Math.min(36,Math.round(base+delta)));
+    lastPt=next;
+    shared.applyStyle('fontsize:'+next,sel);
   };
+  el('word-font-up')?.addEventListener('pointerdown',e=>{e.preventDefault();stepFontSize(2);});
+  el('word-font-down')?.addEventListener('pointerdown',e=>{e.preventDefault();stepFontSize(-2);});
   const place=()=>{
     const target=shared.currentSelection();
     if(target)return target;

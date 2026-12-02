@@ -9,10 +9,11 @@
     "dev": "node server.js",
     "start": "node server.js",
     "test": "node --test tests/*.test.js",
-    "build": "node --check server.js server/security.js server/projects.js server/projection.js server/references.js server/services.js server/language.js server/templates.js server/thesaurus.js server/docx_bridge.js server/integrations.js",
-    "lint": "node --check server.js server/security.js server/projects.js server/projection.js server/references.js server/services.js server/language.js server/templates.js server/thesaurus.js server/docx_bridge.js server/integrations.js"
+    "build": "node --check server.js server/security.js server/projects.js server/projection.js server/pdf_compiler.js server/references.js server/services.js server/language.js server/templates.js server/thesaurus.js server/docx_bridge.js server/integrations.js server/ai_detector.js server/oauth.js",
+    "lint": "node --check server.js server/security.js server/projects.js server/projection.js server/pdf_compiler.js server/references.js server/services.js server/language.js server/templates.js server/thesaurus.js server/docx_bridge.js server/integrations.js server/ai_detector.js server/oauth.js"
   },
   "dependencies": {
+    "@google/genai": "^3.6.1",
     "docx": "^9.16.2",
     "express": "^4.21.2",
     "harper.js": "2.4.0",

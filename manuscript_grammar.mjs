@@ -1,20 +1,61 @@
 import {Dialect,LocalLinter,SuggestionKind} from './index.js';
 import {slimBinary} from './slimBinary.js';
-import {TECHNICAL_WORDS, applyRuleSet} from './style_rules.mjs';
+import {TECHNICAL_WORDS, applyRuleSet, deduplicateIssues} from './style_rules.mjs';
 
 const linter=new LocalLinter({binary:slimBinary,dialect:Dialect.British});
 const technicalWords=TECHNICAL_WORDS;
 
+function maskBalancedCommand(source, names) {
+  const mask = (t) => t.replace(/[^\n]/g, ' ');
+  const re = new RegExp(`\\\\(?:${names.join('|')})\\*?`, 'g');
+  let out = source;
+  let m;
+  while ((m = re.exec(out)) !== null) {
+    let pos = m.index + m[0].length;
+    let changed = false;
+    while (pos < out.length) {
+      let probe = pos;
+      while (probe < out.length && (out[probe] === ' ' || out[probe] === '\t')) probe++;
+      if (out[probe] === '[') {
+        const endBr = out.indexOf(']', probe + 1);
+        if (endBr >= 0) { pos = endBr + 1; changed = true; continue; }
+        break;
+      }
+      if (out[probe] === '{') {
+        let depth = 0, i = probe;
+        for (; i < out.length; i++) {
+          if (out[i] === '\\') { i++; continue; }
+          if (out[i] === '{') depth++;
+          else if (out[i] === '}') { depth--; if (depth === 0) { i++; break; } }
+        }
+        if (depth === 0) { pos = i; changed = true; continue; }
+        break;
+      }
+      break;
+    }
+    if (changed) {
+      out = out.slice(0, m.index) + mask(out.slice(m.index, pos)) + out.slice(pos);
+      re.lastIndex = pos;
+    }
+  }
+  return out;
+}
+
 export function proseForReview(source) {
   const mask=text=>text.replace(/[^\n]/g,' ');
-  return source
+  let cleaned = source
     .replace(/^[\s\S]*?\\begin\s*\{document\}/,mask)
+    .replace(/\\begin\s*\{frontmatter\}[\s\S]*?(?=\\begin\s*\{abstract\}|\\end\s*\{frontmatter\})/g,mask)
     .replace(/\\(?:bibliography\s*\{|printbibliography\b|appendix\b|section\*?\s*\{\s*(?:supplementary (?:information|material)|supporting information)\s*\})[\s\S]*$/i,mask)
     .replace(/(^|[^\\\n])((?:\\\\)*)%[^\n]*/gm,(_match, prefix, escapes)=>prefix+escapes+mask(_match.slice(prefix.length+escapes.length)))
     .replace(/\\begin\s*\{((?:table|sidewaystable|longtable|tabularx|tabular|tabulary|equation|align|alignat|gather|multline|displaymath|math|verbatim)\*?)\}[\s\S]*?(?:\\end\s*\{\1\}|$)/g,mask)
-    .replace(/\\\[[\s\S]*?\\\]|\\\([\s\S]*?\\\)|\$\$[\s\S]*?\$\$|(?<!\\)\$(?:\\.|[^$\\])*?(?<!\\)\$/g,mask)
+    .replace(/\\\[[\s\S]*?\\\]|\\\([\s\S]*?\\\)|\$\$[\s\S]*?\$\$|(?<!\\)\$(?:\\.|[^$\\])*?(?<!\\)\$/g,mask);
+  cleaned = maskBalancedCommand(cleaned, [
+    'title','author','affiliation','affil','address','ead','cortext','corref','orcid','journal','date','thanks','fntext','nonumnote','tnoteref','tnotetext',
+  ]);
+  return cleaned
     .replace(/\\begin\s*\{[^{}]*\}(?:[ \t]*\[[^\]]*\])*/g,mask)
-    .replace(/\\(?:[a-zA-Z]*cite[a-zA-Z]*|[a-zA-Z]*ref|label|url|input|includegraphics|author|addressline|ead|date|journal|bibliographystyle|end)\*?(?:\s*\[[^\]]*\])*\s*\{[^{}]*\}/g,mask)
+    .replace(/\\(?:[a-zA-Z]*cite[a-zA-Z]*|[a-zA-Z]*ref|label|url|input|includegraphics|bibliographystyle|end)\*?(?:\s*\[[^\]]*\])*\s*\{[^{}]*\}/g,mask)
     .replace(/\\(?:section|subsection|subsubsection|paragraph|caption)\*?(?:\s*\[[^\]]*\])+/g,mask)
     .replace(/\\(?:[a-zA-Z]+\*?|[^a-zA-Z\n])|[{}~]/g,mask);
 }
@@ -26,34 +67,43 @@ function category(kind) {
   return null;
 }
 
-export async function review(source, windowStart=0, windowEnd=source.length) {
+export async function review(source, windowStart=0, windowEnd=source.length, onPartial=null) {
   const prose=proseForReview(source).slice(windowStart,windowEnd);
   const original=source.slice(windowStart,windowEnd);
+  if(typeof onPartial==='function'){
+    const quick=applyRuleSet(prose, original, [])
+      .map(issue=>({...issue,start:issue.start+windowStart,end:issue.end+windowStart}));
+    onPartial(quick);
+  }
   // Harper exposes JavaScript-compatible UTF-16 positions. Blanking
   // LaTeX in place keeps each diagnostic in the original source.
   const issues=[];
-  for(const lint of await linter.lint(prose,{language:'plaintext'})) {
-    try {
-      const type=category(lint.lint_kind());
-      const message=lint.message();
-      if(!type || !lint.suggestion_count() || /\bmass noun\b/i.test(message))continue;
-      if(type==='style' && /\b(?:oxford|serial) comma\b/i.test(message))continue;
-      const span=lint.span(), start=span.start, end=span.end;
-      span.free();
-      const old=original.slice(start,end);
-      if(!old.trim() || old!==prose.slice(start,end))continue;
-      if(type==='spelling' && (/^[A-Z][A-Z0-9-]{1,}$/.test(old) ||
-          technicalWords.test(old) || /^[a-z]\.$/i.test(old)))continue;
-      const suggestions=lint.suggestions();
-      const replacements=suggestions.map(suggestion=>{
-        const insert=suggestion.get_replacement_text();
-        const text=suggestion.kind()===SuggestionKind.InsertAfter?old+insert:insert;
-        suggestion.free();
-        return text;
-      }).filter(text=>text!==old && !/[\\{}$%&#_^]/.test(text) &&
-        (type!=='style' || !/\b[A-Z][A-Z0-9-]{1,}\b/.test(old)));
-      if(replacements.length)issues.push({start,end,type,message,replacements:[...new Set(replacements)].slice(0,4)});
-    } finally {lint.free()}
+  try {
+    for(const lint of await linter.lint(prose,{language:'plaintext'})) {
+      try {
+        const type=category(lint.lint_kind());
+        const message=lint.message();
+        if(!type || !lint.suggestion_count() || /\bmass noun\b/i.test(message))continue;
+        if(type==='style' && /\b(?:oxford|serial) comma\b/i.test(message))continue;
+        const span=lint.span(), start=span.start, end=span.end;
+        span.free();
+        const old=original.slice(start,end);
+        if(!old.trim() || old!==prose.slice(start,end))continue;
+        if(type==='spelling' && (/^[A-Z][A-Z0-9-]{1,}$/.test(old) ||
+            technicalWords.test(old) || /^[a-z]\.$/i.test(old)))continue;
+        const suggestions=lint.suggestions();
+        const replacements=suggestions.map(suggestion=>{
+          const insert=suggestion.get_replacement_text();
+          const text=suggestion.kind()===SuggestionKind.InsertAfter?old+insert:insert;
+          suggestion.free();
+          return text;
+        }).filter(text=>text!==old && !/[\\{}$%&#_^]/.test(text) &&
+          (type!=='style' || !/\b[A-Z][A-Z0-9-]{1,}\b/.test(old)));
+        if(replacements.length)issues.push({start,end,type,message,replacements:[...new Set(replacements)].slice(0,4)});
+      } finally {lint.free()}
+    }
+  } catch {
+    // Keep rule-based style and sentence-readability checks active even if WASM fails
   }
   return applyRuleSet(prose, original, issues)
     .map(issue=>({...issue,start:issue.start+windowStart,end:issue.end+windowStart}));
@@ -90,16 +140,18 @@ if(typeof WorkerGlobalScope!=='undefined' && self instanceof WorkerGlobalScope) 
         start=Math.max(previous<0?0:previous+2,selection.start-240);
         end=Math.min(following<0?source.length:following,selection.end+240);
       }
-      const issues=await review(source,start,end);
+      const issues=await review(source,start,end,!selection?(quick)=>{
+        self.postMessage({id,selection:false,partial:true,issues:quick});
+      }:null);
       if(languagetool && (usePublic || Date.now()>languageToolQuietUntil)){
         const extra=await languageTool(source,start,end,Boolean(usePublic));
         if(!extra)languageToolQuietUntil=Date.now()+60000;
         else for(const issue of extra){
           if(!issues.some(item=>item.start<issue.end && item.end>issue.start))issues.push(issue);
         }
-        issues.sort((a,b)=>a.start-b.start);
       }
-      self.postMessage({id,selection:Boolean(selection),issues});
+      const uniqueIssues=deduplicateIssues(issues);
+      self.postMessage({id,selection:Boolean(selection),issues:uniqueIssues});
     } catch {self.postMessage({id,selection:Boolean(selection),error:true})}
   };
 }

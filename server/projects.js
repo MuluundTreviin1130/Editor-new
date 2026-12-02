@@ -4,6 +4,7 @@ import crypto from 'node:crypto';
 import { execFile, execFileSync } from 'node:child_process';
 import JSZip from 'jszip';
 import { assertPathWithin, sanitizeSlug } from './security.js';
+import { compileBuiltInPdf, hasBuiltinPdfEngine } from './pdf_compiler.js';
 
 export const ROOT = process.cwd();
 export const PROJECTS_ROOT = path.join(ROOT, 'manuscript_projects');
@@ -32,11 +33,12 @@ function commandExists(cmd) {
   }
 }
 
-export const DETECTED_COMPILER = commandExists('tectonic')
+export const NATIVE_TEX_COMPILER = commandExists('tectonic')
   ? 'tectonic'
   : commandExists('pdflatex')
     ? 'pdflatex'
     : '';
+export const DETECTED_COMPILER = NATIVE_TEX_COMPILER || (hasBuiltinPdfEngine() ? 'built-in-pdf' : '');
 export const HAS_BIBTEX = commandExists('bibtex');
 
 export function projectKey(sourcePath) {
@@ -279,20 +281,38 @@ export function ensureBibPath(sourcePath) {
 }
 
 export function findPreviewPdf(sourcePath) {
+  const key = projectKey(sourcePath);
+  const compiled = path.join(PROJECTS_ROOT, key, 'compiled', 'preview.pdf');
+  if (fs.existsSync(compiled)) return compiled;
+
   const dir = path.dirname(sourcePath);
   const direct = path.join(dir, `${path.basename(sourcePath, path.extname(sourcePath))}.pdf`);
   if (fs.existsSync(direct)) return direct;
 
-  const key = projectKey(sourcePath);
-  const p1 = findLatestPreviewPdf(path.join(PROJECTS_ROOT, key, 'layout-preview'));
-  if (p1) return p1;
+  // Only fall back to pre-existing static layout-preview PDFs when no PDF compiler is available
+  if (!hasBuiltinPdfEngine() && !NATIVE_TEX_COMPILER) {
+    const p1 = findLatestPreviewPdf(path.join(PROJECTS_ROOT, key, 'layout-preview'));
+    if (p1) return p1;
 
-  if (key === DEFAULT_PROJECT_ID) {
-    const p2 = findLatestPreviewPdf(path.join(PROJECTS_ROOT, FALLBACK_ASSET_PROJECT_ID, 'layout-preview'));
-    if (p2) return p2;
+    if (key === DEFAULT_PROJECT_ID) {
+      const p2 = findLatestPreviewPdf(path.join(PROJECTS_ROOT, FALLBACK_ASSET_PROJECT_ID, 'layout-preview'));
+      if (p2) return p2;
+    }
   }
 
   return '';
+}
+
+export function isCompiledPdfStale(sourcePath) {
+  const pdf = findPreviewPdf(sourcePath);
+  if (!pdf || !fs.existsSync(pdf)) return true;
+  try {
+    const pdfMtime = fs.statSync(pdf).mtimeMs;
+    const srcMtime = fs.statSync(sourcePath).mtimeMs;
+    return srcMtime > pdfMtime;
+  } catch {
+    return true;
+  }
 }
 
 export function getReferencePdfDirs(sourcePath) {
@@ -329,27 +349,29 @@ function execCompiler(cmd, args, cwd, timeoutMs = 45000) {
   });
 }
 
-export async function compileProjectPdf(sourcePath) {
+export async function compileProjectPdf(sourcePath, options = {}) {
   if (!DETECTED_COMPILER) {
     return getBuildStatus(sourcePath);
   }
   const key = projectKey(sourcePath);
-  if (buildRunning.has(key)) {
+  if (buildRunning.has(key) && !options.outPdfPath) {
     return { ...getBuildStatus(sourcePath), building: true, queued: true };
   }
-  buildRunning.add(key);
+  if (!options.outPdfPath) buildRunning.add(key);
   const cwd = path.dirname(sourcePath);
   const file = path.basename(sourcePath);
   const jobName = path.basename(sourcePath, path.extname(sourcePath));
   const logs = [];
   let ok = false;
+  let builtMeta = null;
 
   try {
-    if (DETECTED_COMPILER === 'tectonic') {
+    // Only use native TeX when no publisher preview template override is requested
+    if (!options.template && !options.outPdfPath && NATIVE_TEX_COMPILER === 'tectonic') {
       const r = await execCompiler('tectonic', ['--keep-logs', file], cwd);
       logs.push(r.output);
       ok = r.ok;
-    } else {
+    } else if (!options.template && !options.outPdfPath && NATIVE_TEX_COMPILER === 'pdflatex') {
       const args = ['-interaction=nonstopmode', '-halt-on-error', file];
       const pass1 = await execCompiler('pdflatex', args, cwd);
       logs.push(pass1.output);
@@ -363,12 +385,31 @@ export async function compileProjectPdf(sourcePath) {
         ok = pass2.ok;
       }
     }
+
+    // Fail-safe built-in Chromium A4 PDF engine: renders authentic publisher template layouts
+    // with true paginated A4 sheets, running headers/footers, and 1- or 2-column typography.
+    if (!ok && hasBuiltinPdfEngine()) {
+      const text = typeof options.sourceText === 'string' ? options.sourceText : readSourceText(sourcePath);
+      const outPdf = options.outPdfPath || path.join(PROJECTS_ROOT, key, 'compiled', 'preview.pdf');
+      builtMeta = await compileBuiltInPdf(sourcePath, text, outPdf, {
+        template: options.template || '',
+        columns: options.columns,
+        citations: options.citations || {},
+        references: options.references || [],
+        resolveFigureFile,
+      });
+      logs.push(builtMeta.log);
+      ok = builtMeta.ok;
+    }
+  } catch (err) {
+    logs.push(`Compiler-Fehler: ${err?.message || String(err)}`);
+    ok = false;
   } finally {
-    buildRunning.delete(key);
+    if (!options.outPdfPath) buildRunning.delete(key);
   }
 
   const combinedLog = logs.filter(Boolean).join('\n\n').slice(-40000);
-  buildLogs.set(key, combinedLog);
+  if (!options.outPdfPath) buildLogs.set(key, combinedLog);
   const status = getBuildStatus(sourcePath);
   if (!ok) {
     const bang = combinedLog.split(/\r?\n/).find((l) => l.trim().startsWith('!')) || '';
@@ -380,7 +421,18 @@ export async function compileProjectPdf(sourcePath) {
       log: combinedLog,
     };
   }
-  return { ...status, ok: true, queued: true, message: 'PDF aktuell', log: combinedLog };
+  const tplInfo = builtMeta?.templateLabel ? ` (${builtMeta.templateLabel})` : '';
+  return {
+    ...status,
+    ok: true,
+    queued: true,
+    columns: builtMeta?.columns,
+    template: builtMeta?.template,
+    templateLabel: builtMeta?.templateLabel,
+    publisher: builtMeta?.publisher,
+    message: `PDF aktuell${tplInfo}`,
+    log: combinedLog,
+  };
 }
 
 export function getBuildStatus(sourcePath) {
@@ -394,22 +446,28 @@ export function getBuildStatus(sourcePath) {
   } catch {
     srcMtime = 0;
   }
-  const defaultNote = DETECTED_COMPILER
-    ? `Lokaler LaTeX-Compiler erkannt: ${DETECTED_COMPILER}.`
-    : 'Vorschau-PDF geladen (vorberechnete LaTeX-Ausgabe). Hinweis: Auf diesem Server ist kein pdflatex/tectonic installiert; Änderungen werden sofort gespeichert und im Tab „Word“ live aktualisiert.';
-  const logText = buildLogs.get(key) || defaultNote;
+  const compilerLabel = NATIVE_TEX_COMPILER
+    ? `Lokaler LaTeX-Compiler aktiv: ${NATIVE_TEX_COMPILER}.`
+    : DETECTED_COMPILER === 'built-in-pdf'
+      ? 'Integrierter A4-PDF-Compiler (Chromium) aktiv: erstellt jederzeit saubere 1- oder 2-spaltige PDFs ohne LaTeX-Artefakte.'
+      : 'Live-Vorschau aktiv.';
+  const logText = buildLogs.get(key) || compilerLabel;
   return {
     building,
     queued: Boolean(DETECTED_COMPILER),
-    ok: Boolean(stat),
+    prebuilt: !DETECTED_COMPILER,
+    native_tex: Boolean(NATIVE_TEX_COMPILER),
+    ok: Boolean(stat) || Boolean(DETECTED_COMPILER),
     pdf_ready: Boolean(stat),
     message: building
       ? 'PDF wird erstellt'
-      : stat
-        ? 'PDF aktuell'
-        : DETECTED_COMPILER
-          ? 'Noch kein PDF erzeugt'
-          : 'Keine PDF-Vorschau vorhanden (Word-Ansicht aktiv)',
+      : DETECTED_COMPILER
+        ? stat
+          ? 'PDF aktuell'
+          : 'Bereit zum Erstellen'
+        : stat
+          ? 'Live-Vorschau aktiv'
+          : 'Word-Ansicht aktiv',
     revision: stat ? String(Math.floor(stat.mtimeMs)) : '0',
     source_revision: String(srcMtime),
     mtime: stat ? Math.floor(stat.mtimeMs) : 0,

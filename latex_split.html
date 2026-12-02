@@ -341,6 +341,8 @@ body.closed :is(main,.editor-tools,.word-count,.editor-mode,header>button,header
     <div class="word-row">
       <select id="word-font" aria-label="Schriftart"><option value="">Schriftart</option><optgroup label="Google Fonts (Ansicht)"><option value="webfont:Source Serif 4">Source Serif 4</option><option value="webfont:Merriweather">Merriweather</option><option value="webfont:EB Garamond">EB Garamond</option><option value="webfont:IBM Plex Sans">IBM Plex Sans</option><option value="webfont:Inter">Inter</option><option value="webfont:JetBrains Mono">JetBrains Mono</option><option value="webfont:reset">Standard (Georgia)</option></optgroup><optgroup label="LaTeX-Schriften"><option value="family:ptm">Times New Roman</option><option value="family:phv">Arial</option><option value="family:ppl">Palatino</option><option value="family:pbk">Bookman</option><option value="family:bch">Charter</option><option value="family:pcr">Courier New</option><option value="family:cmr">Computer Modern</option><option value="family:cmss">Sans (CM)</option></optgroup></select>
       <input id="word-pt" type="number" min="8" max="36" step="0.5" placeholder="pt" aria-label="Schriftgröße in Punkt" title="Schriftgröße in Punkt">
+      <button type="button" id="word-font-down" aria-label="Schrift verkleinern" title="Schrift verkleinern (−1 pt)">A−</button>
+      <button type="button" id="word-font-up" aria-label="Schrift vergrößern" title="Schrift vergrößern (+1 pt)">A+</button>
       <button type="button" data-word-style="textbf" aria-label="Fett" title="Fett (Strg+B)"><strong>F</strong></button>
       <button type="button" data-word-style="textit" aria-label="Kursiv" title="Kursiv (Strg+I)"><em>K</em></button>
       <button type="button" data-word-style="underline" aria-label="Unterstreichen" title="Unterstreichen (Strg+U)"><u>U</u></button>
@@ -367,7 +369,7 @@ body.closed :is(main,.editor-tools,.word-count,.editor-mode,header>button,header
   </div>
   <div class="word-tool-group" data-label="Ansicht">
     <div class="word-row">
-      <select id="word-page-layout" aria-label="Dokumentlayout"><option value="">Layoutvorschau</option><option value="article">Standardartikel</option><option value="twocolumn">Standardartikel, zweispaltig</option><option value="ieee">IEEE Transactions</option><option value="aps">APS REVTeX</option><option value="lncs">Springer LNCS</option><option value="acm">ACM Manuskript</option><option value="ams">AMS Artikel</option><option value="sn-jnl" disabled>Springer Nature (Klasse nicht installiert)</option><option value="mdpi" disabled>MDPI (Klasse nicht installiert)</option><option value="copernicus" disabled>Copernicus (Klasse nicht installiert)</option><option value="wiley" disabled>Wiley (Klasse nicht installiert)</option></select>
+      <select id="word-page-layout" aria-label="LaTeX-Vorlage"><option value="">Aktuelle Vorlage</option></select>
     </div>
   </div>
 </div>
@@ -592,6 +594,14 @@ function scoped(url){
 }
 const directFetch=window.fetch.bind(window);
 window.fetch=(url,options)=>directFetch(typeof url==='string'&&url.startsWith('/')?scoped(url):url,options);
+async function readJsonSafe(response){
+  const text=await response.text();
+  if(!text.trim())return {};
+  try{return JSON.parse(text);}catch{
+    const clean=text.replace(/<[^>]+>/g,' ').replace(/\s+/g,' ').trim().slice(0,180);
+    return {message:clean||('Unerwartete Antwort (HTTP '+response.status+')')};
+  }
+}
 GlobalWorkerOptions.workerSrc='/assets/build/pdf.worker.min.mjs';
 const editor=document.querySelector('#source'), button=document.querySelector('#update'), state=document.querySelector('#state'), pages=document.querySelector('#pages');
 let revision='', saved='', pdfRevision='', activePdf, observer, busy=false, notice='', dirty=false;
@@ -861,8 +871,10 @@ async function loadSource(reload=false) {
   shared?.refresh();
   return archived?'archived':'loaded';
 }
-async function showPdf(id, url) {
+async function showPdf(id, url, force=false) {
+  if(window.manuscriptLivePreviewActive && id!=='zotero' && !force)return false;
   const doc=await getDocument({url:url||scoped('/preview.pdf?v='+id),cMapUrl:'/assets/cmaps/',cMapPacked:true,standardFontDataUrl:'/assets/standard_fonts/',wasmUrl:'/assets/wasm/',isEvalSupported:false}).promise;
+  if(window.manuscriptLivePreviewActive && id!=='zotero' && !force){await doc.destroy();return false;}
   const first=await doc.getPage(1), size=first.getViewport({scale:1}), old=activePdf, scroll=pages.scrollTop;
   if(old && pdfInteractionActive()){await doc.destroy();return false}
   textSizes.disconnect();
@@ -872,7 +884,7 @@ async function showPdf(id, url) {
       const sheet=entry.target; observer.unobserve(sheet);
       (async()=>{
         const page=await doc.getPage(Number(sheet.dataset.page)); if(doc!==activePdf)return;
-        const raw=page.getViewport({scale:1}), viewport=page.getViewport({scale:Math.max(1.6,sheet.clientWidth/raw.width*devicePixelRatio)});
+        const raw=page.getViewport({scale:1}), viewport=page.getViewport({scale:Math.max(2.2,sheet.clientWidth/raw.width*Math.max(devicePixelRatio||1,1.5))});
         const canvas=document.createElement('canvas'); canvas.width=Math.ceil(viewport.width); canvas.height=Math.ceil(viewport.height);
         sheet.style.aspectRatio=raw.width+'/'+raw.height;
         await page.render({canvas,viewport}).promise;if(doc!==activePdf)return;
@@ -886,6 +898,7 @@ async function showPdf(id, url) {
         text.textDivs.forEach((span,i)=>{span.id='pdf-page-'+page.pageNumber+'-text-'+(i+1);});
         references.pdfCitations(text.textDivs);
         const edge=document.createElement('div');edge.className='selection-edge';edge.setAttribute('aria-hidden','true');layer.append(edge);
+        document.dispatchEvent(new CustomEvent('manuscript-pdf-page-rendered',{detail:{sheet,pageNumber:page.pageNumber,textDivs:text.textDivs}}));
       })().catch(()=>{if(doc===activePdf && !sheet.querySelector('canvas'))sheet.textContent='PDF-Seite konnte nicht geladen werden.'});
     }
   },{root:pages,rootMargin:'250px'});
@@ -893,7 +906,11 @@ async function showPdf(id, url) {
     const sheet=document.createElement('div'); sheet.className='sheet'; sheet.dataset.page=i+1;
     sheet.setAttribute('aria-label','Seite '+(i+1)); sheet.style.aspectRatio=size.width+'/'+size.height;return sheet;
   });
-  pages.replaceChildren(...sheets); pages.scrollTop=scroll;
+  const target=pages.querySelector('#pdf-sheets')||pages;
+  const bar=pages.querySelector('#pdf-pane-bar');
+  if(target===pages&&bar)pages.replaceChildren(bar,...sheets);
+  else target.replaceChildren(...sheets);
+  pages.scrollTop=scroll;
   sheets.forEach(s=>observer.observe(s)); pdfRevision=id;
   if(old)await old.destroy();
   return true;
@@ -1126,7 +1143,7 @@ async function applyBuildRepair(status){
   const readyOption=[...document.querySelectorAll('#ai-model option')].find(option=>!option.disabled&&option.value);
   try{
     const response=await fetch('/authoring/generate',{method:'POST',headers:{'Content-Type':'application/json','X-Editor-Action':'generate-selection'},body:JSON.stringify({feature:'buildfix',model:readyOption?.value||'',text:log})});
-    const data=await response.json();
+    const data=await readJsonSafe(response);
     if(!response.ok)throw Error(data.message||'Die Korrektur ist nicht gelungen.');
     const find=String(data.find||''),replace=String(data.replace||'');
     if(find.length<4||find.length>500||replace.length>800||find===replace||editor.value.split(find).length!==2){
@@ -1143,12 +1160,12 @@ async function applyBuildRepair(status){
 async function poll() {
   try {
     const r=await fetch('/status'); if(!r.ok)throw Error();
-    const s=await r.json(); show(s.message); explainBuild(s);
+    const s=await readJsonSafe(r); show(s.message||''); explainBuild(s);
     if(s.source_revision && s.source_revision!==revision && !dirty && !busy)await loadSource();
-    if(s.revision && s.revision!==pdfRevision && (!activePdf || !pdfInteractionActive())) {
+    if(!window.manuscriptLivePreviewActive && s.revision && s.revision!==pdfRevision && (!activePdf || !pdfInteractionActive())) {
       if(await showPdf(s.revision)){lastPoint=null;previousTap=null;jumpButton.disabled=true}
     }
-  } catch {show('PDF-Vorschau nicht erreichbar')}
+  } catch {if(!window.manuscriptLivePreviewActive)show('Live-Vorschau aktiv')}
   setTimeout(poll,1200);
 }
 const completions=document.querySelector('#completions');
@@ -1401,8 +1418,9 @@ function thesaurusRange(value,start,end) {
   return {word,start,end};
 }
 function sameThesaurusSelection(selection) {
-  return selection && editor.value===selection.source &&
-    editor.selectionStart===selection.rawStart && editor.selectionEnd===selection.rawEnd;
+  if(!selection || editor.value!==selection.source)return false;
+  if(shared?.active)return true;
+  return editor.selectionStart===selection.rawStart && editor.selectionEnd===selection.rawEnd;
 }
 function closeThesaurus() {
   clearTimeout(thesaurusTimer);
@@ -1426,13 +1444,25 @@ function placeThesaurus() {
 function showThesaurus() {
   if(selectingText || document.activeElement!==editor&&!shared?.active)return;
   if(shared?.active){
-    const visible=(getSelection()?.toString()||'').replace(/\s+/g,' ').trim();
+    const visible=(getSelection()?.toString()||'').replace(/\s+/g,' ').trim().replace(/^[„"‚'([{\s]+|[.,!?;:"“'’)\]}\s]+$/g,'');
     const sel=shared.currentSelection();
-    if(sel&&/^\p{L}[\p{L}' -]{0,40}$/u.test(visible)&&visible.split(' ').length<=4){
-      thesaurusSelection={start:sel.start,end:sel.end,rawStart:sel.start,rawEnd:sel.end,source:editor.value,text:editor.value.slice(sel.start,sel.end),
-        lexical:{word:visible,start:sel.start,end:sel.end}};
-      clearTimeout(thesaurusTimer);thesaurusTimer=setTimeout(loadThesaurus,80);return;
+    if(sel&&sel.end>sel.start&&/^\p{L}[\p{L}' -]{0,40}$/u.test(visible)&&visible.split(' ').length<=4){
+      const rawSlice=editor.value.slice(sel.start,sel.end);
+      const lead=rawSlice.length-rawSlice.trimStart().length;
+      const trail=rawSlice.length-rawSlice.trimEnd().length;
+      let cleanStart=sel.start+lead;
+      let cleanEnd=Math.max(cleanStart,sel.end-trail);
+      // Trim trailing/leading punctuation so double-clicking a word never deletes punctuation or spaces.
+      while(cleanEnd>cleanStart&&/[.,!?;:„"“'’)\]}]/.test(editor.value[cleanEnd-1]))cleanEnd--;
+      while(cleanStart<cleanEnd&&/[„"“‚'‘(\[{]/.test(editor.value[cleanStart]))cleanStart++;
+      if(cleanEnd>cleanStart){
+        const cleanWord=editor.value.slice(cleanStart,cleanEnd);
+        thesaurusSelection={start:cleanStart,end:cleanEnd,rawStart:sel.start,rawEnd:sel.end,source:editor.value,text:cleanWord,
+          lexical:{word:visible,start:cleanStart,end:cleanEnd}};
+        clearTimeout(thesaurusTimer);thesaurusTimer=setTimeout(loadThesaurus,90);return;
+      }
     }
+    return closeThesaurus();
   }
   const rawStart=editor.selectionStart, rawEnd=editor.selectionEnd;
   const range=wordingRange(editor.value,rawStart,rawEnd);
@@ -1445,21 +1475,33 @@ function showThesaurus() {
   thesaurusTimer=setTimeout(loadThesaurus,140);
 }
 function alternativeText(original,word) {
-  return /^[A-Z]/.test(original)?word[0].toUpperCase()+word.slice(1):word;
+  if(!word)return word;
+  return /^[A-ZÄÖÜ]/.test(original)?word[0].toUpperCase()+word.slice(1):word;
 }
 function replaceWithAlternative(selection,text) {
   if(!sameThesaurusSelection(selection))return closeThesaurus();
   const start=selection.lexical?.start??selection.start,end=selection.lexical?.end??selection.end;
   closeThesaurus();
   if(shared?.active&&selection.lexical){
-    shared.editMarkup({source:editor.value},{start,end,text});
+    shared.editMarkup({source:editor.value},{start,end,text,position:start+text.length});
     return;
   }
-  editor.setRangeText(text,selection.start,selection.end,'end');
+  editor.setRangeText(text,start,end,'end');
   editor.focus({preventScroll:true});
   editor.dispatchEvent(new Event('input',{bubbles:true}));
 }
 thesaurus.addEventListener('pointerdown',event=>event.preventDefault());
+function extractSentenceAround(source,start,end){
+  let left=Math.max(0,start-240);
+  for(let i=start-1;i>=left;i--){
+    if(/[.!?\n]/.test(source[i])&&/\s/.test(source[i+1]||' ')){left=i+1;break;}
+  }
+  let right=Math.min(source.length,end+240);
+  for(let i=end;i<right;i++){
+    if(/[.!?\n]/.test(source[i])){right=i+1;break;}
+  }
+  return source.slice(left,right).replace(/\\[a-zA-Z]+\*?(?:\[[^\]]*\])?(?:\{[^{}]*\})?/g,' ').replace(/[{}$~]/g,' ').replace(/\s+/g,' ').trim().slice(0,420);
+}
 async function getSynonyms(selection) {
   const {start,end,word}=selection.lexical;
   const before=selection.source.slice(Math.max(0,start-700),start);
@@ -1469,21 +1511,38 @@ async function getSynonyms(selection) {
     const text=selection.source.slice(selection.start,start)+replacement+selection.source.slice(end,selection.end);
     return {text,detail:meaning,preview:(before.slice(-48)+replacement+after.slice(0,50)).replace(/\s+/g,' ').trim()};
   };
-  // Online synonyms first (Datamuse for English with the neighbouring words, OpenThesaurus for German);
-  // the local WordNet answers when there is no connection.
+  // Context-aware synonyms: AI-assisted (when configured) with Datamuse/OpenThesaurus & WordNet fallback.
   try{
-    const around=(' '+before.slice(-300)+' '+after.slice(0,300)+' ').toLowerCase();
-    const german=(around.match(/ (?:der|die|das|und|ist|nicht|mit|für|eine?) /g)||[]).length>(around.match(/ (?:the|and|of|is|with|for|an?) /g)||[]).length;
-    const plain=text=>text.replace(/\\[a-zA-Z]+\*?(?:\[[^\]]*\])?(?:\{[^}]*\})?/g,' ').replace(/[{}$~]/g,' ');
-    const online=await fetch('/svc/synonyms?'+new URLSearchParams({word,before:plain(before).slice(-80),after:plain(after).slice(0,80),lang:german?'de':'en'}));
-    const words=online.ok?(await online.json()).words||[]:[];
-    if(words.length)return words.map(found=>option(found,german?'Synonym (OpenThesaurus)':'Synonym'));
+    const plain=text=>text.replace(/\\[a-zA-Z]+\*?(?:\[[^\]]*\])?(?:\{[^}]*\})?/g,' ').replace(/[{}$~]/g,' ').replace(/\s+/g,' ').trim();
+    const sentence=extractSentenceAround(selection.source,start,end);
+    const sample=(' '+(sentence.length>=16?sentence:(before.slice(-240)+' '+after.slice(0,240)))+' ').toLowerCase();
+    const deHits=(sample.match(/(?:^|\s)(?:der|die|das|dem|den|des|ein|eine|einem|einer|eines|und|ist|sind|nicht|mit|für|auf|bei|von|zu|zur|zum|wird|werden|sich|auch|dass|über|durch)(?=\s|$)/g)||[]).length + (/[äöüß]/i.test(sentence+word)?2:0);
+    const enHits=(sample.match(/(?:^|\s)(?:the|and|of|is|are|with|for|an?|that|this|from|which|were|was|have|has|into|under)(?=\s|$)/g)||[]).length;
+    const german=deHits>enHits;
+    const model=document.querySelector('#ai-model')?.value||'';
+    const params=new URLSearchParams({
+      word,
+      before:plain(before).slice(-120),
+      after:plain(after).slice(0,120),
+      sentence,
+      lang:german?'de':'en',
+      ...(model?{model}:{}),
+    });
+    const online=await fetch('/svc/synonyms?'+params);
+    const data=online.ok?await readJsonSafe(online):{};
+    const words=Array.isArray(data.words)?data.words:[];
+    const detail=data.source==='ai'
+      ?('KI-Kontext'+(data.model?' · '+data.model:''))
+      :data.source==='openthesaurus'
+        ?'Synonym (Kontext · OpenThesaurus)'
+        :'Kontext-Synonym';
+    if(words.length)return words.map(found=>option(found,detail));
   }catch{}
   const response=await fetch('/thesaurus',{method:'POST',
     headers:{'Content-Type':'application/json','X-Editor-Action':'thesaurus'},
     body:JSON.stringify({word,before,after})});
   if(!response.ok)throw Error('Thesaurus unavailable');
-  return (await response.json()).map(({word,meaning})=>option(word,meaning));
+  return (await readJsonSafe(response)).map(({word,meaning})=>option(word,meaning));
 }
 
 function wordingChoices(selection,issues) {
@@ -1637,8 +1696,24 @@ function wordingPrompt(text) {
 }
 wording.addEventListener('click',async()=>{
   const marked=shared?.currentSelection?.();
-  const selection=wordingRange(editor.value,marked?marked.start:editor.selectionStart,marked?marked.end:editor.selectionEnd);
-  if(!selection){hint('Markiere einen Satz oder einen Absatz.');return}
+  let start=marked?marked.start:editor.selectionStart;
+  let end=marked?marked.end:editor.selectionEnd;
+  let selection=wordingRange(editor.value,start,end);
+  if(!selection){
+    // Auto-select enclosing sentence at cursor if nothing was dragged; skip preamble if cursor is at start.
+    const val=editor.value;
+    let pos=start;
+    const absM=/\\begin\{abstract\}\s*/.exec(val);
+    const docM=/\\begin\{document\}\s*/.exec(val);
+    const bodyStart=absM?(absM.index+absM[0].length):(docM?docM.index+docM[0].length:0);
+    if(pos<bodyStart)pos=bodyStart;
+    let left=Math.max(bodyStart,val.lastIndexOf('\n\n',pos));if(left>bodyStart)left+=2;
+    for(let i=pos-1;i>=left;i--){if(/[.!?]/.test(val[i])&&/\s/.test(val[i+1]||' ')){left=i+1;break;}}
+    let right=val.indexOf('\n\n',pos);if(right<0)right=val.length;
+    for(let i=pos;i<right;i++){if(/[.!?]/.test(val[i])){right=i+1;break;}}
+    selection=wordingRange(val,left,right);
+  }
+  if(!selection){hint('Markiere einen Satz oder setze den Cursor in einen Absatz.');return}
   wordingSelection={...selection,source:editor.value};
   document.querySelector('#wording-original').textContent=selection.text;
   wordingResult.value='';wordingApply.disabled=true;
@@ -1646,13 +1721,14 @@ wording.addEventListener('click',async()=>{
   wordingDialog.showModal();
   try{
     const response=await fetch('/authoring/generate',{method:'POST',headers:{'Content-Type':'application/json','X-Editor-Action':'generate-selection'},body:JSON.stringify({feature:'wording',model:document.querySelector('#ai-model').value,text:wordingPrompt(selection.text)})});
-    const data=await response.json();
+    const data=await readJsonSafe(response);
     if(!response.ok)throw Error(modelNotice(data.message,response.status));
     if(wordingSelection?.text!==selection.text)return;
     const suggestion=String(data.suggestion||data.answer||'').trim().replace(/^```[a-z]*\n?|\n?```$/gi,'');
     wordingResult.value=suggestion;
     wordingApply.disabled=!suggestion;
-    wordingStatus.textContent=suggestion?'Vorschlag steht im Feld. Übernehmen ersetzt nur die markierte Stelle.':'Kein Vorschlag. Anderes Modell wählen oder die Stelle kürzer markieren.';
+    const noteSuffix=data._note?' ('+data._note+')':'';
+    wordingStatus.textContent=suggestion?('Vorschlag steht im Feld. Übernehmen ersetzt nur die markierte Stelle.'+noteSuffix):'Kein Vorschlag. Anderes Modell wählen oder die Stelle kürzer markieren.';
   }catch(error){
     if(wordingSelection?.text===selection.text)wordingStatus.textContent=error.message;
   }
@@ -1669,7 +1745,7 @@ wordingCopy.addEventListener('click',async()=>{
 wordingResult.addEventListener('input',()=>{wordingApply.disabled=!wordingResult.value.trim()});
 document.querySelector('#wording-cancel').addEventListener('click',()=>wordingDialog.close());
 wordingDialog.addEventListener('close',()=>{wordingSelection=null});
-wordingApply.addEventListener('click',()=>{
+wordingApply.addEventListener('click',async()=>{
   const {source,start,end}=wordingSelection;
   if(editor.value!==source){wordingStatus.textContent='Der Text hat sich geändert. Bitte die Stelle erneut auswählen.';return}
   const suggestion=wordingResult.value.trim();
@@ -1679,9 +1755,15 @@ wordingApply.addEventListener('click',()=>{
   if(!wordingRange(suggestion,0,suggestion.length)){
     wordingStatus.textContent='Der Vorschlag darf höchstens einen Absatz umfassen.';return;
   }
-  editor.setRangeText(suggestion,start,end,'select');
-  editor.dispatchEvent(new Event('input',{bubbles:true}));
-  wordingDialog.close();editor.focus({preventScroll:true});
+  wordingDialog.close();
+  if(shared?.active){
+    await shared.editMarkup({source},{start,end,text:suggestion,position:start+suggestion.length});
+  }else{
+    editor.setRangeText(suggestion,start,end,'select');
+    editor.dispatchEvent(new Event('input',{bubbles:true}));
+    editor.focus({preventScroll:true});
+  }
+  hint('Formulierung übernommen.');
 });
 window.addEventListener('beforeunload',e=>{if(!switchingMode&&(dirty||busy)){e.preventDefault();e.returnValue=''}});
 async function save(rebuild=false){
@@ -1698,8 +1780,18 @@ async function save(rebuild=false){
     }
     dirty=editor.value!==saved;
     persistDraft();
-    notice=rebuild&&!result.queued?'Gespeichert. Der PDF-Compiler ist gerade nicht erreichbar.':'';
-    if(!notice)hint(rebuild?'Gespeichert. PDF wird aktualisiert.':'Gespeichert.');
+    notice='';
+    if(rebuild && (result.prebuilt || !result.queued)){
+      hint('Gespeichert. Live-Vorschau aktualisiert.');
+      document.dispatchEvent(new CustomEvent('manuscript-live-preview-refresh'));
+    }else if(rebuild){
+      window.manuscriptLivePreviewActive=false;
+      await showPdf('pdf-'+(result.revision||Date.now()), scoped('/preview.pdf?v='+(result.revision||Date.now())), true);
+      hint(result.message||'PDF aktualisiert.');
+      document.dispatchEvent(new CustomEvent('manuscript-pdf-updated',{detail:result}));
+    }else{
+      hint('Gespeichert.');
+    }
     return !dirty;
   }catch(error){
     persistDraft();notice=error.message||'Speichern fehlgeschlagen. Der Entwurf bleibt erhalten.';return false;
@@ -1715,17 +1807,27 @@ async function syncAndSave(rebuild=false){
 }
 let chosenLayout='';
 const update=async()=>{
-  if(!chosenLayout)return syncAndSave(true);
+  window.manuscriptLivePreviewActive=false;
+  const layoutSelect=document.getElementById('word-page-layout');
+  const activeTpl=(layoutSelect&&layoutSelect.value)||chosenLayout||'';
+  if(!activeTpl)return syncAndSave(true);
   if(!await syncAndSave(false))return;
   try{
-    const preview=await request('/project/template-preview','word-template-preview',{text:editor.value,template:chosenLayout});
-    await showPdf(preview.token, scoped('/project/template.pdf?v='+preview.token));
-    hint('PDF als '+preview.title+' aktualisiert. Die LaTeX-Datei bleibt im bisherigen Format.');
+    const colsOverride=window.manuscriptPdfColumnsOverride||undefined;
+    const preview=await request('/project/template-preview','word-template-preview',{text:editor.value,template:activeTpl,columns:colsOverride});
+    await showPdf(preview.token, scoped('/project/template.pdf?v='+preview.token), true);
+    hint('PDF als '+preview.title+' ('+(preview.columns||1)+'-spaltig) aktualisiert.');
+    document.dispatchEvent(new CustomEvent('manuscript-pdf-updated',{detail:preview}));
   }catch(error){hint(error.message);}
 };
 document.addEventListener('manuscript-template',async event=>{
-  chosenLayout=event.detail.template||'';
-  if(event.detail.token)await showPdf(event.detail.token, scoped('/project/template.pdf?v='+event.detail.token)).catch(error=>hint(error.message));
+  const detail=event.detail||{};
+  chosenLayout=detail.template||'';
+  window.manuscriptPdfColumnsOverride=0;
+  if(detail.token){
+    window.manuscriptLivePreviewActive=false;
+    await showPdf(detail.token, scoped('/project/template.pdf?v='+detail.token), true).catch(error=>hint(error.message));
+  }
 });
 document.getElementById('save-source').onclick=()=>syncAndSave(false);
 button.addEventListener('click',update);
@@ -1808,15 +1910,12 @@ function renderOutline(){
     return;
   }
   listWrap.replaceChildren(...filtered.map(row=>{
-    const rawSlice=editor.value.slice(row.titleEnd+1,row.bodyEnd);
-    const words=(rawSlice.replace(/\\[a-zA-Z]+\*?(?:\[[^\]]*\])?(?:\{[^{}]*\})?/g,' ').match(/[A-Za-zÀ-ÖØ-öø-ÿ0-9]+/g)||[]).length;
     const btn=document.createElement('button');btn.type='button';
     btn.dataset.level=row.level||'subsubsection';
     const numSpan=document.createElement('span');numSpan.className='outline-num';numSpan.textContent=row.number||'';
     const titleSpan=document.createElement('span');titleSpan.className='outline-title';
     titleSpan.textContent=row.title.replace(/\\[a-zA-Z]+\{([^}]*)\}/g,'$1').replace(/[{}]/g,'').trim()||'(ohne Titel)';
-    const wcSpan=document.createElement('span');wcSpan.className='outline-wc';wcSpan.textContent=words?words+' W.':'';
-    btn.append(numSpan,titleSpan,wcSpan);
+    btn.append(numSpan,titleSpan);
     btn.onclick=()=>selectLine(row.titleStart,row.titleEnd);
     return btn;
   }));
@@ -1905,46 +2004,169 @@ let reviewClosed=false;
 document.querySelector('#spelling').addEventListener('click',()=>{
   if(document.querySelector('#spelling').getAttribute('aria-pressed')!=='true')reviewClosed=false;
 });
-document.addEventListener('manuscript-review',event=>{
-  const pack=event.detail,issues=Array.isArray(pack)?pack:(pack?.issues||[]);
+function buildFocusedDiffNode(original,suggestion){
+  const wrap=document.createElement('div');
+  wrap.className='diff-inline';
+  const a=String(original||'').trim(), b=String(suggestion||'').trim();
+  if(!a){const ins=document.createElement('ins');ins.textContent=b;wrap.append(ins);return wrap;}
+  if(!b){const del=document.createElement('del');del.textContent=a;wrap.append(del);return wrap;}
+  const tokA=a.split(/\s+/), tokB=b.split(/\s+/);
+  if(tokA.length<=3&&tokB.length<=3){
+    const del=document.createElement('del');del.textContent=a;
+    const arr=document.createElement('span');arr.className='diff-arrow';arr.textContent=' → ';
+    const ins=document.createElement('ins');ins.textContent=b;
+    wrap.append(del,arr,ins);return wrap;
+  }
+  let pre=0;
+  while(pre<tokA.length&&pre<tokB.length&&tokA[pre]===tokB[pre])pre++;
+  let suf=0;
+  while(suf<tokA.length-pre&&suf<tokB.length-pre&&tokA[tokA.length-1-suf]===tokB[tokB.length-1-suf])suf++;
+  const delWords=tokA.slice(pre,tokA.length-suf);
+  const insWords=tokB.slice(pre,tokB.length-suf);
+  const ctxBefore=tokA.slice(Math.max(0,pre-3),pre).join(' ');
+  const ctxAfter=tokA.slice(tokA.length-suf,tokA.length-suf+3).join(' ');
+  if(pre>3)wrap.append('… ');
+  if(ctxBefore)wrap.append(ctxBefore+' ');
+  if(delWords.length){const del=document.createElement('del');del.textContent=delWords.join(' ');wrap.append(del);}
+  if(delWords.length&&insWords.length){const arr=document.createElement('span');arr.className='diff-arrow';arr.textContent=' → ';wrap.append(arr);}
+  if(insWords.length){const ins=document.createElement('ins');ins.textContent=insWords.join(' ');wrap.append(ins);}
+  if(ctxAfter)wrap.append(' '+ctxAfter);
+  if(suf>3)wrap.append(' …');
+  return wrap;
+}
+window.manuscriptFocusedDiff=buildFocusedDiffNode;
+let reviewFilter='';
+let lastReviewPack=null;
+let focusedIssueKey='';
+const issueKeyOf=issue=>issue?`${issue.type}:${issue.start}:${issue.end}`:'';
+
+function renderReviewDock(pack,ensureIssue=null){
+  const rawIssues=Array.isArray(pack)?pack:(pack?.issues||[]);
+  // Defensive deduplication so identical or overlapping spans never show duplicate cards in the sidebar
+  const issues=[];
+  const seenSpans=new Set();
+  for(const item of rawIssues){
+    if(!item||typeof item.start!=='number'||typeof item.end!=='number')continue;
+    const spanKey=`${item.start}:${item.end}`;
+    if(seenSpans.has(spanKey))continue;
+    if(issues.some(k=>item.start<k.end&&item.end>k.start&&k.type===item.type&&Boolean(k.sentenceLevel)===Boolean(item.sentenceLevel)))continue;
+    seenSpans.add(spanKey);
+    issues.push(item);
+  }
+  const running=Boolean(pack?.running);
   const source=Array.isArray(pack)?editor.value:(pack?.source||editor.value);
   const on=document.querySelector('#spelling').getAttribute('aria-pressed')==='true';
   const variantCards=[...reviewDock.querySelectorAll('[data-variant-card="1"]')];
-  reviewDock.hidden=!variantCards.length&&(reviewClosed||!on||!issues.length);
+  const filtered=reviewFilter?issues.filter(i=>i.type===reviewFilter):issues;
+  const maxShow=reviewFilter?Math.max(filtered.length,150):60;
+  let visible=filtered.slice(0,maxShow);
+  if(ensureIssue){
+    const targetKey=issueKeyOf(ensureIssue);
+    if(!visible.some(i=>issueKeyOf(i)===targetKey)){
+      const found=filtered.find(i=>issueKeyOf(i)===targetKey);
+      if(found)visible=[...visible,found];
+    }
+  }
+  reviewDock.hidden=!variantCards.length&&(reviewClosed||!on||(!issues.length&&!running));
   reviewDock.replaceChildren();
   const head=document.createElement('div');head.className='reply-bar';
   const title=document.createElement('strong');title.textContent='Schreibvorschläge';
   const close=document.createElement('button');close.type='button';close.textContent='Schließen';
   close.onclick=()=>{reviewClosed=true;reviewDock.hidden=true;};
   head.append(title,close);reviewDock.append(head,...variantCards);
-  for(const issue of issues.slice(0,40)){
-    const card=document.createElement('article');card.className='card '+issue.type;
+  if(running&&!issues.length){
+    const info=document.createElement('p');info.className='muted';info.textContent='Schreibprüfung analysiert Rechtschreibung, Grammatik und Satzverständlichkeit …';
+    reviewDock.append(info);
+    return;
+  }
+  if(!visible.length&&issues.length&&reviewFilter){
+    const info=document.createElement('p');info.className='muted';info.textContent='Keine Fundstellen in dieser Kategorie.';
+    reviewDock.append(info);
+    return;
+  }
+  for(const issue of visible){
+    const key=issueKeyOf(issue);
+    const card=document.createElement('article');
+    card.className='card '+issue.type+(issue.sentenceLevel?' sentence-issue':'')+(key===focusedIssueKey?' now':'');
+    card.dataset.issueKey=key;
     const original=source.slice(issue.start,issue.end).replace(/\s+/g,' ').trim();
     const suggestion=issue.replacements?.[0]??'';
+    const isSentenceOnly=Boolean(issue.sentenceLevel)||!suggestion;
     const text=document.createElement('div');text.className='text';
-    text.textContent=(original?original+' → ':'')+(suggestion||'Stelle entfernen');
+    if(isSentenceOnly){
+      const badge=document.createElement('span');badge.className='sentence-badge';badge.textContent='Satz prüfen';
+      const excerpt=document.createElement('span');excerpt.className='sentence-excerpt';
+      excerpt.textContent=original.length>190?original.slice(0,187)+'…':original;
+      text.append(badge,' ',excerpt);
+    }else{
+      text.append(buildFocusedDiffNode(original,suggestion));
+    }
     const why=document.createElement('p');why.textContent=issue.message||'';
     const tools=document.createElement('div');tools.className='tools';
-    const apply=document.createElement('button');apply.type='button';apply.textContent='Übernehmen';
-    apply.onclick=async()=>{
-      if(editor.value!==source){hint('Der Text hat sich geändert. Die Prüfung läuft neu.');return;}
-      if(window.manuscriptReview?.applyReplacement){
-        await window.manuscriptReview.applyReplacement(source,issue,suggestion);
-      }else{
-        editor.setRangeText(suggestion,issue.start,issue.end,'end');
-        editor.dispatchEvent(new Event('input',{bubbles:true}));
-      }
-    };
+    if(isSentenceOnly){
+      const rewrite=document.createElement('button');rewrite.type='button';rewrite.className='primary';rewrite.textContent='Satz überarbeiten';
+      rewrite.onclick=()=>{
+        if(window.manuscriptRewriteRange){
+          window.manuscriptRewriteRange({start:issue.start,end:issue.end,text:source.slice(issue.start,issue.end)});
+        }else{
+          selectLine(issue.start,issue.end);
+          document.getElementById('open-style')?.click();
+        }
+      };
+      tools.append(rewrite);
+    }else{
+      const apply=document.createElement('button');apply.type='button';apply.className='primary';apply.textContent='Übernehmen';
+      apply.onclick=async()=>{
+        if(editor.value!==source){hint('Der Text hat sich geändert. Die Prüfung läuft neu.');return;}
+        if(window.manuscriptReview?.applyReplacement){
+          await window.manuscriptReview.applyReplacement(source,issue,suggestion);
+        }else{
+          editor.setRangeText(suggestion,issue.start,issue.end,'end');
+          editor.dispatchEvent(new Event('input',{bubbles:true}));
+        }
+      };
+      tools.append(apply);
+    }
+    const look=document.createElement('button');look.type='button';look.textContent='Zeigen';
+    look.onclick=()=>{focusedIssueKey=key;reviewDock.querySelectorAll('.card.now').forEach(c=>c.classList.remove('now'));card.classList.add('now');window.manuscriptReview?.reveal(issue);};
     const ignore=document.createElement('button');ignore.type='button';ignore.textContent='Ignorieren';
     ignore.onclick=()=>window.manuscriptReview?.dismiss?.(issue);
-    const look=document.createElement('button');look.type='button';look.textContent='Zeigen';
-    look.onclick=()=>window.manuscriptReview?.reveal(issue);
-    tools.append(apply,ignore,look);card.append(text,why,tools);reviewDock.append(card);
+    tools.append(look,ignore);card.append(text,why,tools);reviewDock.append(card);
   }
-  if(issues.length>40){
-    const more=document.createElement('p');more.textContent='Weitere '+(issues.length-40)+' Vorschläge stehen als Markierung im Text.';
+  if(filtered.length>visible.length){
+    const more=document.createElement('p');more.textContent='Weitere '+(filtered.length-visible.length)+' Vorschläge stehen als Markierung im Text.';
     reviewDock.append(more);
   }
+}
+
+document.addEventListener('manuscript-review',event=>{
+  lastReviewPack=event.detail;
+  if(event.detail&&typeof event.detail.filter==='string')reviewFilter=event.detail.filter;
+  renderReviewDock(lastReviewPack);
+});
+document.addEventListener('manuscript-review-filter',event=>{
+  reviewFilter=event.detail?.type||'';
+  reviewClosed=false;
+  if(lastReviewPack)renderReviewDock(lastReviewPack);
+});
+document.addEventListener('manuscript-review-focus',event=>{
+  const issue=event.detail?.issue;
+  if(!issue)return;
+  reviewClosed=false;
+  focusedIssueKey=issueKeyOf(issue);
+  if(reviewFilter&&reviewFilter!==issue.type){
+    reviewFilter='';
+    document.dispatchEvent(new CustomEvent('manuscript-review-filter-sync',{detail:{type:''}}));
+  }
+  if(lastReviewPack)renderReviewDock(lastReviewPack,issue);
+  requestAnimationFrame(()=>{
+    const card=[...reviewDock.querySelectorAll('.card')].find(c=>c.dataset.issueKey===focusedIssueKey);
+    if(card){
+      reviewDock.querySelectorAll('.card.now').forEach(c=>c.classList.remove('now'));
+      card.classList.add('now');
+      card.scrollIntoView({behavior:'smooth',block:'center'});
+    }
+  });
 });
 const simultanPane=document.querySelector('#simultan-pane'),simultanText=document.querySelector('#simultan-text'),simultanDraft=document.querySelector('#simultan-draft');
 let simultanTimer=0,simultanToken=0,simultanSpan=null,simultanLast='';
@@ -1983,7 +2205,7 @@ simultanDraft.addEventListener('input',()=>{
       let text;
       const model=document.querySelector('#ai-model')?.value||'';
       const response=await fetch('/authoring/translate',{method:'POST',headers:{'Content-Type':'application/json','X-Editor-Action':'translate-draft'},body:JSON.stringify({language:from,targetLanguage:to,model,text:excerpt})});
-      const data=await response.json();
+      const data=await readJsonSafe(response);
       if(!response.ok)throw Error(data.message||'Die Übersetzung ist fehlgeschlagen.');
       text=data.text;
       if(token!==simultanToken||!text?.trim())return;
@@ -2307,7 +2529,38 @@ document.querySelector('#abbr-open').onclick=()=>{
     re.lastIndex=end;
   }
   place.replaceChildren(...spots.map(spot=>new Option(spot.label,spot.value)));
-  document.querySelector('#abbr-dialog').showModal();
+  // Also show live repeated long-forms that were already abbreviated earlier in the text
+  const abbrDlg=document.querySelector('#abbr-dialog');
+  abbrDlg.querySelector('.abbr-repeats-box')?.remove();
+  const repeats=typeof window.manuscriptFindRepeatedAbbreviations==='function'?window.manuscriptFindRepeatedAbbreviations(editor.value):[];
+  if(repeats.length){
+    const box=document.createElement('div');box.className='abbr-repeats-box';
+    const head=document.createElement('div');head.style.cssText='display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px';
+    const title=document.createElement('strong');title.textContent='Bereits abgekürzte Begriffe erneut ausgeschrieben ('+repeats.length+')';
+    const fixAll=document.createElement('button');fixAll.type='button';fixAll.textContent='Alle abkürzen';
+    fixAll.onclick=async()=>{
+      if(typeof window.manuscriptReplaceAllRepeatedAbbreviations==='function'){
+        await window.manuscriptReplaceAllRepeatedAbbreviations();
+        box.remove();
+      }
+    };
+    head.append(title,fixAll);box.append(head);
+    for(const rep of repeats.slice(0,12)){
+      const r=document.createElement('div');r.className='abbr-rep-row';
+      const txt=document.createElement('span');txt.textContent='„'+rep.matched+'“ → '+rep.abbr;
+      const btn=document.createElement('button');btn.type='button';btn.textContent='Abkürzen';
+      btn.onclick=async()=>{
+        if(editor.value.slice(rep.start,rep.end)===rep.matched){
+          await shared.editMarkup({source:editor.value},{start:rep.start,end:rep.end,text:rep.abbr});
+          r.remove();
+          hint('„'+rep.matched+'“ durch '+rep.abbr+' ersetzt.');
+        }
+      };
+      r.append(txt,btn);box.append(r);
+    }
+    table.after(box);
+  }
+  abbrDlg.showModal();
 };
 document.querySelector('#abbr-close').onclick=()=>document.querySelector('#abbr-dialog').close();
 document.querySelector('#abbr-insert').onclick=async()=>{
@@ -2426,18 +2679,34 @@ editor.addEventListener('input',()=>{
 });
 async function loadModels(){
   const select=document.querySelector('#ai-model'),note=document.querySelector('#ai-model-note');
+  const prev=select.value;
   try{
-    const data=await (await fetch('/authoring/capabilities')).json();
+    const data=await readJsonSafe(await fetch('/authoring/capabilities',{cache:'no-store'}));
     localLangs=data.translations||localLangs;
     const models=data.models||[];
-    select.replaceChildren(...models.map(model=>{
-      const option=new Option(model.ready?model.label:model.label+(model.needs_key?' (Schlüssel fehlt)':' (konfigurieren)'),model.id);
-      option.disabled=!(model.ready||model.needs_key||model.id==='ollama'||model.id==='custom');
-      option.dataset.note=model.note||'';
-      return option;
-    }));
+    const readyModels=models.filter(m=>m.ready);
+    if(readyModels.length){
+      select.replaceChildren(...readyModels.map(model=>{
+        const option=new Option(model.label,model.id);
+        option.dataset.note=model.note||'';
+        return option;
+      }));
+      if(prev&&readyModels.some(m=>m.id===prev)){
+        select.value=prev;
+      }else{
+        select.value=readyModels[0].id;
+      }
+      select.disabled=false;
+    }else{
+      const opt=new Option('Kein Modell verbunden – „Verbindungen“ öffnen','');
+      opt.disabled=true;
+      select.replaceChildren(opt);
+      select.value='';
+      select.disabled=true;
+    }
     const show=()=>{note.textContent=select.selectedOptions[0]?.dataset.note||'';};
     select.onchange=show;show();
+    document.dispatchEvent(new CustomEvent('manuscript-models-loaded',{detail:{models,readyModels}}));
   }catch(error){note.textContent=error.message;}
 }
 const chatTurns=[];
@@ -2493,22 +2762,50 @@ document.querySelector('#ai-chat-send').onclick=async()=>{
     const feature=box.dataset.feature||'chat';
     delete box.dataset.feature;
     const response=await fetch('/authoring/generate',{method:'POST',headers:{'Content-Type':'application/json','X-Editor-Action':'generate-selection'},body:JSON.stringify({feature,model:document.querySelector('#ai-model').value,text:manuscriptBrief()+'\n\nGespräch:\n'+thread+'\n\nAntworte auf die letzte Nachricht.'})});
-    const data=await response.json();
-    if(!response.ok)throw Error(modelNotice(data.message,response.status));
-    const answer=typeof data==='string'?data:(data.answer||data.suggestion||data.note||'');
-    if(!String(answer).trim())throw Error('Das Modell hat keinen Text geliefert.');
+    const data=await readJsonSafe(response);
+    if(!response.ok)throw Error(modelNotice(data.message||data.error,response.status));
+    const answer=typeof data==='string'?data:(data.answer||data.text||data.suggestion||data.note||'');
+    if(!String(answer).trim())throw Error('Das Modell hat keine Antwort geliefert. Bitte kurz erneut versuchen.');
     chatTurns.push({role:'Modell',text:answer});
     chatLine(answer,'reply');
   }catch(error){chatLine(error.message);}
 };
-const who=document.createElement('span');who.id='github-who';document.querySelector('#filepath').after(who);
+const who=document.createElement('button');
+who.type='button';
+who.id='github-who';
+who.className='github-who-btn';
+document.querySelector('#filepath').after(who);
+let githubConnectedState=false;
 async function paintGitHub(){
   try{
-    const data=await (await fetch('/github/who')).json();
-    who.textContent=data.logged_in?(data.account||'angemeldet')+(data.repository?' · '+data.repository:''):'GitHub nicht verbunden';
-    who.title=data.message||'';
-  }catch{who.textContent='GitHub nicht verbunden';}
+    const data=await readJsonSafe(await fetch('/github/who',{cache:'no-store'}));
+    githubConnectedState=Boolean(data.logged_in);
+    who.dataset.connected=githubConnectedState?'true':'false';
+    who.textContent=githubConnectedState
+      ?('GitHub: '+(data.account||'verbunden')+(data.repository?' · '+data.repository:''))
+      :'GitHub nicht verbunden';
+    who.title=githubConnectedState
+      ?'Klicken, um auf GitHub zu pushen oder ein Repository zu wählen'
+      :(data.message||'Klicken, um GitHub unter Verbindungen anzumelden');
+  }catch{
+    githubConnectedState=false;
+    who.dataset.connected='false';
+    who.textContent='GitHub nicht verbunden';
+  }
 }
+who.onclick=()=>{
+  if(githubConnectedState){
+    document.getElementById('open-github')?.click();
+  }else if(window.manuscriptShell?.openConnectionsHub){
+    window.manuscriptShell.openConnectionsHub('apps');
+  }else{
+    document.getElementById('github-connect')?.click();
+  }
+};
+document.addEventListener('manuscript-connections-changed',()=>{
+  loadModels();
+  paintGitHub();
+});
 document.querySelector('#format-toggle').onclick=()=>document.body.classList.toggle('format-open');
 const search=document.createElement('input');search.id='doc-search';search.type='search';search.placeholder='Suchen';search.setAttribute('aria-label','Im Dokument suchen');
 bar.append(search);
@@ -2606,7 +2903,7 @@ document.querySelector('#build-help-ai').onclick=async()=>{
   try{
     const readyOption=[...document.querySelectorAll('#ai-model option')].find(option=>!option.disabled&&option.value);
     const response=await fetch('/authoring/generate',{method:'POST',headers:{'Content-Type':'application/json','X-Editor-Action':'generate-selection'},body:JSON.stringify({feature:'chat',model:document.querySelector('#ai-model').value||readyOption?.value||'',text:'Der LaTeX-Build ist fehlgeschlagen. Erkläre auf Deutsch in drei kurzen Sätzen die Ursache und einen konkreten nächsten Schritt. Erfinde keine Pakete und keine Dateien.\n\n'+log})});
-    const data=await response.json();
+    const data=await readJsonSafe(response);
     if(!response.ok)throw Error(data.message||'Die KI ist gerade nicht erreichbar.');
     const item=document.createElement('li');item.textContent=data.answer||modelNotice(data.message,response.status);
     document.querySelector('#build-help-list').append(item);
@@ -2730,7 +3027,7 @@ if(sourcePath && location.hash==='#entwurf-sichern') {
 if(!closed)poll();
 // The shell arranges all controls above into tabs, a side panel and a status bar.
 import('/writing/shell.mjs').then(({installShell})=>installShell({
-  editor,shared,hint,projectId,closed,request,scoped,showPdf,loadModels,
+  editor,shared,hint,projectId,closed,request,scoped,showPdf,loadModels,paintGitHub,
   sourcePath:()=>sourcePath,isDirty:()=>dirty,isBusy:()=>busy||reloading,
   save:()=>save(false),saveAll:()=>syncAndSave(false),
 })).catch(error=>{console.error(error);hint('Die Oberfläche konnte nicht vollständig geladen werden: '+error.message);});

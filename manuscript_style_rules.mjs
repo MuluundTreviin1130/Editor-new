@@ -14,15 +14,86 @@ export const CLEAR_TYPOS = [
   [/\ban(?=\s+the modeling implementation\b)/gi, 'and', 'Tippen: and statt an.'],
   [/\bseperat(?:e|ed|ely|ion)\b/gi, (m) => m.replace(/e(?=p)/i, 'e').replace(/perat/i, 'parat'), 'Rechtschreibung: separate.'],
   [/\boccured\b/gi, 'occurred', 'Rechtschreibung: occurred (Doppel-r).'],
-  [/\brecieve\b/gi, 'receive', 'Rechtschreibung: receive (ei statt ie).'],
+  [/\boccuring\b/gi, 'occurring', 'Rechtschreibung: occurring (Doppel-r).'],
+  [/\brecieve(d|s)?\b/gi, (_m, s = '') => 'receive' + s, 'Rechtschreibung: receive (ei statt ie).'],
+  [/\bachive(d|s|ment)?\b/gi, (_m, s = '') => 'achieve' + s, 'Rechtschreibung: achieve.'],
+  [/\bdefinately\b/gi, 'definitely', 'Rechtschreibung: definitely.'],
+  [/\benviroment(al|s)?\b/gi, (_m, s = '') => 'environment' + s, 'Rechtschreibung: environment.'],
+  [/\bgoverment(al|s)?\b/gi, (_m, s = '') => 'government' + s, 'Rechtschreibung: government.'],
+  [/\bneccessar(y|ily)\b/gi, (_m, s) => 'necessar' + s, 'Rechtschreibung: necessary (ein c, zwei s).'],
+  [/\baccross\b/gi, 'across', 'Rechtschreibung: across.'],
+  [/\buntill\b/gi, 'until', 'Rechtschreibung: until.'],
+  [/\bwich\b/gi, 'which', 'Rechtschreibung: which.'],
+  [/\bteh\b/gi, 'the', 'Tippfehler: the.'],
+  [/\bthier\b/gi, 'their', 'Rechtschreibung: their.'],
+  [/\bindependant(ly)?\b/gi, (_m, s = '') => 'independent' + s, 'Rechtschreibung: independent.'],
+  [/\bparamater(s)?\b/gi, (_m, s = '') => 'parameter' + s, 'Rechtschreibung: parameter.'],
+  [/\bperformace\b/gi, 'performance', 'Rechtschreibung: performance.'],
+  [/\bcoeffcient(s)?\b/gi, (_m, s = '') => 'coefficient' + s, 'Rechtschreibung: coefficient.'],
+  [/\bsimualtion(s)?\b/gi, (_m, s = '') => 'simulation' + s, 'Rechtschreibung: simulation.'],
+  [/\boptmization\b/gi, 'optimization', 'Rechtschreibung: optimization.'],
+  [/\boptmisation\b/gi, 'optimisation', 'Rechtschreibung: optimisation.'],
+  [/\balgorythm(s)?\b/gi, (_m, s = '') => 'algorithm' + s, 'Rechtschreibung: algorithm.'],
+  [/\bconculsion(s)?\b/gi, (_m, s = '') => 'conclusion' + s, 'Rechtschreibung: conclusion.'],
+  [/\bliteratur(?=\s+(?:review|survey|study)\b)/gi, 'literature', 'Rechtschreibung: literature.'],
+  [/\bexpierment(al|s)?\b/gi, (_m, s = '') => 'experiment' + s, 'Rechtschreibung: experiment.'],
+  [/\bsignficant(ly)?\b/gi, (_m, s = '') => 'significant' + s, 'Rechtschreibung: significant.'],
+  // German frequent academic typos
+  [/\bStandart(s|en|isierung)?\b/g, (_m, s = '') => 'Standard' + s, 'Rechtschreibung: Standard mit d.'],
+  [/\bstandart(mäßig|isiert|isierte|isierten)?\b/gi, (_m, s = '') => 'standard' + s, 'Rechtschreibung: standard… mit d.'],
+  [/\bMaschiene(n)?\b/g, (_m, s = '') => 'Maschine' + s, 'Rechtschreibung: Maschine ohne ie.'],
+  [/\bReflektion(en)?\b/g, (_m, s = '') => 'Reflexion' + s, 'Rechtschreibung: Reflexion mit x.'],
+  [/\bRythmus\b/g, 'Rhythmus', 'Rechtschreibung: Rhythmus.'],
+  [/\bSytem(e|s|en|atisch|atische)?\b/g, (_m, s = '') => 'System' + s, 'Rechtschreibung: System.'],
+  [/\bErgebniss(?!e|en)\b/g, 'Ergebnis', 'Rechtschreibung: Ergebnis (ein s im Singular).'],
+  [/\bVerhältniss(?!e|en)\b/g, 'Verhältnis', 'Rechtschreibung: Verhältnis (ein s im Singular).'],
+  [/\bKenntniss(?!e|en)\b/g, 'Kenntnis', 'Rechtschreibung: Kenntnis (ein s im Singular).'],
+  [/\bprozentuell(e|en|er|es)?\b/gi, (_m, s = '') => 'prozentual' + s, 'Standardsprache: prozentual.'],
 ];
 
 export const GRAMMAR_RULES = [
+  // English subject-verb agreement & determiners
   [/(?<=\b(?:these|both|the two|the minimum-ENS and knee) designs\s+)is\b/gi, 'are', 'Pluralverb nach „designs“ verwenden.'],
-  [/\b(the|a|an|in|of|to|for|with|and|on|by|is|are|was|were)\s+\1\b/gi, (_m, w) => w, 'Wortwiederholung entfernen.'],
-  [/\ba\s+(?=(?:hour|honest|honor|heir)\b)/gi, 'an ', 'Vor stummem h steht „an“.'],
-  [/\bless\s+(?=(?:studies|papers|scenarios|cases|samples|iterations|nodes|constraints|variables|hours)\b)/gi, 'fewer ', 'Für zählbare Nomen „fewer“ statt „less“ verwenden.'],
-  [/\bamount of\s+(?=(?:studies|papers|scenarios|cases|samples|iterations|nodes|constraints|variables)\b)/gi, 'number of ', 'Für zählbare Nomen „number of“ statt „amount of“ verwenden.'],
+  [/(?<=\b(?:these|the|our|their|such)\s+(?:results|findings|analyses|methods|models|studies|scenarios|experiments|measurements|simulations|observations|parameters|values|metrics|approaches|data)\s+)(?:is|was|has|shows|indicates|demonstrates|suggests|confirms|reveals)\b/gi,
+    (m) => ({ is: 'are', was: 'were', has: 'have', shows: 'show', indicates: 'indicate', demonstrates: 'demonstrate', suggests: 'suggest', confirms: 'confirm', reveals: 'reveal' }[m.toLowerCase()] || m),
+    'Pluralverb mit Plural-Subjekt abstimmen.'],
+  [/(?<=\b(?:this|the present|our)\s+(?:study|paper|analysis|method|model|approach|result|finding|figure|table|section|chapter)\s+)(?:are|were|have|show|indicate|demonstrate|suggest|confirm|reveal)\b/gi,
+    (m) => ({ are: 'is', were: 'was', have: 'has', show: 'shows', indicate: 'indicates', demonstrate: 'demonstrates', suggest: 'suggests', confirm: 'confirms', reveal: 'reveals' }[m.toLowerCase()] || m),
+    'Singularverb mit Singular-Subjekt abstimmen.'],
+  [/\b(the|a|an|in|of|to|for|with|and|on|by|is|are|was|were|der|die|das|ein|eine|und|oder|in|von|zu|mit|für|auf|ist|sind)\s+\1\b/gi, (_m, w) => w, 'Wortwiederholung entfernen.'],
+  // English a / an article accuracy
+  [/\ba\s+(?=(?:hour|hours|honest|honor|honour|heir|analysis|approach|algorithm|architecture|assumption|average|effect|efficient|empirical|energy|equation|error|estimate|evaluation|example|experiment|impact|important|improved|increase|independent|index|indicator|input|integrated|interval|issue|object|objective|observation|optimal|optimization|optimisation|option|order|outcome|output|overview|urban|uncertainty|upper)\b)/gi, 'an ', 'Vor Vokal- oder stummem h-Laut steht „an“.'],
+  [/\ban\s+(?=(?:unit|units|uniform|unique|universal|university|user|users|useful|usage|european|one-way|one-sided|single|model|method|study|system|scenario|result|value|table|figure|paper|section|network|factor|grid|load|heat|power|cost|rate|level|range|number|set|case|series)\b)/gi, 'a ', 'Vor Konsonantenlaut (auch „u“ wie /juː/) steht „a“.'],
+  // English quantifiers, comparatives, and common confusables
+  [/\bless\s+(?=(?:studies|papers|scenarios|cases|samples|iterations|nodes|constraints|variables|hours|epochs|layers|parameters|observations|participants|errors)\b)/gi, 'fewer ', 'Für zählbare Nomen „fewer“ statt „less“ verwenden.'],
+  [/\bamount of\s+(?=(?:studies|papers|scenarios|cases|samples|iterations|nodes|constraints|variables|participants|observations|errors)\b)/gi, 'number of ', 'Für zählbare Nomen „number of“ statt „amount of“ verwenden.'],
+  [/\b(higher|lower|greater|larger|smaller|more|less|fewer|better|worse|faster|slower|stronger|weaker|longer|shorter|earlier|later|rather|other)\s+then\b/gi, (_m, comp) => `${comp} than`, 'Nach Komparativ steht „than“ statt „then“.'],
+  [/\bdifferent\s+than\b/gi, 'different from', 'Im akademischen Englisch ist „different from“ Standard.'],
+  [/\bconsists?\s+from\b/gi, (m) => m.replace(/from$/i, 'of'), 'Präposition: „consist of“.'],
+  [/\bdepends?\s+from\b/gi, (m) => m.replace(/from$/i, 'on'), 'Präposition: „depend on“.'],
+  [/\bresults?\s+into\b/gi, (m) => m.replace(/into$/i, 'in'), 'Präposition: „result in“.'],
+  [/\bfocus(?:es|ed|ing)?\s+in\s+(?=(?:the|this|these|our)\b)/gi, (m) => m.replace(/\bin\b/i, 'on'), 'Präposition: „focus on“.'],
+  [/\bhas\s+lead\s+to\b/gi, 'has led to', 'Partizip von „lead“ ist „led“.'],
+  [/\bhave\s+lead\s+to\b/gi, 'have led to', 'Partizip von „lead“ ist „led“.'],
+  [/\bwas\s+lead\s+by\b/gi, 'was led by', 'Partizip von „lead“ ist „led“.'],
+  [/\bwhich\s+lead\s+to\b/gi, 'which led to', 'Vergangenheitsform „led“ oder Präsens „leads“ prüfen.'],
+  [/\bdoes\s+not\s+(shows|reduces|increases|requires|provides|allows|improves|includes|affects|depends|contains|indicates)\b/gi, (_m, v) => `does not ${v.replace(/s$/i, '')}`, 'Nach „does not“ steht der Infinitiv ohne -s.'],
+  [/\bcan\s+(shows|reduces|increases|requires|provides|allows|improves|includes|affects|depends|contains|indicates)\b/gi, (_m, v) => `can ${v.replace(/s$/i, '')}`, 'Nach Modalverb „can“ steht der Infinitiv.'],
+  [/\bcould\s+of\b/gi, 'could have', 'Standardsprache: „could have“ statt „could of“.'],
+  [/\bshould\s+of\b/gi, 'should have', 'Standardsprache: „should have“ statt „should of“.'],
+  [/\bwould\s+of\b/gi, 'would have', 'Standardsprache: „would have“ statt „would of“.'],
+  [/\bin\s+contrast\s+of\b/gi, 'in contrast to', 'Präposition: „in contrast to“.'],
+  [/\baccording\s+with\b/gi, 'according to', 'Präposition: „according to“.'],
+  [/\bcompared\s+than\b/gi, 'compared with', 'Präposition: „compared with“ / „compared to“.'],
+  [/\bdespite\s+of\b/gi, 'despite', 'Nach „despite“ steht kein „of“.'],
+  [/\bcomprises?\s+of\b/gi, (m) => m.replace(/\s+of$/i, ''), 'Nach „comprise“ steht kein „of“.'],
+  // German grammar (Komparativ, seit/seid, das/dass, Kasus)
+  [/\b(höher|niedriger|größer|kleiner|besser|schlechter|schneller|langsamer|stärker|schwächer|mehr|weniger|länger|kürzer|früher|später|anders)\s+wie\b/gi, (_m, comp) => `${comp} als`, 'Nach einem Komparativ oder „anders“ steht im Deutschen „als“ statt „wie“.'],
+  [/\bseid\s+(?=(?:\d{4}|einem|einer|vielen|einigen|mehreren|Jahren|Monaten|Wochen|Tagen|Jahrzehnten|Beginn|dem|der)\b)/gi, 'seit ', 'Zeitangaben werden mit „seit“ (mit t) geschrieben.'],
+  [/(?<=\b(?:zeigt|zeigen|zeigte|belegt|belegen|bedeutet|bedeuten|erklärt|verdeutlicht|impliziert|bestätigt|weist\s+darauf\s+hin|ergibt\s+sich),\s+)das\s+(?=(?:die|der|das|ein|eine|es|sie|wir|viele|alle|diese|dieser|dieses|sich|keine|kein|weitere|höhere|niedrigere)\b)/gi, 'dass ', 'Konjunktion „dass“ nach Aussagesatz-Komma statt Artikel „das“.'],
+  [/\bwegen\s+dem\s+(?=(?:hohen|niedrigen|starken|geringen|Anstieg|Rückgang|Bedarf|Verbrauch|Einfluss|Effekt|Ausfall|Wetter|Aufwand|Kostenfaktor|Modell|System|Verfahren)\b)/gi, 'wegen des ', 'Nach „wegen“ steht im Wissenschaftsstil der Genitiv („wegen des“).'],
+  [/\bin\s+Bezug\s+auf\s+dem\b/gi, 'in Bezug auf den', 'Nach „in Bezug auf“ steht der Akkusativ.'],
+  [/\s+([,;:.!?])(?=\s|$)/g, '$1', 'Kein Leerzeichen vor Satzzeichen (Plenk).'],
 ];
 
 export const STYLE_RULES = [
@@ -146,41 +217,301 @@ export function matchCaseReplacement(originalMatch, rawReplacement) {
   return rawReplacement.replace(/^[a-z]/, (c) => c.toUpperCase());
 }
 
-export function findLongSentences(prose, maxWords = 42) {
+const EN_SUBJECT_START_RE = /^(?:the|a|an|this|these|that|those|it|they|we|he|she|our|their|its|such|each|both|most|many|some|all|several|further|additional|other|another|no|one|two|three|local|regional|municipal|urban|national|global|annual|seasonal|total|overall|average|peak|net|final|initial|current|future|existing|proposed|selected|empirical|numerical|experimental|[A-Z][a-z]+)\b/;
+const EN_NON_SUBJECT_VERB_RE = /^(?:is|are|was|were|be|been|being|has|have|had|can|could|may|might|must|shall|should|will|would|do|does|did|shows?|reduces?|increases?|decreases?|improves?|enables?|allows?|provides?|requires?|leads?|results?|indicates?|demonstrates?|confirms?|suggests?|limits?|prevents?|ensures?|lowers?|raises?|remains?|varies?|differs?|uses?|employs?|achieves?|attains?|performs?|evaluates?|compares?|minimizes?|maximizes?|balancing|reducing|increasing|providing|leading|resulting|showing|using|allowing|enabling|improving|requiring)\b/i;
+const EN_HAS_FINITE_VERB_RE = /\b(?:is|are|was|were|has|have|had|can|could|may|might|must|will|would|should|does|do|did|[a-z]{3,}(?:s|ed|es))\b/i;
+const EN_WHICH_SINGULAR_VERB_RE = /^(?:is|was|has|can|could|may|might|must|will|would|should|does|shows|reduces|increases|decreases|improves|enables|allows|provides|requires|leads|results|indicates|demonstrates|confirms|suggests|limits|prevents|ensures|lowers|raises|remains|varies|differs|uses|employs|achieves|attains|highlights|reflects|explains|means|supports|yields|drives|causes|creates|mitigates|enhances|reduces|lowers|elevates|reduced|increased|improved|enabled|allowed|provided|led|resulted|indicated|demonstrated|confirmed|suggested|lowered|raised)\b/i;
+const EN_WHICH_PLURAL_VERB_RE = /^(?:are|were|have|do|show|reduce|increase|decrease|improve|enable|allow|provide|require|lead|result|indicate|demonstrate|confirm|suggest|limit|prevent|ensure|lower|raise|remain|vary|differ|use|employ|achieve|highlight|reflect|explain|mean|support|yield|drive|cause|create)\b/i;
+
+const DE_V2_VERB_RE = /^(?:ist|sind|war|waren|wird|werden|wurde|wurden|hat|haben|hatte|hatten|kann|können|konnte|konnten|muss|müssen|musste|mussten|soll|sollen|sollte|darf|dürfen|bleibt|bleiben|steigt|steigen|sinkt|sinken|zeigt|zeigen|lässt|lassen|führt|führen|ermöglicht|ermöglichen|reduziert|reduzieren|erhöht|erhöhen|erfordert|erfordern|gilt|gelten|ergibt|ergeben|liefert|liefern|weist|weisen|tritt|treten|besteht|bestehen|nimmt|nehmen|spielt|spielen|hängt|hängen|wirkt|wirken|stellt|stellen|bildet|bilden|bietet|bieten|liegt|liegen|reicht|reichen|senkt|senken|verringert|verringern|verbessert|verbessern|verursacht|verursachen|ermittelt|ermitteln|entspricht|entsprechen|übersteigt|übersteigen)\b/i;
+const DE_SUBJECT_START_RE = /^(?:der|die|das|ein|eine|einer|einem|einen|dies|diese|dieser|dieses|es|sie|er|wir|man|viele|einige|alle|beide|keine|kein|weitere|zusätzliche|lokale|regionale|städtische|kommunale|[A-ZÄÖÜ][a-zäöüß]{2,})\b/;
+
+function capitalizeSentenceStart(str) {
+  const s = String(str || '').trim();
+  if (!s) return '';
+  return s.replace(/^([a-zäöü])/, (_, c) => c.toUpperCase());
+}
+
+function lowerFirstIfNotNoun(str, isGerman = false) {
+  const s = String(str || '').trim();
+  if (!s) return '';
+  if (isGerman) return s; // Never lowercase German nouns
+  if (/^[A-Z]{2,}/.test(s)) return s; // Keep acronyms
+  return s.replace(/^([A-Z])(?=[a-z])/, (_, c) => c.toLowerCase());
+}
+
+// Grammar-safe EN/DE sentence splitter: only emits a 2-sentence replacement when the follow-up sentence
+// is guaranteed to be a complete, grammatically valid independent clause (never "While ...", "Wobei ...", "And reduces ...").
+export function splitSentenceGrammatically(sentence) {
+  const clean = String(sentence || '').trim();
+  if (!clean || clean.split(/\s+/).length < 10) return '';
+
+  const minIdx = Math.floor(clean.length * 0.25);
+  const maxIdx = Math.floor(clean.length * 0.80);
+  const slice = clean.slice(minIdx, maxIdx);
+  const isGerman = /[äöüß]|(?:\b(?:und|der|die|das|nicht|wird|werden|jedoch|allerdings|dennoch|daher|folglich|zudem|außerdem|wobei|während|obwohl|sodass)\b)/i.test(clean);
+
+  const finish = (beforeRaw, nextSentenceRaw) => {
+    const before = beforeRaw.replace(/[,;:\s]+$/, '').trim();
+    const after = nextSentenceRaw.trim();
+    if (before.split(/\s+/).length < 4 || after.split(/\s+/).length < 4) return '';
+    return `${before}. ${after}`;
+  };
+
+  // 1. Semicolon always joins two independent clauses in both EN and DE
+  const semi = /\s*;\s+/.exec(slice);
+  if (semi) {
+    const cut = minIdx + semi.index;
+    const before = clean.slice(0, cut);
+    const rest = clean.slice(cut + semi[0].length).trim();
+    // Avoid splitting after semicolon inside list-like fragments without a verb
+    if (rest.split(/\s+/).length >= 4 && (isGerman || EN_HAS_FINITE_VERB_RE.test(rest))) {
+      return finish(before, capitalizeSentenceStart(rest));
+    }
+  }
+
+  // 2. German V2-safe adverbial connectors: ", jedoch <Verb ...>" -> ". Jedoch <Verb ...>"
+  const deAdv = /,\s+(jedoch|allerdings|dennoch|daher|folglich|deshalb|darum|außerdem|zudem)\s+/i.exec(slice);
+  if (deAdv) {
+    const cut = minIdx + deAdv.index;
+    const before = clean.slice(0, cut);
+    const adv = capitalizeSentenceStart(deAdv[1].toLowerCase());
+    const rest = clean.slice(cut + deAdv[0].length).trim();
+    const firstWord = rest.split(/\s+/)[0] || '';
+    if (DE_V2_VERB_RE.test(firstWord)) {
+      return finish(before, `${adv} ${rest}`);
+    }
+  }
+
+  // 3. German ", und <Subjekt + V2-Verb>" (only when explicit subject + finite verb exist in Hauptsatz order)
+  const deUnd = /,\s+und\s+/i.exec(slice);
+  if (deUnd && isGerman) {
+    const cut = minIdx + deUnd.index;
+    const before = clean.slice(0, cut);
+    const rest = clean.slice(cut + deUnd[0].length).trim();
+    const words = rest.split(/\s+/);
+    const firstWord = words[0] || '';
+    const hasEarlyVerb = words.slice(1, 5).some((w) => DE_V2_VERB_RE.test(w.replace(/[,;:.!?]+$/, '')));
+    if (DE_SUBJECT_START_RE.test(firstWord) && !DE_V2_VERB_RE.test(firstWord) && hasEarlyVerb) {
+      return finish(before, capitalizeSentenceStart(rest));
+    }
+  }
+
+  // 4. English conjunctive adverbs: ", however, ..." / ", therefore, ..." / ", thus, ..." / ", consequently, ..."
+  const enAdv = /,\s+(however|therefore|thus|consequently|nevertheless|nonetheless|moreover|furthermore),?\s+/i.exec(slice);
+  if (enAdv && !isGerman) {
+    const cut = minIdx + enAdv.index;
+    const before = clean.slice(0, cut);
+    const adv = capitalizeSentenceStart(enAdv[1].toLowerCase());
+    const rest = clean.slice(cut + enAdv[0].length).trim();
+    if (EN_HAS_FINITE_VERB_RE.test(rest) && !EN_NON_SUBJECT_VERB_RE.test(rest)) {
+      return finish(before, `${adv}, ${lowerFirstIfNotNoun(rest, false)}`);
+    }
+  }
+
+  // 5. English subordinating contrast/parallel clauses converted to true independent-clause adverbials
+  //    (NEVER emit "While ...", "Whereas ...", or "Although ..." as a standalone sentence!)
+  const enSub = /,\s+(while|whereas|although|though)\s+/i.exec(slice);
+  if (enSub && !isGerman) {
+    const cut = minIdx + enSub.index;
+    const before = clean.slice(0, cut);
+    const conj = enSub[1].toLowerCase();
+    const rest = clean.slice(cut + enSub[0].length).trim();
+    const firstWord = rest.split(/\s+/)[0] || '';
+    const isBlockedStart =
+      /^(?:to|for|in|on|at|by|with|from|without|as|if|when|where|that|which|who|whom|whose|or|and|but|nor|so|yet|not|never|still|also|only|even|[a-z]+ing)\b/i.test(firstWord);
+    // Require a clear clause with subject + finite verb (reject participles like "while maintaining ...", bare verbs, or prepositional phrases)
+    if (
+      /^[A-Za-z]/.test(firstWord) &&
+      !isBlockedStart &&
+      !EN_NON_SUBJECT_VERB_RE.test(firstWord) &&
+      EN_HAS_FINITE_VERB_RE.test(rest)
+    ) {
+      const lead = conj === 'whereas' ? 'By contrast' : conj === 'while' ? 'Meanwhile' : 'However';
+      return finish(before, `${lead}, ${lowerFirstIfNotNoun(rest, false)}`);
+    }
+  }
+
+  // 6. English ", and <Subject + Finite Verb>" (drop "and" so sentence starts cleanly with Subject)
+  const enAnd = /,\s+and\s+/i.exec(slice);
+  if (enAnd && !isGerman) {
+    const cut = minIdx + enAnd.index;
+    const before = clean.slice(0, cut);
+    const rest = clean.slice(cut + enAnd[0].length).trim();
+    const firstWord = rest.split(/\s+/)[0] || '';
+    if (EN_SUBJECT_START_RE.test(firstWord) && !EN_NON_SUBJECT_VERB_RE.test(firstWord) && EN_HAS_FINITE_VERB_RE.test(rest)) {
+      return finish(before, capitalizeSentenceStart(rest));
+    }
+  }
+
+  // 7. English non-restrictive ", which <finite verb ...>" -> ". This/These <verb ...>"
+  const enWhich = /,\s+which\s+/i.exec(slice);
+  if (enWhich && !isGerman) {
+    const cut = minIdx + enWhich.index;
+    const before = clean.slice(0, cut);
+    const rest = clean.slice(cut + enWhich[0].length).trim();
+    const firstWord = rest.split(/\s+/)[0] || '';
+    if (EN_WHICH_SINGULAR_VERB_RE.test(firstWord)) {
+      return finish(before, `This ${rest}`);
+    }
+    if (EN_WHICH_PLURAL_VERB_RE.test(firstWord)) {
+      return finish(before, `These ${rest}`);
+    }
+  }
+
+  // Note: German verb-final subordinate clauses (wobei, während, obwohl, sodass, weil, da, indem)
+  // are intentionally NOT mechanically split because turning a German Nebensatz into a Hauptsatz
+  // requires syntactic V2 verb movement. Flag the sentence without a broken replacement instead.
+  return '';
+}
+
+export function findLongSentences(prose, maxWords = 38) {
   const alerts = [];
   const text = String(prose || '');
-  const sentenceRe = /[^.!?\n]{20,}[.!?]/g;
+  const sentenceRe = /[^.!?\n]{24,}[.!?]/g;
   for (const hit of text.matchAll(sentenceRe)) {
     const raw = hit[0];
-    const words = raw.trim().split(/\s+/).filter(Boolean);
+    const clean = raw.trim();
+    const words = clean.split(/\s+/).filter(Boolean);
     if (words.length <= maxWords) continue;
     const trimmedStart = raw.length - raw.trimStart().length;
     const start = hit.index + trimmedStart;
     const end = hit.index + raw.trimEnd().length;
-    // Suggest splitting around a middle comma/conjunction if possible
-    const splitHit = /,\s+(?:which|while|whereas|and|although)\s+/i.exec(raw.slice(Math.floor(raw.length * 0.35), Math.floor(raw.length * 0.75)));
-    let hintText = `Langer Satz (${words.length} Wörter). Zur besseren Lesbarkeit ggf. in zwei Sätze teilen.`;
-    const replacements = [];
-    if (splitHit) {
-      const cutAt = Math.floor(raw.length * 0.35) + splitHit.index - trimmedStart;
-      const before = raw.trim().slice(0, cutAt).trim();
-      const afterWord = splitHit[0].replace(/^,\s+/, '').trim();
-      const rest = raw.trim().slice(cutAt + splitHit[0].length - trimmedStart).trim();
-      if (before && rest && afterWord.toLowerCase() !== 'which') {
-        const capAfter = afterWord[0].toUpperCase() + afterWord.slice(1);
-        replacements.push(`${before}. ${capAfter} ${rest}`);
-        hintText = `Langer Satz (${words.length} Wörter) – Vorschlag zur Teilung in zwei Sätze:`;
-      }
+    const splitSuggestion = splitSentenceGrammatically(clean);
+    const replacements = splitSuggestion && splitSuggestion !== clean ? [splitSuggestion] : [];
+    const hintText = replacements.length
+      ? `Langer Satz (${words.length} Wörter) – Teilung in zwei vollständige Sätze empfohlen:`
+      : `Schwer lesbarer, langer Satz (${words.length} Wörter). Empfehlung: in zwei Hauptsätze teilen oder „Satz überarbeiten“ nutzen.`;
+    alerts.push({
+      start,
+      end,
+      type: 'style',
+      sentenceLevel: true,
+      message: hintText,
+      replacements,
+    });
+  }
+  return alerts;
+}
+
+export function findHardSentences(prose) {
+  const alerts = [];
+  const text = String(prose || '');
+  const sentenceRe = /[^.!?\n]{18,}[.!?]/g;
+  for (const hit of text.matchAll(sentenceRe)) {
+    const raw = hit[0];
+    const clean = raw.trim();
+    if (!clean || /^\\/.test(clean)) continue;
+    const words = clean.split(/\s+/).filter((w) => /[A-Za-zÄÖÜäöüß]/.test(w));
+    if (words.length < 6) continue;
+    const trimmedStart = raw.length - raw.trimStart().length;
+    const start = hit.index + trimmedStart;
+    const end = hit.index + raw.trimEnd().length;
+
+    const commas = (clean.match(/[,;:]/g) || []).length;
+    const parens = (clean.match(/\([^)]{3,}\)/g) || []).length;
+    const passiveHits = (clean.match(/\b(?:is|are|was|were|be|been|being)\s+[a-z]+(?:ed|en)\b/gi) || []).length;
+    const nominalHits = (clean.match(/\b[a-z]{5,}(?:tion|sion|ment|ance|ence|ity|ung|keit|heit)\b/gi) || []).length;
+    const repeatWord = /\b([A-Za-zÄÖÜäöüß]{5,})\b(?:\s+\S+){1,6}\s+\1\b/i.exec(clean);
+    const brokenPunct = /,\s*,|\.\s*\.(?!\.)|;\s*,/.test(clean);
+    const unbalancedParens = (clean.match(/\(/g) || []).length !== (clean.match(/\)/g) || []).length;
+
+    let reason = '';
+    if (brokenPunct || unbalancedParens) {
+      reason = 'Satzzeichen oder Klammern in diesem Satz wirken fehlerhaft oder unvollständig.';
+    } else if (words.length >= 26 && (commas >= 4 || parens >= 2)) {
+      reason = `Verschachtelter Satz (${words.length} Wörter, ${commas} Nebensatz-Trenner). Schwer lesbar – besser entzerren.`;
+    } else if (passiveHits >= 2 && words.length >= 18) {
+      reason = `Mehrfaches Passiv (${passiveHits}×) erschwert die Lesbarkeit. Aktiv formulieren.`;
+    } else if (nominalHits >= 4 && words.length >= 16) {
+      reason = `Stark nominalisierter Satz (${nominalHits} Substantivierungen). Mit klaren Verben verständlicher machen.`;
+    } else if (repeatWord && words.length <= 28) {
+      reason = `Wortwiederholung („${repeatWord[1]}“) im selben Satz – stilistisch glätten.`;
     }
-    if (replacements.length) {
-      alerts.push({ start, end, type: 'style', message: hintText, replacements });
+    if (reason) {
+      alerts.push({
+        start,
+        end,
+        type: brokenPunct || unbalancedParens ? 'grammar' : 'style',
+        sentenceLevel: true,
+        message: reason,
+        replacements: [],
+      });
     }
   }
   return alerts;
 }
 
+const ISSUE_TYPE_PRIORITY = { spelling: 3, grammar: 2, style: 1 };
+
+export function deduplicateIssues(rawIssues = []) {
+  const cleaned = [];
+  for (const item of Array.isArray(rawIssues) ? rawIssues : []) {
+    if (!item || typeof item.start !== 'number' || typeof item.end !== 'number' || item.end <= item.start) continue;
+    const reps = [];
+    const seenRep = new Set();
+    for (const r of Array.isArray(item.replacements) ? item.replacements : []) {
+      const s = String(r ?? '');
+      const key = s.trim().toLowerCase();
+      if (seenRep.has(key)) continue;
+      seenRep.add(key);
+      reps.push(s);
+    }
+    cleaned.push({
+      ...item,
+      type: ISSUE_TYPE_PRIORITY[item.type] ? item.type : 'style',
+      message: String(item.message || '').trim(),
+      replacements: reps,
+    });
+  }
+
+  // Sort by highest priority first so overlapping duplicates always keep the best actionable fix:
+  // 1) spelling > grammar > style, 2) word/phrase fix > sentence-level hint, 3) has replacements, 4) narrower span
+  const ranked = cleaned.slice().sort((a, b) => {
+    const pa = ISSUE_TYPE_PRIORITY[a.type] || 1;
+    const pb = ISSUE_TYPE_PRIORITY[b.type] || 1;
+    if (pa !== pb) return pb - pa;
+    const sa = a.sentenceLevel ? 0 : 1;
+    const sb = b.sentenceLevel ? 0 : 1;
+    if (sa !== sb) return sb - sa;
+    const ra = a.replacements.length ? 1 : 0;
+    const rb = b.replacements.length ? 1 : 0;
+    if (ra !== rb) return rb - ra;
+    const lenA = a.end - a.start;
+    const lenB = b.end - b.start;
+    if (lenA !== lenB) return lenA - lenB;
+    return a.start - b.start;
+  });
+
+  const kept = [];
+  const exactSeen = new Set();
+  for (const cand of ranked) {
+    const exactKey = `${cand.start}:${cand.end}:${cand.replacements.join('|').toLowerCase()}`;
+    if (exactSeen.has(exactKey)) continue;
+    const overlapping = kept.find((k) => cand.start < k.end && cand.end > k.start);
+    if (overlapping) {
+      // If exact same span and same category, merge any unique replacement options into the kept card (up to 4)
+      if (overlapping.start === cand.start && overlapping.end === cand.end && overlapping.type === cand.type && !overlapping.sentenceLevel && !cand.sentenceLevel) {
+        const have = new Set(overlapping.replacements.map((r) => r.trim().toLowerCase()));
+        for (const r of cand.replacements) {
+          if (overlapping.replacements.length >= 4) break;
+          const k = r.trim().toLowerCase();
+          if (!have.has(k)) {
+            have.add(k);
+            overlapping.replacements.push(r);
+          }
+        }
+      }
+      continue;
+    }
+    exactSeen.add(exactKey);
+    kept.push(cand);
+  }
+  return kept.sort((a, b) => a.start - b.start || a.end - b.end);
+}
+
 export function applyRuleSet(prose, original = prose, existingIssues = []) {
-  const issues = existingIssues.map((i) => ({ ...i }));
+  const issues = deduplicateIssues(existingIssues);
   for (const [type, rules] of [
     ['spelling', CLEAR_TYPOS],
     ['grammar', GRAMMAR_RULES],
@@ -209,12 +540,13 @@ export function applyRuleSet(prose, original = prose, existingIssues = []) {
       }
     }
   }
-  for (const alert of findLongSentences(prose)) {
+  const sentenceAlerts = [...findLongSentences(prose), ...findHardSentences(prose)];
+  for (const alert of sentenceAlerts) {
     if (!issues.some((i) => i.start < alert.end && i.end > alert.start)) {
       issues.push(alert);
     }
   }
-  return issues.sort((a, b) => a.start - b.start);
+  return deduplicateIssues(issues);
 }
 
 function protectLatex(text) {
@@ -344,24 +676,7 @@ const ACADEMIC_PAIRS = [
 ];
 
 function splitClauseSoftly(masked) {
-  const clean = masked.trim();
-  if (clean.split(/\s+/).length < 10) return '';
-  const connectors = [
-    [/(,\s+(?:while|whereas|although|wobei|während|obwohl)\s+)/i, (con) => con.replace(/^,\s+/, '')],
-    [/(\s*;\s+)/, () => 'Moreover, '],
-    [/(\s+—\s+|\s+--\s+)/, () => ''],
-  ];
-  for (const [re, leadFn] of connectors) {
-    const m = re.exec(clean);
-    if (!m) continue;
-    const before = clean.slice(0, m.index).trim();
-    const after = clean.slice(m.index + m[0].length).trim();
-    if (before.split(/\s+/).length < 4 || after.split(/\s+/).length < 4) continue;
-    const rawLead = leadFn(m[1]);
-    const sep = rawLead ? `${rawLead.charAt(0).toUpperCase()}${rawLead.slice(1)}${after.charAt(0).toLowerCase()}${after.slice(1)}` : `${after.charAt(0).toUpperCase()}${after.slice(1)}`;
-    return `${before.replace(/[,;:\s]+$/, '')}. ${sep}`;
-  }
-  return '';
+  return splitSentenceGrammatically(masked);
 }
 
 function conciseSentenceTrim(masked) {
@@ -377,10 +692,6 @@ function conciseSentenceTrim(masked) {
     .replace(/\band also\b/gi, 'and')
     .replace(/\bund auch\b/gi, 'sowie');
   if (tight !== clean) return tight;
-  const split = clean.match(/^(.{15,}?),\s+(and|which)\s+(.{12,}[.!?])$/i);
-  if (split) {
-    return `${split[1].trim()}.`;
-  }
   return '';
 }
 

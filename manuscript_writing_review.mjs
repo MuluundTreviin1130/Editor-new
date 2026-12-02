@@ -9,6 +9,7 @@ export function installWritingReview({editor,toggle,canvas,popup,project=()=>'',
   let running=false, pending=null;
   let selectionId=0;
   let currentIssue=null;
+  let activeFilter='';
   const LT_KEY='manuscript.languagetool.public';
   const isPublicLanguageTool=()=>localStorage.getItem(LT_KEY)==='1';
   const setPublicLanguageTool=val=>{
@@ -23,7 +24,7 @@ export function installWritingReview({editor,toggle,canvas,popup,project=()=>'',
   counters.className='review-counts';
   counters.hidden=true;
   counters.setAttribute('role','group');
-  counters.setAttribute('aria-label','Fundstellen der Schreibprüfung');
+  counters.setAttribute('aria-label','Kategorien der Schreibprüfung');
   toggle.after(counters);
   const mirror=document.createElement('div');
   const text=document.createTextNode('');
@@ -31,6 +32,21 @@ export function installWritingReview({editor,toggle,canvas,popup,project=()=>'',
     whiteSpace:'pre-wrap',overflowWrap:'break-word',boxSizing:'border-box'});
   mirror.append(text);
   document.body.append(mirror);
+
+  function syncCounterPressed(){
+    for(const button of counters.children){
+      button.setAttribute('aria-pressed',String(button.dataset.reviewType===activeFilter));
+    }
+  }
+  function setCategoryFilter(type){
+    activeFilter=activeFilter===type?'':type;
+    syncCounterPressed();
+    document.dispatchEvent(new CustomEvent('manuscript-review-filter',{detail:{type:activeFilter}}));
+  }
+  document.addEventListener('manuscript-review-filter-sync',event=>{
+    activeFilter=event.detail?.type||'';
+    syncCounterPressed();
+  });
 
   function redraw() {
     frame=0;
@@ -80,6 +96,7 @@ export function installWritingReview({editor,toggle,canvas,popup,project=()=>'',
     if(!enabled || !editor.value)return;
     timer=setTimeout(()=>{
       toggle.title='Lokale Schreibprüfung läuft';
+      document.dispatchEvent(new CustomEvent('manuscript-review',{detail:{running:true,issues:[],source:editor.value}}));
       pending={id:request,source:editor.value,languagetool:true,usePublic:isPublicLanguageTool()};
       startPending();
     },600);
@@ -99,7 +116,7 @@ export function installWritingReview({editor,toggle,canvas,popup,project=()=>'',
       }
       return;
     }
-    running=false;startPending();
+    if(!data.partial){running=false;startPending();}
     if(data.id!==id || !enabled)return;
     if(data.error) {
       toggle.title='Lokale Schreibprüfung nicht verfügbar';
@@ -112,36 +129,44 @@ export function installWritingReview({editor,toggle,canvas,popup,project=()=>'',
       issue.end<=checkedSource.length && issue.start<issue.end);
     const totals={spelling:0,grammar:0,style:0};
     for(const issue of issues)totals[issue.type]++;
+    if(activeFilter && !totals[activeFilter])activeFilter='';
     toggle.textContent='Schreibprüfung';
     toggle.title='Rot: '+totals.spelling+' Rechtschreibung · Blau: '+totals.grammar+
       ' Grammatik · Ocker: '+totals.style+' Stil. Markierung anklicken.';
     counters.replaceChildren(...Object.entries(appearance).map(([type,scheme])=>{
       const button=document.createElement('button');
       button.type='button';button.dataset.reviewType=type;
-      button.style.color=scheme.color;button.textContent=scheme.short+' '+totals[type];
-      button.title=scheme.label+' ('+totals[type]+') · zur nächsten Fundstelle';
-      button.setAttribute('aria-label',button.title);
+      button.style.color=scheme.color;
+      button.textContent=scheme.label+' '+totals[type];
+      button.title='Alle Vorschläge für '+scheme.label+' ('+totals[type]+') anzeigen';
+      button.setAttribute('aria-label',scheme.label+' ('+totals[type]+')');
+      button.setAttribute('aria-pressed',String(activeFilter===type));
       button.disabled=!totals[type];
-      button.addEventListener('click',()=>jumpToIssue(type));
+      button.addEventListener('click',()=>setCategoryFilter(type));
       return button;
     }));
     counters.hidden=false;
     requestRedraw();
-    document.dispatchEvent(new CustomEvent('manuscript-review',{detail:{issues:issues.map(issue=>({...issue})),source:checkedSource}}));
+    document.dispatchEvent(new CustomEvent('manuscript-review',{detail:{issues:issues.map(issue=>({...issue})),source:checkedSource,filter:activeFilter}}));
   }
   function reveal(issue){
     if(!issue||editor.value!==checkedSource)return;
     currentIssue=issue;
+    closePopup();
     if(rich()?.active){
       rich().focusRange(issue.start,issue.end);
-      const rect=rich().rangeFor(issue.start,issue.end)?.getBoundingClientRect();
-      if(rect)openIssue(issue,rect);
       return;
     }
     editor.focus({preventScroll:true});
     editor.setSelectionRange(issue.start,issue.end);
     requestRedraw();
-    requestAnimationFrame(()=>{redraw();const box=boxes.find(item=>item.issue.start===issue.start&&item.issue.end===issue.end);if(box)openIssue(issue,box);});
+  }
+
+  function focusIssueInSidebar(issue){
+    if(!issue)return;
+    currentIssue=issue;
+    closePopup();
+    document.dispatchEvent(new CustomEvent('manuscript-review-focus',{detail:{issue:{...issue}}}));
   }
 
   function jumpToIssue(type) {
@@ -149,21 +174,8 @@ export function installWritingReview({editor,toggle,canvas,popup,project=()=>'',
     const matches=issues.filter(issue=>issue.type===type);
     const next=matches.find(issue=>issue.start>(currentIssue?.start??editor.selectionStart)) || matches[0];
     if(!next)return;
-    if(rich()?.active){
-      rich().focusRange(next.start,next.end);
-      const rect=rich().rangeFor(next.start,next.end)?.getBoundingClientRect();
-      if(rect)openIssue(next,rect);
-      return;
-    }
-    redraw();
-    const range=document.createRange();
-    range.setStart(text,next.start);range.setEnd(text,next.end);
-    const top=range.getBoundingClientRect().top-mirror.getBoundingClientRect().top;
-    editor.focus({preventScroll:true});
-    editor.setSelectionRange(next.start,next.start);
-    editor.scrollTop=Math.max(0,top-editor.clientHeight/3);
-    requestRedraw();
-    requestAnimationFrame(()=>{redraw();const box=boxes.find(b=>b.issue===next);if(box)openIssue(next,box);});
+    focusIssueInSidebar(next);
+    reveal(next);
   }
   function ensureWorker() {
     if(worker)return;
@@ -207,7 +219,7 @@ export function installWritingReview({editor,toggle,canvas,popup,project=()=>'',
       event.clientX<=right && top<=event.clientY && event.clientY<=bottom);
     const hit=candidates.sort((a,b)=>(a.right-a.left)-(b.right-b.left))[0];
     if(!hit){closePopup();return}
-    openIssue(hit.issue,hit);
+    focusIssueInSidebar(hit.issue);
   }
   async function applyReplacement(source,issue,replacement){
     if(editor.value!==source)return closePopup();
@@ -225,15 +237,29 @@ export function installWritingReview({editor,toggle,canvas,popup,project=()=>'',
     const source=checkedSource;
     currentIssue=issue;
     const heading=document.createElement('strong'), description=document.createElement('p');
-    heading.textContent=appearance[issue.type].label;heading.style.color=appearance[issue.type].color;
+    heading.textContent=issue.sentenceLevel?'Satzprüfung · '+appearance[issue.type].label:appearance[issue.type].label;
+    heading.style.color=appearance[issue.type].color;
     description.textContent=issue.message;
-    popup.replaceChildren(heading,description,...issue.replacements.map(replacement=>{
+    const repButtons=(issue.replacements||[]).map(replacement=>{
       const button=document.createElement('button');
       button.type='button';
       button.textContent=replacement||'Stelle entfernen';
       button.addEventListener('click',()=>applyReplacement(source,issue,replacement));
       return button;
-    }));
+    });
+    popup.replaceChildren(heading,description,...repButtons);
+    if(issue.sentenceLevel||!repButtons.length){
+      const rewriteBtn=document.createElement('button');
+      rewriteBtn.type='button';
+      rewriteBtn.textContent='Satz überarbeiten';
+      rewriteBtn.addEventListener('click',()=>{
+        closePopup();
+        if(rich()?.active)rich().focusRange(issue.start,issue.end);
+        else{editor.focus({preventScroll:true});editor.setSelectionRange(issue.start,issue.end);}
+        document.getElementById('open-style')?.click();
+      });
+      popup.append(rewriteBtn);
+    }
     for(const [label,action] of [['Weiter',()=>jumpToIssue(issue.type)],['Verwerfen',()=>{
       const ignored=dismissed();ignored.add(signature(source,issue));
       try{localStorage.setItem(dismissKey(),JSON.stringify([...ignored]));}catch{description.textContent='Verwerfen konnte nicht gespeichert werden.';return;}
@@ -269,7 +295,7 @@ export function installWritingReview({editor,toggle,canvas,popup,project=()=>'',
     const n=rich().offsetAt(pos.startContainer,pos.startOffset);
     if(n==null)return;
     const issue=issues.find(i=>i.start<=n && n<i.end);
-    if(issue){const rect=rich().rangeFor(issue.start,issue.end)?.getBoundingClientRect();if(rect)openIssue(issue,rect);}
+    if(issue)focusIssueInSidebar(issue);
   };
   wordProseEl?.addEventListener('click',openRichIssueAtPoint);
   wordProseEl?.addEventListener('dblclick',openRichIssueAtPoint);
@@ -279,5 +305,5 @@ export function installWritingReview({editor,toggle,canvas,popup,project=()=>'',
     try{localStorage.setItem(dismissKey(),JSON.stringify([...ignored]));}catch{return;}
     schedule();
   }
-  return {schedule,inspect,redraw:requestRedraw,reveal,dismiss,applyReplacement,isPublicLanguageTool,setPublicLanguageTool,current:()=>issues.slice()};
+  return {schedule,inspect,redraw:requestRedraw,reveal,dismiss,applyReplacement,setCategoryFilter,focusIssueInSidebar,isPublicLanguageTool,setPublicLanguageTool,current:()=>issues.slice()};
 }

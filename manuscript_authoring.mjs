@@ -36,6 +36,12 @@ export function writingSignature(text) {
   return JSON.stringify([anchors.sort(), numbers(text),units.sort(),negation.length]);
 }
 
+function compatibleRewrite(orig, next) {
+  const cites = (s) => (s.match(/\\(?:[a-zA-Z]*cite[a-zA-Z]*|ref|eqref|autoref)\*?(?:\[[^\]]*\])*\{[^{}]*\}/g) || []).sort().join('|');
+  const maths = (s) => (s.match(/\$[^$\n]+\$/g) || []).sort().join('|');
+  return cites(orig) === cites(next) && maths(orig) === maths(next) && JSON.stringify(numbers(orig)) === JSON.stringify(numbers(next));
+}
+
 function latexText(text) {
   const escaped = {
     '\\': '\\textbackslash{}', '~': '\\textasciitilde{}', '^': '\\textasciicircum{}',
@@ -149,10 +155,25 @@ export function installAuthoring({editor, hint, isSaved, citationKeys, addCitati
     let snapshot;
     try { snapshot = await editorSnapshot(); }
     catch (error) { hint(error.message); return; }
-    const selection = snapshot.source.slice(snapshot.start, snapshot.end);
-    const excerpt = selection.trim();
+    let selection = snapshot.source.slice(snapshot.start, snapshot.end);
+    let excerpt = selection.trim();
+    if (!excerpt && feature === 'style' && snapshot.source) {
+      // Auto-select enclosing sentence at cursor so "Stil überarbeiten" works with a single click
+      const pos = Math.max(0, Math.min(snapshot.start, snapshot.source.length));
+      const before = snapshot.source.slice(Math.max(0, pos - 400), pos);
+      const after = snapshot.source.slice(pos, Math.min(snapshot.source.length, pos + 400));
+      const sOff = Math.max(before.lastIndexOf('\n\n'), before.lastIndexOf('. '), before.lastIndexOf('! '), before.lastIndexOf('? '));
+      const start = Math.max(0, pos - 400) + (sOff >= 0 ? sOff + 2 : 0);
+      const eMatch = /[.!?](?:\s|$)|\n\n/.exec(after);
+      const end = eMatch ? pos + eMatch.index + (eMatch[0] === '\n\n' ? 0 : 1) : pos + after.length;
+      if (end > start + 10) {
+        snapshot = { ...snapshot, start, end };
+        selection = snapshot.source.slice(start, end);
+        excerpt = selection.trim();
+      }
+    }
     if ((feature !== 'translation' && !excerpt) || excerpt.length > 6000) {
-      hint('Bitte im '+(word?'Word-Dokument':'Text')+' einen Ausschnitt mit bis zu 6000 Zeichen markieren.');
+      hint('Bitte im '+(word?'Word-Dokument':'Text')+' einen Satz oder Absatz markieren (bis zu 6000 Zeichen).');
       return;
     }
     if (feature === 'style' && /\n[ \t]*\n/.test(excerpt)) {
@@ -341,7 +362,6 @@ export function installAuthoring({editor, hint, isSaved, citationKeys, addCitati
     preview.replaceChildren();
     status.textContent = '';
     if (feature === 'style') {
-      const signature = writingSignature(excerpt);
       const seen = new Set([excerpt]);
       const local = buildLocalStyleVariants(excerpt);
       const merged = {
@@ -351,9 +371,9 @@ export function installAuthoring({editor, hint, isSaved, citationKeys, addCitati
       };
       for (const [key,label] of [['concise','Straffer'],['plain','Verständlicher'],['academic','Wissenschaftlich nüchtern']]) {
         const rawText = typeof merged[key] === 'string' ? merged[key].trim() : '';
-        const candidate = rawText && !seen.has(rawText) && writingSignature(rawText) === signature
+        const candidate = rawText && !seen.has(rawText) && compatibleRewrite(excerpt, rawText)
           ? rawText
-          : (typeof local[key] === 'string' && !seen.has(local[key].trim()) && writingSignature(local[key].trim()) === signature ? local[key].trim() : '');
+          : (typeof local[key] === 'string' && !seen.has(local[key].trim()) && compatibleRewrite(excerpt, local[key].trim()) ? local[key].trim() : '');
         if (!candidate) continue;
         seen.add(candidate);
         showWording(label,candidate,snapshot);
@@ -555,6 +575,56 @@ export function installAuthoring({editor, hint, isSaved, citationKeys, addCitati
       gitButton.disabled = !isSaved() || !!data.note;
     } catch(error) { if(ticket===gitTicket) gitStatus.textContent = error.message; }
   }
+  let repoBar=github.querySelector('.gh-repo-bar');
+  let repoSelect=null, importTplBtn=null;
+  if(!word&&!repoBar){
+    repoBar=document.createElement('div');
+    repoBar.className='gh-repo-bar';
+    const repoLbl=document.createElement('label');
+    repoLbl.textContent='Repository';
+    repoLbl.htmlFor='github-repo-select';
+    repoSelect=document.createElement('select');
+    repoSelect.id='github-repo-select';
+    repoSelect.setAttribute('aria-label','GitHub Repository auswählen');
+    importTplBtn=control('Vorlagen (.zip) aus Repo laden',()=>{
+      const picked=repoSelect.value||'';
+      github.close();
+      window.manuscriptShell?.dialogs?.importGitHubTemplates?.(picked);
+    });
+    repoBar.append(repoLbl,repoSelect,importTplBtn);
+    byId('github-target')?.after(repoBar);
+    repoSelect.addEventListener('change',async()=>{
+      const chosen=repoSelect.value;
+      if(!chosen)return;
+      gitStatus.textContent=`Wechsle zu ${chosen} …`;
+      try{
+        await request('/github/select-repo','select-github-repo',{repository:chosen});
+        document.dispatchEvent(new CustomEvent('manuscript-connections-changed'));
+        await loadBranches(true);
+      }catch(error){gitStatus.textContent=error.message;}
+    });
+  }
+  async function loadRepositories(){
+    if(word||!repoSelect)return;
+    try{
+      const data=await request('/github/repos');
+      const repos=data.repos||[];
+      repoSelect.replaceChildren();
+      if(!repos.length){
+        repoSelect.add(new Option(data.current||'Kein Repository gefunden',data.current||''));
+        return;
+      }
+      for(const r of repos){
+        const label=r.fullName+(r.private?' (privat)':'');
+        repoSelect.add(new Option(label,r.fullName));
+      }
+      if(data.current&&repos.some(r=>r.fullName===data.current)){
+        repoSelect.value=data.current;
+      }else if(repos[0]){
+        repoSelect.value=repos[0].fullName;
+      }
+    }catch{}
+  }
   async function loadBranches(force) {
     const ticket=++gitTicket;
     gitPreview=null;
@@ -566,7 +636,12 @@ export function installAuthoring({editor, hint, isSaved, citationKeys, addCitati
       if (!github.open || ticket!==gitTicket) return;
       branches=result;
       byId('github-target').textContent=branches.repository+' · '+branches.from;
-      if(!branches.branches.includes(selectedBranch))selectedBranch='';
+      if(repoSelect&&branches.repository&&[...repoSelect.options].some(o=>o.value===branches.repository)){
+        repoSelect.value=branches.repository;
+      }
+      if(!branches.branches.includes(selectedBranch)){
+        selectedBranch=branches.default||branches.branches[0]||'';
+      }
       selection.textContent=selectedBranch?'Zielbranch '+selectedBranch:'Zielbranch auswählen';
       renderBranches();
       filter.disabled=refresh.disabled=false;
@@ -581,6 +656,7 @@ export function installAuthoring({editor, hint, isSaved, citationKeys, addCitati
     selectedBranch='';
     filter.value=''; selection.textContent='Zielbranch auswählen'; byId('github-files').replaceChildren();
     github.showModal();
+    await loadRepositories();
     loadBranches(false);
   });
   filter.addEventListener('input',renderBranches);
@@ -597,6 +673,7 @@ export function installAuthoring({editor, hint, isSaved, citationKeys, addCitati
       const payload={branch:gitPreview.branch,revision:gitPreview.revision,message:message.value};
       const result = word ? await word.git('push',payload) : await request('/github/push','publish-manuscript',payload);
       gitStatus.textContent = 'Commit '+result.commit+' liegt auf '+result.repository+' · '+result.branch+'.';
+      document.dispatchEvent(new CustomEvent('manuscript-connections-changed'));
     } catch(error) { gitStatus.textContent = error.message; }
     finally {
       gitPreview=null;publishing=false;filter.disabled=refresh.disabled=false;

@@ -1,4 +1,4 @@
-\documentclass[preprint,12pt,times,numbers]{elsarticle}
+\documentclass[5p,12pt,times,numbers]{elsarticle}
 \usepackage[a4paper,margin=20mm]{geometry}
 
 \usepackage[utf8]{inputenc}
@@ -299,6 +299,8 @@ heat and biomass CHP is held fixed at reference-year levels because no further e
 heat from waste incineration or industrial sources will be available
 \cite{EnableDHC2025Vienna}. Hence, technology-specific DH expansion is driven by the design vectors in our model.
 
+\mbox{}
+
 We compare two supply scopes for the same demand: In the
 municipal scope, renewable energy sources are modelled such as capacity can only be procured inside the administrative boundaries of the city. In the extended regional supply scope, renewable
 generation in the two neighbouring NUTS-3 regions can additionally be procured.
@@ -461,9 +463,12 @@ correlation $\rho$ and mean absolute error (MAE) per scope.
 
 \begin{table}[!htbp]
 \centering
+\begin{minipage}{\linewidth}
+\raggedright
 \caption{Surrogate accuracy using the same capacity ranges in both scopes
 (96 candidates per scope).}
 \label{tab:surrogate}
+\end{minipage}
 \scriptsize
 \setlength{\tabcolsep}{3pt}
 \begin{tabular}{@{}llrrr@{}}
@@ -503,7 +508,7 @@ SSP2-PkBudg650 background by SSP2-NPi (weaker global decarbonisation) and
 SSP2-PkBudg1000 while keeping the foreground inventory. Because the
 capacities are fixed, these runs measure the operational and environmental
 robustness of the selected portfolios; they are not a redesign under perfect
-foresight.}
+foresight. }
 
 \subsection{Implementation}
 
@@ -520,7 +525,7 @@ dispatch, its events and its coefficient set.
 
 \subsection{Objective minimization of the two scopes}
 
-Fig.~\ref{fig:geometry} shows the two evaluated Pareto fronts in the three-dimensional
+Fig.~\ref{fig:geometry} depict the two evaluated Pareto fronts in the three-dimensional
 objective space and the shared normalised triangle.
 The ranges of the objectives are: 1.85--5.52\,bn\,EUR/a, 7.7--250\,GWh and
 164--336\,kPt for the regional scope; 2.05--5.28\,bn\,EUR/a, 19.4--306\,GWh
@@ -529,7 +534,7 @@ cost--ENS trade-off: cost rises from about 2 to more than 5\,bn\,EUR/a as
 ENS falls from 250\,GWh to below 20\,GWh. EF is only weakly coupled to cost
 (Spearman correlation 0.27 regional, 0.18 municipal)
 and negatively coupled to ENS ($-0.59$ and $-0.39$). Hence, designs that reduce
-ENS require more infrastructure and therefore require a higher EF.
+ENS require more infrastructure and consequently require a elevated EF.
 
 \begin{figure}[!htbp]
   \centering
@@ -550,6 +555,8 @@ for 3.0\,bn\,EUR/a the values are 59 and 110\,GWh; for 3.5\,bn\,EUR/a 12 and
 the municipal scope, 19.4\,GWh, requires 4.9\,bn\,EUR/a; the regional scope
 reaches 7.7\,GWh at 3.7\,bn\,EUR/a. The regional cost advantage thus increases toward
 designs with the lowest ENS.
+
+\mbox{}
 
 \begin{figure}[!htbp]
   \centering

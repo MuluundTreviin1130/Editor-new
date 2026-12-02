@@ -281,22 +281,64 @@ export async function searchZoteroWeb(query) {
   }
 }
 
+function parseZoteroCreators(authorStr) {
+  return String(authorStr || '')
+    .split(/\s+and\s+|,\s*(?=[A-ZÄÖÜ])|;\s*/i)
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .slice(0, 12)
+    .map((name) => {
+      const parts = name.split(/\s+/);
+      if (parts.length >= 2) {
+        return {
+          creatorType: 'author',
+          firstName: parts.slice(0, -1).join(' '),
+          lastName: parts[parts.length - 1],
+        };
+      }
+      return { creatorType: 'author', name };
+    });
+}
+
 export async function saveZoteroWeb(sourcePath, items = []) {
   const apiKey = getSecret('zotero_key');
   const userId = getSecret('zotero_user');
   const list = Array.isArray(items) ? items : [];
-  if (!list.length) return { saved: 0, target: 'none' };
+  if (!list.length) return { saved: 0, target: 'none', zoteroConnected: Boolean(apiKey && userId) };
 
   if (apiKey && userId) {
     const prefix = userId.startsWith('groups/') ? userId : `users/${userId}`;
-    const payload = list.map((item) => ({
-      itemType: 'journalArticle',
-      title: String(item.title || item.url || 'Quelle'),
-      url: String(item.url || ''),
-      DOI: String(item.doi || ''),
-      publicationTitle: String(item.source || item.venue || ''),
-      date: String(item.year || item.date || ''),
-    }));
+    const payload = list.map((item) => {
+      const itemType =
+        item.type === 'book'
+          ? 'book'
+          : item.type === 'conference'
+            ? 'conferencePaper'
+            : item.type === 'preprint'
+              ? 'preprint'
+              : item.type === 'chapter'
+                ? 'bookSection'
+                : 'journalArticle';
+      const entry = {
+        itemType,
+        title: String(item.title || item.url || 'Quelle'),
+        creators: parseZoteroCreators(item.authors || item.author || item.creator || ''),
+        url: String(item.url || ''),
+        DOI: String(item.doi || ''),
+        date: String(item.year || item.date || ''),
+      };
+      if (itemType === 'book') {
+        entry.publisher = String(item.publisher || item.source || item.venue || '');
+      } else if (itemType === 'conferencePaper') {
+        entry.proceedingsTitle = String(item.journal || item.source || item.venue || '');
+        if (item.publisher) entry.publisher = String(item.publisher);
+      } else if (itemType === 'preprint') {
+        entry.repository = String(item.journal || item.source || 'Preprint');
+      } else {
+        entry.publicationTitle = String(item.journal || item.source || item.venue || '');
+      }
+      return entry;
+    });
     const res = await fetch(`https://api.zotero.org/${prefix}/items`, {
       method: 'POST',
       headers: {
@@ -307,7 +349,7 @@ export async function saveZoteroWeb(sourcePath, items = []) {
       body: JSON.stringify(payload),
     });
     if (res.ok) {
-      return { saved: list.length, target: 'zotero-web' };
+      return { saved: list.length, target: 'zotero-web', zoteroConnected: true };
     }
   }
 
@@ -327,7 +369,12 @@ export async function saveZoteroWeb(sourcePath, items = []) {
       importMetadataToBib(sourcePath, item);
       added++;
     }
-    return { saved: added, target: 'bibtex', note: 'In references.bib gespeichert (Zotero Web API nicht konfiguriert).' };
+    return {
+      saved: added,
+      target: 'bibtex',
+      zoteroConnected: false,
+      note: 'In references.bib gespeichert (für direkten Zotero-Cloud-Sync oben Zotero API-Key & User-ID verbinden).',
+    };
   }
 
   throw new Error('Zotero ist nicht verbunden (ZOTERO_API_KEY / ZOTERO_USER_ID fehlt).');
@@ -386,7 +433,17 @@ export function buildBibKey({ author = '', year = '', title = '' }, existingKeys
 }
 
 export function formatBibtexEntry(meta, existingKeys = new Set()) {
-  const type = meta.type || (meta.venue && /conference|proceedings|symposium/i.test(meta.venue) ? 'inproceedings' : 'article');
+  const rawType = String(meta.type || '').toLowerCase();
+  const type =
+    rawType === 'book'
+      ? 'book'
+      : rawType === 'conference' || rawType === 'inproceedings'
+        ? 'inproceedings'
+        : rawType === 'chapter'
+          ? 'incollection'
+          : meta.venue && /conference|proceedings|symposium/i.test(meta.venue)
+            ? 'inproceedings'
+            : 'article';
   const bibkey = meta.bibkey || buildBibKey(meta, existingKeys);
   const lines = [`@${type}{${bibkey},`];
   const push = (field, val) => {
@@ -395,7 +452,8 @@ export function formatBibtexEntry(meta, existingKeys = new Set()) {
   };
   push('author', meta.author || meta.creator);
   push('title', meta.title);
-  push(type === 'inproceedings' ? 'booktitle' : 'journal', meta.venue || meta.journal || meta.source);
+  push(type === 'inproceedings' || type === 'incollection' ? 'booktitle' : 'journal', meta.journal || meta.venue || meta.source);
+  push('publisher', meta.publisher);
   push('year', meta.year || meta.date);
   push('volume', meta.volume);
   push('number', meta.issue);
@@ -504,8 +562,10 @@ export function importMetadataToBib(sourcePath, meta) {
   const saved = appendEntryToBib(sourcePath, {
     type: meta.type || '',
     title: meta.title || 'Quelle',
-    author: meta.authors || meta.creator || '',
-    venue: meta.venue || meta.source || '',
+    author: meta.authors || meta.author || meta.creator || '',
+    journal: meta.journal || '',
+    venue: meta.venue || meta.journal || meta.source || '',
+    publisher: meta.publisher || '',
     year: meta.year || meta.date || '',
     doi: meta.doi || '',
     url: meta.url || '',

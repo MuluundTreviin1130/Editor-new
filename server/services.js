@@ -9,6 +9,8 @@ const PEOPLE_FILE = path.join(ROOT, 'manuscript_people.json');
 
 const KEY_MAP = {
   gemini: 'GEMINI_API_KEY',
+  openrouter: 'OPENROUTER_API_KEY',
+  openrouter_model: 'MANUSCRIPT_OPENROUTER_MODEL',
   openai: 'OPENAI_API_KEY',
   anthropic: 'ANTHROPIC_API_KEY',
   claude: 'ANTHROPIC_API_KEY',
@@ -18,9 +20,26 @@ const KEY_MAP = {
   perplexity: 'PERPLEXITY_API_KEY',
   cursor: 'CURSOR_API_KEY',
   scopus: 'SCOPUS_API_KEY',
+  openalex: 'OPENALEX_API_KEY',
   slack: 'SLACK_WEBHOOK_URL',
   webhook: 'TEAM_WEBHOOK_URL',
+  todoist: 'TODOIST_API_TOKEN',
   github: 'GITHUB_TOKEN',
+  github_client_id: 'GITHUB_CLIENT_ID',
+  github_client_secret: 'GITHUB_CLIENT_SECRET',
+  todoist_client_id: 'TODOIST_CLIENT_ID',
+  todoist_client_secret: 'TODOIST_CLIENT_SECRET',
+  slack_client_id: 'SLACK_CLIENT_ID',
+  slack_client_secret: 'SLACK_CLIENT_SECRET',
+  dropbox: 'DROPBOX_ACCESS_TOKEN',
+  dropbox_client_id: 'DROPBOX_CLIENT_ID',
+  dropbox_client_secret: 'DROPBOX_CLIENT_SECRET',
+  onedrive: 'ONEDRIVE_ACCESS_TOKEN',
+  onedrive_client_id: 'ONEDRIVE_CLIENT_ID',
+  onedrive_client_secret: 'ONEDRIVE_CLIENT_SECRET',
+  nextcloud_url: 'NEXTCLOUD_WEBDAV_URL',
+  nextcloud_user: 'NEXTCLOUD_USERNAME',
+  nextcloud_password: 'NEXTCLOUD_APP_PASSWORD',
   zotero_key: 'ZOTERO_API_KEY',
   zotero_user: 'ZOTERO_USER_ID',
   ollama_host: 'OLLAMA_HOST',
@@ -33,6 +52,11 @@ const KEY_MAP = {
   languagetool_url: 'MANUSCRIPT_LANGUAGETOOL',
 };
 
+const SECRET_ALIASES = {
+  ollama_model: ['MANUSCRIPT_OLLAMA_MODEL', 'OLLAMA_MODEL'],
+  ollama_host: ['OLLAMA_HOST', 'OLLAMA_URL'],
+};
+
 const URL_PROVIDERS = {
   slack: { slackOnly: true, allowLoopback: false },
   webhook: { httpsOnly: true, allowLoopback: false },
@@ -40,7 +64,49 @@ const URL_PROVIDERS = {
   llm_base_url: { allowLoopback: true },
   libretranslate_url: { allowLoopback: true },
   languagetool_url: { allowLoopback: true },
+  nextcloud_url: { httpsOnly: true, allowLoopback: true },
 };
+
+export function loadDotEnv(envPath = path.join(ROOT, '.env'), { override = false } = {}) {
+  const loaded = {};
+  if (!envPath || !fs.existsSync(envPath)) return loaded;
+  let raw = '';
+  try {
+    raw = fs.readFileSync(envPath, 'utf8');
+  } catch {
+    return loaded;
+  }
+  for (const rawLine of raw.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith('#')) continue;
+    const cleaned = line.startsWith('export ') ? line.slice(7).trim() : line;
+    const eq = cleaned.indexOf('=');
+    if (eq <= 0) continue;
+    const key = cleaned.slice(0, eq).trim();
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) continue;
+    let value = cleaned.slice(eq + 1).trim();
+    if (
+      (value.startsWith('"') && value.endsWith('"') && value.length >= 2) ||
+      (value.startsWith("'") && value.endsWith("'") && value.length >= 2)
+    ) {
+      const quote = value[0];
+      value = value.slice(1, -1);
+      if (quote === '"') {
+        value = value.replace(/\\n/g, '\n').replace(/\\r/g, '\r').replace(/\\"/g, '"');
+      }
+    } else {
+      const hashIdx = value.search(/\s+#/);
+      if (hashIdx >= 0) value = value.slice(0, hashIdx).trim();
+    }
+    loaded[key] = value;
+    if (override || process.env[key] === undefined) {
+      process.env[key] = value;
+    }
+  }
+  return loaded;
+}
+
+loadDotEnv();
 
 // Server-side in-memory store for runtime-configured keys (never written in plaintext to repo files)
 const runtimeKeys = new Map();
@@ -60,9 +126,17 @@ function writeJson(filePath, data) {
 
 export function getSecret(name) {
   const key = String(name || '').toLowerCase();
-  const envName = KEY_MAP[key] || String(name || '');
-  if (runtimeKeys.has(envName)) return runtimeKeys.get(envName);
-  if (process.env[envName]) return process.env[envName];
+  const candidates = SECRET_ALIASES[key] || [KEY_MAP[key] || String(name || '')];
+  for (const envName of candidates) {
+    if (runtimeKeys.has(envName)) {
+      const val = String(runtimeKeys.get(envName) || '').trim();
+      if (val) return val;
+    }
+  }
+  for (const envName of candidates) {
+    const val = String(process.env[envName] || '').trim();
+    if (val) return val;
+  }
   return '';
 }
 
@@ -71,6 +145,15 @@ export function saveSecret(provider, value) {
   const envName = KEY_MAP[key];
   if (!envName) throw new Error('Unbekannter Anbieter.');
   let clean = String(value || '').trim();
+  if (
+    (clean.startsWith('"') && clean.endsWith('"') && clean.length >= 2) ||
+    (clean.startsWith("'") && clean.endsWith("'") && clean.length >= 2)
+  ) {
+    clean = clean.slice(1, -1).trim();
+  }
+  if (!URL_PROVIDERS[key] && /^bearer\s+/i.test(clean)) {
+    clean = clean.replace(/^bearer\s+/i, '').trim();
+  }
   if (clean && URL_PROVIDERS[key]) {
     clean = validateServiceUrl(clean, URL_PROVIDERS[key]);
   }
@@ -240,29 +323,205 @@ export async function searchOrcid(query) {
   }
 }
 
-export async function searchSynonymsRemote(word, lang = 'en') {
+function extractContextWord(str, fromEnd = false) {
+  const words = String(str || '').match(/[A-Za-zÄÖÜäöüß'-]+/g) || [];
+  if (!words.length) return '';
+  return (fromEnd ? words[words.length - 1] : words[0]).toLowerCase();
+}
+
+function matchCasing(sourceWord, candidate) {
+  if (!sourceWord || !candidate) return candidate;
+  if (sourceWord === sourceWord.toUpperCase() && sourceWord.length > 1) return candidate.toUpperCase();
+  if (/^[A-ZÄÖÜ]/.test(sourceWord)) return candidate.charAt(0).toUpperCase() + candidate.slice(1);
+  return candidate;
+}
+
+// Inflect & validate synonyms against immediate sentence context so case/tense/article errors are prevented.
+export function adaptSynonymToGrammar(candidate, sourceWord, lang = 'en', context = {}) {
+  let cand = String(candidate || '').trim();
+  const src = String(sourceWord || '').trim();
+  if (!cand || !src) return '';
+  const prevWord = extractContextWord(context.before, true);
+  const lowSrc = src.toLowerCase();
+  const lowCand = cand.toLowerCase();
+
+  if (lang === 'de') {
+    const srcCap = /^[A-ZÄÖÜ]/.test(src);
+    const candCap = /^[A-ZÄÖÜ]/.test(cand);
+    const atSentenceStart = !context.before || /[.!?:]\s*$/.test(String(context.before).trim());
+
+    // Prevent mixing nouns with non-nouns mid-sentence
+    if (!atSentenceStart && srcCap !== candCap) return '';
+
+    // German adjective / participle declension matching (-en, -er, -es, -em, -e)
+    if (!srcCap) {
+      const adjEnd = /(em|en|er|es|e)$/.exec(lowSrc);
+      const nextWordRaw = String(context.after || '').trim().match(/^[A-Za-zÄÖÜäöüß-]+/)?.[0] || '';
+      const beforeNoun = /^[A-ZÄÖÜ]/.test(nextWordRaw);
+      const afterDetOrPrep = /^(?:ein|eine|einen|einem|einer|eines|der|die|das|den|dem|des|diesen|diesem|dieser|dieses|keinen|keinem|keiner|vielen|mehreren|allen|seinen|ihren|unseren|mit|von|bei|aus|nach|zu|für|über|unter|durch|ohne|sehr|besonders|extrem|stark|deutlich)$/.test(prevWord);
+      const verbPast = !beforeNoun && !afterDetOrPrep ? /te(n|st|t)?$/.exec(lowSrc) : null;
+      const isAttributiveAdj = Boolean(adjEnd && (adjEnd[1] !== 'en' || beforeNoun || afterDetOrPrep));
+      if (isAttributiveAdj && !verbPast) {
+        const suffix = adjEnd[1];
+        if (!lowCand.endsWith(suffix)) {
+          // Only inflect uninflected base adjective lemmas (not verbs ending in -en)
+          if (!/(?:en|ern|eln)$/.test(lowCand) && lowCand.length >= 3) {
+            cand = lowCand.endsWith('e') ? cand + suffix.slice(1) : cand + suffix;
+          } else if (suffix === 'e' || suffix === 'er' || suffix === 'es' || suffix === 'em') {
+            // Candidate ends in -en while source is -e/-er/-es/-em (mismatch, likely infinitive or wrong case)
+            return '';
+          }
+        }
+      } else if (/t$/.test(lowSrc) && /(?:en)$/.test(lowCand) && lowCand.length >= 5) {
+        // 3rd person singular / past participle heuristic: e.g. "zeigt" -> "belegen" -> "belegt"
+        const stem = cand.slice(0, -2);
+        cand = /[dt]$/.test(stem) ? `${stem}et` : `${stem}t`;
+      } else if (verbPast && /en$/.test(lowCand) && lowCand.length >= 5) {
+        const stem = cand.slice(0, -2);
+        cand = `${stem}${verbPast[0]}`;
+      }
+    } else {
+      // German noun case / plural agreement checks (avoid obvious Kasus/Genus clashes)
+      const isGenSg = /^(?:des|eines|dieses|jenes|welches|meines|seines|ihres|unseres)$/.test(prevWord);
+      const isDatPl = /^(?:den|diesen|allen|vielen|einigen|mehreren|beiden)$/.test(prevWord) && /n$/.test(lowSrc);
+      const isFemArt = /^(?:die|eine|einer|dieser|jener|welcher|ihrer|seiner)$/.test(prevWord) && !isGenSg;
+      const isMascArt = /^(?:der|ein|einen|diesen)$/.test(prevWord);
+      const isNeutArt = /^(?:das|einem|dem|des)$/.test(prevWord);
+      const candClearlyFem = /(?:ung|heit|keit|schaft|tion|sion|tät|ik|enz|anz|ie|e)$/.test(lowCand);
+      const srcClearlyFem = /(?:ung|heit|keit|schaft|tion|sion|tät|ik|enz|anz)$/.test(lowSrc);
+      const candClearlyMascNeut = /(?:ismus|ling|ner|ment|tum|stieg|gang|fall|bau|wert|grad|teil|punkt|raum|druck)$/.test(lowCand);
+      if (isNeutArt && !srcClearlyFem && candClearlyFem && prevWord === 'das') return '';
+      if (isMascArt && prevWord === 'einen' && /(?:ung|heit|keit|schaft|tion|sion|tät|ik|enz|anz)$/.test(lowCand)) return '';
+      if (isFemArt && srcClearlyFem && candClearlyMascNeut) return '';
+      if (isGenSg && /(?:s|es)$/.test(lowSrc) && !/(?:s|es|x|z|ß)$/.test(lowCand) && !candClearlyFem) {
+        cand = /[dt]$/.test(lowCand) ? `${cand}es` : `${cand}s`;
+      } else if (isDatPl && !/n$/.test(lowCand) && /e$/.test(lowCand)) {
+        cand = `${cand}n`;
+      }
+    }
+    return matchCasing(src, cand);
+  }
+
+  // English grammatical inflection & article agreement
+  if (prevWord === 'a' && /^[aeiou]/i.test(lowCand) && !/^(?:uni|use|eu|one)/i.test(lowCand)) {
+    return '';
+  }
+  if (prevWord === 'an' && !/^[aeiouh]/i.test(lowCand)) {
+    return '';
+  }
+
+  if (/ing$/i.test(lowSrc) && !/ing$/i.test(lowCand) && lowCand.length >= 3) {
+    if (/ie$/i.test(lowCand)) cand = `${cand.slice(0, -2)}ying`;
+    else if (/e$/i.test(lowCand) && !/ee$/i.test(lowCand)) cand = `${cand.slice(0, -1)}ing`;
+    else cand = `${cand}ing`;
+  } else if (/ed$/i.test(lowSrc) && !/ed$/i.test(lowCand) && !/(?:ly|ion|ment|ness|ity|al|ic|ous|ive)$/i.test(lowCand) && lowCand.length >= 3) {
+    if (/e$/i.test(lowCand)) cand = `${cand}d`;
+    else if (/[^aeiou]y$/i.test(lowCand)) cand = `${cand.slice(0, -1)}ied`;
+    else cand = `${cand}ed`;
+  } else if (/(?:es|s)$/i.test(lowSrc) && !/(?:ss|us|is|ous|ics)$/i.test(lowSrc) && !/s$/i.test(lowCand) && !/(?:ly|al|ic|ive|ous|ed|ing)$/i.test(lowCand) && lowCand.length >= 3) {
+    if (/(?:s|x|z|ch|sh)$/i.test(lowCand)) cand = `${cand}es`;
+    else if (/[^aeiou]y$/i.test(lowCand)) cand = `${cand.slice(0, -1)}ies`;
+    else cand = `${cand}s`;
+  } else if (/ly$/i.test(lowSrc) && !/ly$/i.test(lowCand)) {
+    return '';
+  }
+
+  return matchCasing(src, cand);
+}
+
+export async function searchSynonymsRemote(word, lang = 'en', context = {}) {
   const q = String(word || '').trim();
   if (!q) return [];
+  const lowerQ = q.toLowerCase();
   try {
     if (lang === 'de') {
-      const data = await fetchJson(
-        `https://www.openthesaurus.de/synonyme/search?q=${encodeURIComponent(q)}&format=application/json`
-      );
+      const fetchOt = async (term) =>
+        fetchJson(`https://www.openthesaurus.de/synonyme/search?q=${encodeURIComponent(term)}&format=application/json`).catch(() => ({ synsets: [] }));
+      let data = await fetchOt(q);
+      if (!data?.synsets?.length && q.length >= 5) {
+        const lemmaGuesses = [];
+        const mAdj = /^([A-Za-zÄÖÜäöüß-]{3,}?)(em|en|er|es|e)$/.exec(q);
+        if (mAdj) lemmaGuesses.push(mAdj[1]);
+        if (/te(n|st|t)?$/.test(q)) lemmaGuesses.push(q.replace(/te(n|st|t)?$/, 'en'));
+        else if (/et$/.test(q)) lemmaGuesses.push(q.replace(/et$/, 'en'));
+        else if (/t$/.test(q)) lemmaGuesses.push(q.replace(/t$/, 'en'));
+        if (/^[A-ZÄÖÜ]/.test(q) && /(?:en|es|n|s)$/.test(q)) {
+          lemmaGuesses.push(q.replace(/(?:en|es|n|s)$/, ''));
+        }
+        for (const guess of [...new Set(lemmaGuesses)].filter((g) => g.length >= 3 && g !== q)) {
+          const alt = await fetchOt(guess);
+          if (alt?.synsets?.length) {
+            data = alt;
+            break;
+          }
+        }
+      }
+      const seen = new Set([lowerQ]);
       const words = [];
       for (const set of data.synsets || []) {
         for (const term of set.terms || []) {
-          if (term.term && term.term.toLowerCase() !== q.toLowerCase()) {
-            words.push({ word: term.term, meaning: 'OpenThesaurus' });
-          }
+          const raw = String(term.term || '').replace(/\s*\([^)]*\)\s*/g, ' ').trim();
+          if (!raw || raw.includes(' ')) continue;
+          const adapted = adaptSynonymToGrammar(raw, q, 'de', context);
+          if (!adapted) continue;
+          const low = adapted.toLowerCase();
+          if (seen.has(low)) continue;
+          seen.add(low);
+          words.push({
+            word: adapted,
+            meaning: 'OpenThesaurus (grammatikalisch angepasst)',
+            source: 'openthesaurus',
+          });
         }
       }
       return words.slice(0, 12);
     }
-    const data = await fetchJson(`https://api.datamuse.com/words?ml=${encodeURIComponent(q)}&max=12`);
-    return (Array.isArray(data) ? data : []).map((d) => ({
-      word: d.word,
-      meaning: (d.tags || []).join(', '),
-    }));
+
+    const lc = extractContextWord(context.before, true);
+    const rc = extractContextWord(context.after, false);
+    const params = new URLSearchParams({ ml: q, md: 'p', max: '16' });
+    if (lc) params.set('lc', lc);
+    if (rc) params.set('rc', rc);
+
+    const [ctxList, strictList] = await Promise.all([
+      fetchJson(`https://api.datamuse.com/words?${params.toString()}`).catch(() => []),
+      fetchJson(`https://api.datamuse.com/words?rel_syn=${encodeURIComponent(q)}&md=p&max=14`).catch(() => []),
+    ]);
+
+    const strictSet = new Set(
+      (Array.isArray(strictList) ? strictList : []).map((d) => String(d.word || '').toLowerCase())
+    );
+    const merged = [];
+    const seen = new Set([lowerQ]);
+    const isGerund = /ing$/i.test(q);
+    const isPast = /ed$/i.test(q);
+    const isAdverb = /ly$/i.test(q);
+
+    const pushEntry = (d, boost = 0) => {
+      const w = String(d?.word || '').trim();
+      if (!w || w.includes(' ')) return;
+      const adapted = adaptSynonymToGrammar(w, q, 'en', context);
+      if (!adapted || seen.has(adapted.toLowerCase())) return;
+      seen.add(adapted.toLowerCase());
+      const tags = Array.isArray(d.tags) ? d.tags : [];
+      let score = Number(d.score || 0) + boost;
+      if (strictSet.has(w.toLowerCase())) score += 80000;
+      if (isGerund && /ing$/i.test(w)) score += 25000;
+      if (isPast && /ed$/i.test(w)) score += 25000;
+      if (isAdverb && /ly$/i.test(w)) score += 25000;
+      merged.push({
+        word: adapted,
+        meaning: strictSet.has(w.toLowerCase()) ? 'Kontext-Synonym' : tags.filter((t) => !t.startsWith('syn')).join(', ') || 'Kontext-Thesaurus',
+        score,
+        source: 'datamuse',
+      });
+    };
+
+    for (const d of Array.isArray(ctxList) ? ctxList : []) pushEntry(d, 40000);
+    for (const d of Array.isArray(strictList) ? strictList : []) pushEntry(d, 20000);
+
+    merged.sort((a, b) => b.score - a.score);
+    return merged.slice(0, 10).map(({ word: w, meaning, source }) => ({ word: w, meaning, source }));
   } catch {
     return [];
   }
@@ -276,114 +535,738 @@ export function buildLiteratureLinks(query) {
     { id: 'scholar', label: 'Google Scholar', url: `https://scholar.google.com/scholar?q=${enc}` },
     { id: 'patents', label: 'Google Patents', url: `https://patents.google.com/?q=${enc}` },
     { id: 'books', label: 'Google Books', url: `https://www.google.com/search?tbm=bks&q=${enc}` },
+    { id: 'openalex_web', label: 'OpenAlex Web', url: `https://openalex.org/works?search=${enc}` },
   ];
 }
 
-export async function searchLiterature(query) {
+const TYPE_LABELS = {
+  article: 'Zeitschriftenartikel',
+  conference: 'Konferenzbeitrag',
+  preprint: 'Preprint',
+  book: 'Buch',
+  chapter: 'Buchkapitel',
+  thesis: 'Dissertation / Thesis',
+  other: 'Sonstige Quelle',
+};
+
+function normalizeDocType(raw) {
+  const s = String(raw || '').toLowerCase().trim();
+  if (!s) return 'article';
+  if (/preprint|posted-content|arxiv|working|undef/.test(s)) return 'preprint';
+  if (/proceeding|conference|comm|symposium|paper-conference/.test(s)) return 'conference';
+  if (/book-chapter|chapter|book-section|couv/.test(s)) return 'chapter';
+  if (/book|monograph|edited-book|ouv/.test(s)) return 'book';
+  if (/thesis|dissertation|hdr/.test(s)) return 'thesis';
+  if (/article|journal|review|research/.test(s)) return 'article';
+  return 'other';
+}
+
+function stripTags(str) {
+  return String(str || '')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function parseArxivAtom(xml) {
+  const entries = [];
+  const cleanXml = (str) =>
+    String(str || '')
+      .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
+      .replace(/<[^>]+>/g, ' ')
+      .replace(/&amp;/g, '&')
+      .replace(/&lt;/g, '<')
+      .replace(/&gt;/g, '>')
+      .replace(/&quot;/g, '"')
+      .replace(/\s+/g, ' ')
+      .trim();
+  for (const m of String(xml || '').matchAll(/<entry>([\s\S]*?)<\/entry>/gi)) {
+    const block = m[1];
+    const title = cleanXml(/<title[^>]*>([\s\S]*?)<\/title>/i.exec(block)?.[1]);
+    if (!title) continue;
+    const authors = [...block.matchAll(/<author>\s*<name>([\s\S]*?)<\/name>/gi)]
+      .map((a) => cleanXml(a[1]))
+      .filter(Boolean);
+    const published = /<published>(\d{4})/i.exec(block)?.[1] || '';
+    const idUrl = cleanXml(/<id>([\s\S]*?)<\/id>/i.exec(block)?.[1]);
+    const doi = cleanXml(/<arxiv:doi[^>]*>([\s\S]*?)<\/arxiv:doi>/i.exec(block)?.[1]);
+    const cat = /<arxiv:primary_category[^>]*term="([^"]+)"/i.exec(block)?.[1] || '';
+    const summary = cleanXml(/<summary[^>]*>([\s\S]*?)<\/summary>/i.exec(block)?.[1]).slice(0, 420);
+    const pdfHref =
+      /<link[^>]*title="pdf"[^>]*href="([^"]+)"/i.exec(block)?.[1] ||
+      /<link[^>]*href="([^"]+)"[^>]*title="pdf"/i.exec(block)?.[1] ||
+      (idUrl ? idUrl.replace('/abs/', '/pdf/').replace(/^http:/, 'https:') + '.pdf' : '');
+    const safeUrl = (idUrl || (doi ? `https://doi.org/${doi}` : '')).replace(/^http:\/\/arxiv\.org/, 'https://arxiv.org');
+    const safePdf = pdfHref ? pdfHref.replace(/^http:\/\/arxiv\.org/, 'https://arxiv.org') : '';
+    const journal = cat ? `arXiv (${cat})` : 'arXiv';
+    entries.push({
+      title,
+      authors: authors.slice(0, 6).join(', '),
+      year: published,
+      source: journal,
+      journal,
+      venue: journal,
+      publisher: 'arXiv (Cornell University)',
+      type: 'preprint',
+      typeLabel: TYPE_LABELS.preprint,
+      cited_by_count: 0,
+      openAccess: true,
+      pdfUrl: safePdf,
+      doi,
+      url: safeUrl,
+      abstract: summary,
+      database: 'arxiv',
+      databaseLabel: 'arXiv',
+    });
+  }
+  return entries;
+}
+
+async function fetchJsonDetailed(url, options = {}, timeoutMs = 11000) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, {
+      ...options,
+      headers: {
+        Accept: 'application/json',
+        'User-Agent': 'ManuskriptEditor/1.0 (mailto:research@manuskript-editor.org)',
+        ...(options.headers || {}),
+      },
+      signal: controller.signal,
+    });
+    if (!res.ok) {
+      const err = new Error(`HTTP ${res.status}`);
+      err.status = res.status;
+      throw err;
+    }
+    return await res.json();
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function fetchText(url, timeoutMs = 11000) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, {
+      headers: {
+        Accept: 'application/atom+xml, application/xml, text/xml',
+        'User-Agent': 'ManuskriptEditor/1.0 (mailto:research@manuskript-editor.org)',
+      },
+      signal: controller.signal,
+    });
+    if (!res.ok) {
+      const err = new Error(`HTTP ${res.status}`);
+      err.status = res.status;
+      throw err;
+    }
+    return await res.text();
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export async function searchLiterature(query, options = {}) {
   const q = String(query || '').trim();
+  const page = Math.max(1, Math.min(20, Number(options.page) || 1));
+  const yearFrom = Number(options.yearFrom) || 0;
+  const yearTo = Number(options.yearTo) || 0;
+  const sort = ['relevance', 'newest', 'oldest', 'citations'].includes(options.sort) ? options.sort : 'relevance';
+
   const scopusKey = getSecret('scopus');
+  const openAlexKey = getSecret('openalex');
   const scopusState = scopusKey ? 'ok' : 'missing';
   const links = buildLiteratureLinks(q);
+
+  const dbMeta = {
+    crossref: { id: 'crossref', label: 'Crossref', count: 0, total: 0, configured: true, status: 'ok', note: '' },
+    europepmc: { id: 'europepmc', label: 'Europe PMC', count: 0, total: 0, configured: true, status: 'ok', note: '' },
+    doaj: { id: 'doaj', label: 'DOAJ', count: 0, total: 0, configured: true, status: 'ok', note: '' },
+    arxiv: { id: 'arxiv', label: 'arXiv', count: 0, total: 0, configured: true, status: 'ok', note: '' },
+    hal: { id: 'hal', label: 'HAL Open Archive', count: 0, total: 0, configured: true, status: 'ok', note: '' },
+    openlibrary: { id: 'openlibrary', label: 'Open Library', count: 0, total: 0, configured: true, status: 'ok', note: '' },
+    openalex: { id: 'openalex', label: 'OpenAlex', count: 0, total: 0, configured: true, hasKey: Boolean(openAlexKey), status: 'ok', note: '' },
+    scopus: { id: 'scopus', label: 'Scopus', count: 0, total: 0, configured: Boolean(scopusKey), status: scopusKey ? 'ok' : 'missing_key', note: '' },
+  };
+
   if (q.length < 2) {
-    return { hits: [], links, scopus: scopusState, note: '' };
+    return {
+      hits: [],
+      links,
+      scopus: scopusState,
+      openalexKeyConfigured: Boolean(openAlexKey),
+      databases: Object.values(dbMeta),
+      totalAvailable: 0,
+      page,
+      hasMore: false,
+      facets: { publishers: [], journals: [], types: [] },
+      note: '',
+    };
   }
 
-  const hits = [];
-  const seenDoi = new Set();
+  const buckets = {
+    openalex: [],
+    crossref: [],
+    europepmc: [],
+    doaj: [],
+    arxiv: [],
+    hal: [],
+    openlibrary: [],
+    scopus: [],
+  };
+
+  const crossrefRows = 50;
+  const crossrefOffset = (page - 1) * crossrefRows;
+  const crossrefFilters = [];
+  if (yearFrom >= 1800) crossrefFilters.push(`from-pub-date:${yearFrom}`);
+  if (yearTo >= 1800) crossrefFilters.push(`until-pub-date:${yearTo}`);
+  const crossrefSort =
+    sort === 'newest'
+      ? '&sort=published&order=desc'
+      : sort === 'oldest'
+        ? '&sort=published&order=asc'
+        : sort === 'citations'
+          ? '&sort=is-referenced-by-count&order=desc'
+          : '';
+  const crossrefUrl =
+    `https://api.crossref.org/works?query=${encodeURIComponent(q)}&rows=${crossrefRows}&offset=${crossrefOffset}` +
+    (crossrefFilters.length ? `&filter=${encodeURIComponent(crossrefFilters.join(','))}` : '') +
+    crossrefSort;
+
+  const openAlexPerPage = 50;
+  const openAlexFilters = [];
+  if (yearFrom >= 1800 && yearTo >= 1800) openAlexFilters.push(`publication_year:${yearFrom}-${yearTo}`);
+  else if (yearFrom >= 1800) openAlexFilters.push(`from_publication_date:${yearFrom}-01-01`);
+  else if (yearTo >= 1800) openAlexFilters.push(`to_publication_date:${yearTo}-12-31`);
+  const openAlexSort =
+    sort === 'newest'
+      ? '&sort=publication_year:desc'
+      : sort === 'oldest'
+        ? '&sort=publication_year:asc'
+        : sort === 'citations'
+          ? '&sort=cited_by_count:desc'
+          : '';
+  const openAlexUrl =
+    `https://api.openalex.org/works?search=${encodeURIComponent(q)}&per-page=${openAlexPerPage}&page=${page}&mailto=research@manuskript-editor.org` +
+    (openAlexKey ? `&api_key=${encodeURIComponent(openAlexKey)}` : '') +
+    (openAlexFilters.length ? `&filter=${encodeURIComponent(openAlexFilters.join(','))}` : '') +
+    openAlexSort;
+
+  const epmcQueryParts = [q];
+  if (yearFrom >= 1800 || yearTo >= 1800) {
+    epmcQueryParts.push(`PUB_YEAR:[${yearFrom || 1800} TO ${yearTo || new Date().getFullYear() + 1}]`);
+  }
+  const epmcSort =
+    sort === 'newest' ? 'P_PDATE_D desc' : sort === 'citations' ? 'CITED desc' : '';
+  const epmcUrl =
+    `https://www.ebi.ac.uk/europepmc/webservices/rest/search?query=${encodeURIComponent(epmcQueryParts.join(' AND '))}` +
+    `&format=json&pageSize=50&page=${page}&resultType=core` +
+    (epmcSort ? `&sort=${encodeURIComponent(epmcSort)}` : '');
+
+  const doajUrl = `https://doaj.org/api/search/articles/${encodeURIComponent(q)}?pageSize=40&page=${page}`;
+  const arxivStart = (page - 1) * 40;
+  const arxivSort = sort === 'newest' ? '&sortBy=submittedDate&sortOrder=descending' : '';
+  const arxivUrl = `https://export.arxiv.org/api/query?search_query=all:${encodeURIComponent(q)}&start=${arxivStart}&max_results=40${arxivSort}`;
+
+  const halStart = (page - 1) * 40;
+  const halSort =
+    sort === 'newest' ? '&sort=producedDateY_i%20desc' : sort === 'oldest' ? '&sort=producedDateY_i%20asc' : '';
+  const halFq =
+    yearFrom >= 1800 || yearTo >= 1800
+      ? `&fq=producedDateY_i:[${yearFrom || 1800}%20TO%20${yearTo || new Date().getFullYear() + 1}]`
+      : '';
+  const halUrl =
+    `https://api.archives-ouvertes.fr/search/?q=${encodeURIComponent(q)}&wt=json&rows=40&start=${halStart}${halFq}${halSort}` +
+    `&fl=title_s,authFullName_s,producedDateY_i,journalTitle_s,doiId_s,uri_s,fileMain_s,docType_s,publisher_s,abstract_s`;
+
+  const openLibUrl = `https://openlibrary.org/search.json?q=${encodeURIComponent(q)}&limit=30&page=${page}`;
 
   const tasks = [
-    fetchJson(`https://api.openalex.org/works?search=${encodeURIComponent(q)}&per-page=8`).then((data) => {
-      for (const w of data.results || []) {
-        const authors = (w.authorships || []).map((a) => a.author?.display_name).filter(Boolean);
-        const doi = (w.doi || '').replace(/^https?:\/\/doi\.org\//i, '');
-        if (doi) seenDoi.add(doi.toLowerCase());
-        const venue = w.primary_location?.source?.display_name || 'OpenAlex';
-        hits.push({
-          title: w.title || 'Ohne Titel',
-          authors: authors.slice(0, 5).join(', '),
-          year: w.publication_year || '',
-          source: venue,
-          venue,
-          doi,
-          url: w.doi || w.id || '',
-          cited_by_count: w.cited_by_count || 0,
-        });
-      }
-    }).catch(() => {}),
-    fetchJson(`https://api.crossref.org/works?query=${encodeURIComponent(q)}&rows=6`).then((data) => {
-      for (const w of data.message?.items || []) {
-        const doi = (w.DOI || '').trim();
-        if (doi && seenDoi.has(doi.toLowerCase())) continue;
-        if (doi) seenDoi.add(doi.toLowerCase());
-        const authors = (w.author || []).map((a) => [a.given, a.family].filter(Boolean).join(' ')).filter(Boolean);
-        const year = w.published?.['date-parts']?.[0]?.[0] || '';
-        const venue = Array.isArray(w['container-title']) ? w['container-title'][0] || 'Crossref' : 'Crossref';
-        hits.push({
-          title: Array.isArray(w.title) ? w.title[0] : w.title || 'Ohne Titel',
-          authors: authors.slice(0, 5).join(', '),
-          year,
-          source: venue,
-          venue,
-          doi,
-          url: doi ? `https://doi.org/${doi}` : w.URL || '',
-        });
-      }
-    }).catch(() => {}),
-    fetchJson(`https://www.googleapis.com/books/v1/volumes?q=${encodeURIComponent(q)}&maxResults=5`).then((data) => {
-      for (const item of data.items || []) {
-        const info = item.volumeInfo || {};
-        if (!info.title) continue;
-        const isbn = (info.industryIdentifiers || []).find((i) => i.type === 'ISBN_13' || i.type === 'ISBN_10')?.identifier || '';
-        const publisher = info.publisher || 'Google Books';
-        hits.push({
-          type: 'book',
-          title: info.title + (info.subtitle ? `: ${info.subtitle}` : ''),
-          authors: Array.isArray(info.authors) ? info.authors.slice(0, 5).join(', ') : '',
-          year: String(info.publishedDate || '').slice(0, 4),
-          source: isbn ? `${publisher} (ISBN ${isbn})` : publisher,
-          venue: publisher,
-          doi: '',
-          url: info.infoLink || info.canonicalVolumeLink || '',
-        });
-      }
-    }).catch(() => {}),
+    // 1. OpenAlex (full metadata + OA PDF; gracefully flags 429 shared-IP limit)
+    fetchJsonDetailed(openAlexUrl)
+      .then((data) => {
+        dbMeta.openalex.total = Number(data?.meta?.count || 0);
+        for (const w of data.results || []) {
+          const authors = (w.authorships || []).map((a) => a.author?.display_name).filter(Boolean);
+          const doi = (w.doi || '').replace(/^https?:\/\/doi\.org\//i, '');
+          const journal = w.primary_location?.source?.display_name || '';
+          const publisher = w.primary_location?.source?.host_organization_name || '';
+          const docType = normalizeDocType(w.type);
+          const pdfUrl = w.best_oa_location?.pdf_url || (w.open_access?.oa_url?.endsWith('.pdf') ? w.open_access.oa_url : '') || '';
+          buckets.openalex.push({
+            title: w.title || 'Ohne Titel',
+            authors: authors.slice(0, 6).join(', '),
+            year: w.publication_year ? String(w.publication_year) : '',
+            source: journal || publisher || 'OpenAlex',
+            journal: journal || '',
+            venue: journal || publisher || 'OpenAlex',
+            publisher: publisher || '',
+            type: docType,
+            typeLabel: TYPE_LABELS[docType],
+            cited_by_count: Number(w.cited_by_count || 0),
+            openAccess: Boolean(w.open_access?.is_oa || pdfUrl),
+            pdfUrl,
+            doi,
+            url: w.doi || w.primary_location?.landing_page_url || w.id || '',
+            abstract: '',
+            database: 'openalex',
+            databaseLabel: 'OpenAlex',
+          });
+        }
+      })
+      .catch((err) => {
+        if (err?.status === 429 || err?.status === 403) {
+          dbMeta.openalex.status = 'rate_limited';
+          dbMeta.openalex.note = 'OpenAlex Tageslimit ohne eigenen API-Key erreicht (optional kostenlosen OpenAlex-Key eintragen).';
+        } else {
+          dbMeta.openalex.status = 'error';
+        }
+      }),
+
+    // 2. Crossref (millions of publisher records: Elsevier, Springer, IEEE, Wiley, Nature, MDPI, ACM, Taylor & Francis, ...)
+    fetchJsonDetailed(crossrefUrl)
+      .then((data) => {
+        dbMeta.crossref.total = Number(data?.message?.['total-results'] || 0);
+        for (const w of data.message?.items || []) {
+          const doi = (w.DOI || '').trim();
+          const authors = (w.author || []).map((a) => [a.given, a.family].filter(Boolean).join(' ')).filter(Boolean);
+          const year =
+            w.published?.['date-parts']?.[0]?.[0] ||
+            w['published-print']?.['date-parts']?.[0]?.[0] ||
+            w['published-online']?.['date-parts']?.[0]?.[0] ||
+            w.issued?.['date-parts']?.[0]?.[0] ||
+            '';
+          const journal = Array.isArray(w['container-title']) ? w['container-title'][0] || '' : '';
+          const publisher = String(w.publisher || '').trim();
+          const docType = normalizeDocType(w.type);
+          const pdfLink = (w.link || []).find((l) => /pdf/i.test(l['content-type'] || '') || /\.pdf(\?|$)/i.test(l.URL || ''))?.URL || '';
+          const isOaLicense = (w.license || []).some((l) => /creativecommons\.org/i.test(l.URL || ''));
+          buckets.crossref.push({
+            title: stripTags(Array.isArray(w.title) ? w.title[0] : w.title) || 'Ohne Titel',
+            authors: authors.slice(0, 6).join(', '),
+            year: year ? String(year) : '',
+            source: journal || publisher || 'Crossref',
+            journal,
+            venue: journal || publisher || 'Crossref',
+            publisher,
+            type: docType,
+            typeLabel: TYPE_LABELS[docType],
+            cited_by_count: Number(w['is-referenced-by-count'] || 0),
+            openAccess: Boolean(isOaLicense || pdfLink),
+            pdfUrl: pdfLink,
+            doi,
+            url: doi ? `https://doi.org/${doi}` : w.URL || '',
+            abstract: stripTags(w.abstract || '').slice(0, 420),
+            database: 'crossref',
+            databaseLabel: 'Crossref',
+          });
+        }
+      })
+      .catch(() => {
+        dbMeta.crossref.status = 'error';
+      }),
+
+    // 3. Europe PMC (500k+ scientific & biomedical/environmental papers + direct OA PDFs)
+    fetchJsonDetailed(epmcUrl)
+      .then((data) => {
+        dbMeta.europepmc.total = Number(data?.hitCount || 0);
+        for (const r of data.resultList?.result || []) {
+          const doi = (r.doi || '').trim();
+          const journal = r.journalInfo?.journal?.title || r.journalTitle || r.bookOrReportDetails?.publisher || '';
+          const publisher = r.journalInfo?.journal?.publisher || r.bookOrReportDetails?.publisher || (r.source === 'PPR' ? 'Europe PMC Preprint' : '');
+          const isOa = r.isOpenAccess === 'Y' || r.inEPMC === 'Y';
+          const urls = r.fullTextUrlList?.fullTextUrl || [];
+          const pdfObj = urls.find((u) => u.documentStyle === 'pdf' && u.url);
+          const pmcPdf = r.pmcid && isOa ? `https://europepmc.org/backend/ptpmcrender.fcgi?accid=${encodeURIComponent(r.pmcid)}&blobtype=pdf` : '';
+          const pdfUrl = pdfObj?.url || pmcPdf;
+          const landingUrl =
+            (doi ? `https://doi.org/${doi}` : '') ||
+            (r.pmcid ? `https://europepmc.org/article/PMC/${r.pmcid}` : '') ||
+            (r.pmid ? `https://europepmc.org/article/MED/${r.pmid}` : '') ||
+            urls[0]?.url ||
+            '';
+          const docType = normalizeDocType(r.pubTypeList?.pubType?.[0] || r.pubType || (r.source === 'PPR' ? 'preprint' : 'article'));
+          buckets.europepmc.push({
+            title: stripTags(r.title) || 'Ohne Titel',
+            authors: String(r.authorString || '').replace(/\.$/, ''),
+            year: r.pubYear ? String(r.pubYear) : '',
+            source: journal || 'Europe PMC',
+            journal,
+            venue: journal || 'Europe PMC',
+            publisher,
+            type: docType,
+            typeLabel: TYPE_LABELS[docType],
+            cited_by_count: Number(r.citedByCount || 0),
+            openAccess: Boolean(isOa || pdfUrl),
+            pdfUrl,
+            doi,
+            url: landingUrl,
+            abstract: stripTags(r.abstractText || '').slice(0, 420),
+            database: 'europepmc',
+            databaseLabel: 'Europe PMC',
+          });
+        }
+      })
+      .catch(() => {
+        dbMeta.europepmc.status = 'error';
+      }),
+
+    // 4. DOAJ (Directory of Open Access Journals — 100% Open Access with publisher & full-text links)
+    fetchJsonDetailed(doajUrl)
+      .then((data) => {
+        dbMeta.doaj.total = Number(data?.total || 0);
+        for (const item of data.results || []) {
+          const b = item.bibjson || {};
+          if (!b.title) continue;
+          const authors = (b.author || []).map((a) => a.name).filter(Boolean);
+          const doi = (b.identifier || []).find((i) => i.type === 'doi')?.id || '';
+          const journal = b.journal?.title || '';
+          const publisher = b.journal?.publisher || '';
+          const linksList = b.link || [];
+          const pdfLink = linksList.find((l) => /pdf/i.test(l.content_type || '') || /\.pdf(\?|$)/i.test(l.url || ''))?.url || '';
+          const fullLink = linksList.find((l) => l.type === 'fulltext')?.url || linksList[0]?.url || '';
+          const yr = String(b.year || '');
+          if (yearFrom && yr && Number(yr) < yearFrom) continue;
+          if (yearTo && yr && Number(yr) > yearTo) continue;
+          buckets.doaj.push({
+            title: stripTags(b.title),
+            authors: authors.slice(0, 6).join(', '),
+            year: yr,
+            source: journal || publisher || 'DOAJ',
+            journal,
+            venue: journal || publisher || 'DOAJ',
+            publisher,
+            type: 'article',
+            typeLabel: TYPE_LABELS.article,
+            cited_by_count: 0,
+            openAccess: true,
+            pdfUrl: pdfLink,
+            doi,
+            url: (doi ? `https://doi.org/${doi}` : '') || fullLink || `https://doaj.org/article/${item.id}`,
+            abstract: stripTags(b.abstract || '').slice(0, 420),
+            database: 'doaj',
+            databaseLabel: 'DOAJ',
+          });
+        }
+      })
+      .catch(() => {
+        dbMeta.doaj.status = 'error';
+      }),
+
+    // 5. arXiv (direct OA PDFs for all physics/CS/math/engineering/energy preprints)
+    fetchText(arxivUrl)
+      .then((xml) => {
+        const totalMatch = /<opensearch:totalResults[^>]*>(\d+)<\/opensearch:totalResults>/i.exec(xml);
+        dbMeta.arxiv.total = totalMatch ? Number(totalMatch[1]) : 0;
+        for (const item of parseArxivAtom(xml)) {
+          const yr = Number(item.year) || 0;
+          if (yearFrom && yr && yr < yearFrom) continue;
+          if (yearTo && yr && yr > yearTo) continue;
+          buckets.arxiv.push(item);
+        }
+      })
+      .catch(() => {
+        dbMeta.arxiv.status = 'error';
+      }),
+
+    // 6. HAL Open Archive (European multidisciplinary repository with direct PDFs)
+    fetchJsonDetailed(halUrl)
+      .then((data) => {
+        dbMeta.hal.total = Number(data?.response?.numFound || 0);
+        for (const doc of data.response?.docs || []) {
+          const title = Array.isArray(doc.title_s) ? doc.title_s[0] : doc.title_s;
+          if (!title) continue;
+          const authors = Array.isArray(doc.authFullName_s) ? doc.authFullName_s : [];
+          const journal = doc.journalTitle_s || '';
+          const publisher = Array.isArray(doc.publisher_s) ? doc.publisher_s[0] || '' : doc.publisher_s || '';
+          const doi = doc.doiId_s || '';
+          const pdfUrl = doc.fileMain_s || '';
+          const docType = normalizeDocType(doc.docType_s);
+          buckets.hal.push({
+            title: stripTags(title),
+            authors: authors.slice(0, 6).join(', '),
+            year: doc.producedDateY_i ? String(doc.producedDateY_i) : '',
+            source: journal || publisher || 'HAL Open Archive',
+            journal,
+            venue: journal || publisher || 'HAL Open Archive',
+            publisher: publisher || (journal ? '' : 'HAL (CCSD)'),
+            type: docType,
+            typeLabel: TYPE_LABELS[docType],
+            cited_by_count: 0,
+            openAccess: Boolean(pdfUrl),
+            pdfUrl,
+            doi,
+            url: doc.uri_s || (doi ? `https://doi.org/${doi}` : ''),
+            abstract: stripTags(Array.isArray(doc.abstract_s) ? doc.abstract_s[0] : doc.abstract_s || '').slice(0, 420),
+            database: 'hal',
+            databaseLabel: 'HAL',
+          });
+        }
+      })
+      .catch(() => {
+        dbMeta.hal.status = 'error';
+      }),
+
+    // 7. Open Library (real books & monographs with publisher, ISBN, year)
+    fetchJsonDetailed(openLibUrl)
+      .then((data) => {
+        dbMeta.openlibrary.total = Number(data?.numFound || 0);
+        for (const doc of data.docs || []) {
+          if (!doc.title) continue;
+          const yr = doc.first_publish_year ? String(doc.first_publish_year) : '';
+          if (yearFrom && yr && Number(yr) < yearFrom) continue;
+          if (yearTo && yr && Number(yr) > yearTo) continue;
+          const publisher = Array.isArray(doc.publisher) ? doc.publisher[0] || '' : '';
+          const isbn = Array.isArray(doc.isbn) ? doc.isbn[0] || '' : '';
+          buckets.openlibrary.push({
+            title: doc.title + (doc.subtitle ? `: ${doc.subtitle}` : ''),
+            authors: Array.isArray(doc.author_name) ? doc.author_name.slice(0, 5).join(', ') : '',
+            year: yr,
+            source: isbn ? `${publisher || 'Buch'} (ISBN ${isbn})` : publisher || 'Open Library',
+            journal: '',
+            venue: publisher || 'Open Library',
+            publisher: publisher || 'Open Library',
+            type: 'book',
+            typeLabel: TYPE_LABELS.book,
+            cited_by_count: 0,
+            openAccess: Boolean(doc.ebook_access === 'public'),
+            pdfUrl: '',
+            doi: '',
+            url: doc.key ? `https://openlibrary.org${doc.key}` : '',
+            abstract: '',
+            database: 'openlibrary',
+            databaseLabel: 'Open Library',
+          });
+        }
+      })
+      .catch(() => {
+        dbMeta.openlibrary.status = 'error';
+      }),
   ];
 
   if (scopusKey) {
+    const scopusStart = (page - 1) * 25;
     tasks.push(
-      fetchJson(
-        `https://api.elsevier.com/content/search/scopus?query=${encodeURIComponent(`TITLE-ABS-KEY(${q})`)}&count=6`,
+      fetchJsonDetailed(
+        `https://api.elsevier.com/content/search/scopus?query=${encodeURIComponent(`TITLE-ABS-KEY(${q})`)}&count=25&start=${scopusStart}`,
         { headers: { 'X-ELS-APIKey': scopusKey } }
       )
         .then((data) => {
+          dbMeta.scopus.total = Number(data['search-results']?.['opensearch:totalResults'] || 0);
           for (const e of data['search-results']?.entry || []) {
             const doi = (e['prism:doi'] || '').trim();
-            if (doi && seenDoi.has(doi.toLowerCase())) continue;
-            if (doi) seenDoi.add(doi.toLowerCase());
-            hits.push({
+            const journal = e['prism:publicationName'] || '';
+            buckets.scopus.push({
               title: e['dc:title'] || 'Ohne Titel',
               authors: e['dc:creator'] || '',
               year: String(e['prism:coverDate'] || '').slice(0, 4),
-              source: e['prism:publicationName'] || 'Scopus',
-              venue: e['prism:publicationName'] || 'Scopus',
+              source: journal || 'Scopus',
+              journal,
+              venue: journal || 'Scopus',
+              publisher: e['prism:publisher'] || '',
+              type: normalizeDocType(e.subtypeDescription || e['prism:aggregationType']),
+              typeLabel: TYPE_LABELS[normalizeDocType(e.subtypeDescription || e['prism:aggregationType'])],
+              cited_by_count: Number(e['citedby-count'] || 0),
+              openAccess: Boolean(e.openaccessFlag),
+              pdfUrl: '',
               doi,
-              url: doi ? `https://doi.org/${doi}` : '',
+              url: doi ? `https://doi.org/${doi}` : e.link?.find((l) => l['@ref'] === 'scopus')?.['@href'] || '',
+              abstract: '',
+              database: 'scopus',
+              databaseLabel: 'Scopus',
             });
           }
         })
-        .catch(() => {})
+        .catch(() => {
+          dbMeta.scopus.status = 'error';
+        })
     );
   }
 
   await Promise.all(tasks);
+
+  // Interleave databases round-robin and merge duplicate metadata (e.g., preserve OA PDF URL + publisher + citations!)
+  const order = ['openalex', 'crossref', 'europepmc', 'doaj', 'arxiv', 'hal', 'openlibrary', ...(scopusKey ? ['scopus'] : [])];
+  const byDedup = new Map();
+  const hits = [];
+  const counts = Object.fromEntries(order.map((db) => [db, 0]));
+  const maxLen = Math.max(...order.map((db) => buckets[db].length), 0);
+
+  for (let i = 0; i < maxLen; i++) {
+    for (const db of order) {
+      const item = buckets[db][i];
+      if (!item) continue;
+      const dedup = item.doi
+        ? `doi:${item.doi.toLowerCase()}`
+        : `title:${String(item.title || '').toLowerCase().replace(/[^a-z0-9]+/g, '').slice(0, 72)}`;
+      const existing = byDedup.get(dedup);
+      if (existing) {
+        // Merge best available metadata across databases
+        if (!existing.pdfUrl && item.pdfUrl) existing.pdfUrl = item.pdfUrl;
+        if (!existing.openAccess && item.openAccess) existing.openAccess = true;
+        if (!existing.publisher && item.publisher) existing.publisher = item.publisher;
+        if (!existing.journal && item.journal) existing.journal = item.journal;
+        if (!existing.abstract && item.abstract) existing.abstract = item.abstract;
+        if (item.cited_by_count > existing.cited_by_count) existing.cited_by_count = item.cited_by_count;
+        if (!existing.alsoIn.includes(item.databaseLabel)) existing.alsoIn.push(item.databaseLabel);
+        continue;
+      }
+      const enriched = { ...item, alsoIn: [] };
+      byDedup.set(dedup, enriched);
+      counts[db] += 1;
+      hits.push(enriched);
+    }
+  }
+
+  for (const db of order) {
+    if (dbMeta[db]) dbMeta[db].count = counts[db] || 0;
+  }
+
+  const pubCounts = new Map();
+  const journalCounts = new Map();
+  const typeCounts = new Map();
+  for (const h of hits) {
+    if (h.publisher) pubCounts.set(h.publisher, (pubCounts.get(h.publisher) || 0) + 1);
+    if (h.journal) journalCounts.set(h.journal, (journalCounts.get(h.journal) || 0) + 1);
+    if (h.type) typeCounts.set(h.type, (typeCounts.get(h.type) || 0) + 1);
+  }
+  const topFacet = (map, limit = 60) =>
+    [...map.entries()]
+      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+      .slice(0, limit)
+      .map(([value, count]) => ({ value, count }));
+
+  const databases = Object.values(dbMeta);
+  const totalAvailable = databases.reduce((sum, d) => sum + (d.total || 0), 0);
+  const activeLabels = databases.filter((d) => d.count > 0).map((d) => `${d.label} (${d.count})`);
+  const hasMore = databases.some((d) => d.count >= 20 && (d.total === 0 || d.total > page * 40));
+
   return {
-    hits: hits.slice(0, 20),
+    hits,
     links,
     scopus: scopusState,
-    note: hits.length
-      ? 'Ergebnisse aus OpenAlex, Crossref & Google Books' + (scopusKey ? ' & Scopus' : '')
-      : '',
+    openalexKeyConfigured: Boolean(openAlexKey),
+    databases,
+    totalAvailable,
+    page,
+    hasMore,
+    facets: {
+      publishers: topFacet(pubCounts, 80),
+      journals: topFacet(journalCounts, 80),
+      types: topFacet(typeCounts, 12).map((t) => ({ ...t, label: TYPE_LABELS[t.value] || t.value })),
+    },
+    note: activeLabels.length ? `${hits.length} Treffer geladen aus ${activeLabels.join(', ')}` : '',
   };
+}
+
+// Resolve a legal Open Access PDF URL via Unpaywall & Europe PMC for any DOI
+export async function resolveOpenAccessPdf({ doi = '', url = '' } = {}) {
+  const cleanDoi = String(doi || '').replace(/^https?:\/\/doi\.org\//i, '').trim();
+  const directUrl = String(url || '').trim();
+  if (directUrl && (/\.pdf(\?|$)/i.test(directUrl) || /arxiv\.org\/pdf\//i.test(directUrl))) {
+    return { ok: true, pdfUrl: directUrl, source: 'direct' };
+  }
+  if (!cleanDoi) {
+    return { ok: false, pdfUrl: '', message: 'Kein direktes Open-Access-PDF und keine DOI vorhanden.' };
+  }
+  // 1. Unpaywall (official open-access PDF locator)
+  try {
+    const data = await fetchJsonDetailed(
+      `https://api.unpaywall.org/v2/${encodeURIComponent(cleanDoi)}?email=research@manuskript-editor.org`,
+      {},
+      7000
+    );
+    const best = data?.best_oa_location;
+    const allLocs = Array.isArray(data?.oa_locations) ? data.oa_locations : [];
+    const pdfUrl =
+      best?.url_for_pdf ||
+      allLocs.find((l) => l.url_for_pdf)?.url_for_pdf ||
+      '';
+    if (pdfUrl) {
+      return {
+        ok: true,
+        pdfUrl,
+        landingUrl: best?.url_for_landing_page || `https://doi.org/${cleanDoi}`,
+        source: 'unpaywall',
+      };
+    }
+  } catch {
+    // fall through to Europe PMC
+  }
+  // 2. Europe PMC PMCID fallback
+  try {
+    const epmc = await fetchJsonDetailed(
+      `https://www.ebi.ac.uk/europepmc/webservices/rest/search?query=${encodeURIComponent(`DOI:"${cleanDoi}"`)}&format=json&resultType=core`,
+      {},
+      6000
+    );
+    const hit = epmc?.resultList?.result?.[0];
+    const pdfObj = (hit?.fullTextUrlList?.fullTextUrl || []).find((u) => u.documentStyle === 'pdf' && u.url);
+    if (pdfObj?.url) {
+      return { ok: true, pdfUrl: pdfObj.url, source: 'europepmc' };
+    }
+    if (hit?.pmcid && hit?.isOpenAccess === 'Y') {
+      return {
+        ok: true,
+        pdfUrl: `https://europepmc.org/backend/ptpmcrender.fcgi?accid=${encodeURIComponent(hit.pmcid)}&blobtype=pdf`,
+        source: 'europepmc',
+      };
+    }
+  } catch {
+    // ignore
+  }
+  return {
+    ok: false,
+    pdfUrl: '',
+    landingUrl: `https://doi.org/${cleanDoi}`,
+    message: 'Kein frei verfügbares Open-Access-PDF gefunden (möglicherweise Verlags-Paywall).',
+  };
+}
+
+// SSRF-safe remote PDF proxy fetcher for inline in-app PDF preview
+export async function fetchSafeRemotePdf(rawUrl) {
+  const safeUrl = validateServiceUrl(String(rawUrl || '').trim(), { httpsOnly: false, allowLoopback: false });
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 16000);
+  try {
+    const res = await fetch(safeUrl, {
+      redirect: 'follow',
+      headers: {
+        Accept: 'application/pdf,*/*;q=0.8',
+        'User-Agent': 'ManuskriptEditor/1.0 (mailto:research@manuskript-editor.org)',
+      },
+      signal: controller.signal,
+    });
+    if (!res.ok) {
+      throw new Error(`PDF konnte nicht geladen werden (HTTP ${res.status}).`);
+    }
+    // Validate final redirect URL against SSRF as well
+    if (res.url) {
+      validateServiceUrl(res.url, { httpsOnly: false, allowLoopback: false });
+    }
+    const contentLength = Number(res.headers.get('content-length') || 0);
+    if (contentLength > 28 * 1024 * 1024) {
+      throw new Error('Das PDF ist größer als 28 MB. Bitte direkt im neuen Tab öffnen.');
+    }
+    const buf = Buffer.from(await res.arrayBuffer());
+    if (buf.length > 28 * 1024 * 1024) {
+      throw new Error('Das PDF ist größer als 28 MB. Bitte direkt im neuen Tab öffnen.');
+    }
+    const ct = String(res.headers.get('content-type') || '').toLowerCase();
+    const isPdfMagic = buf.subarray(0, 5).toString('utf8') === '%PDF-';
+    if (!isPdfMagic && !ct.includes('pdf')) {
+      throw new Error('Die Quelle liefert kein direktes PDF (vermutlich Verlagsseite oder Paywall).');
+    }
+    return { buffer: buf, finalUrl: res.url || safeUrl };
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 function cloudFile(key) {
@@ -445,3 +1328,342 @@ export async function sendWebhookNotification(text, meta = {}) {
   });
   return { ok: res.ok };
 }
+
+// ---------------- Todoist REST API v2 ----------------
+
+const TODOIST_API_BASE = 'https://api.todoist.com/rest/v2';
+
+function requireTodoistToken() {
+  const token = getSecret('todoist');
+  if (!token) {
+    throw new Error('Todoist ist nicht verbunden. Bitte zuerst deinen Todoist API-Token eintragen.');
+  }
+  return token;
+}
+
+async function todoistRequest(endpointPath, { method = 'GET', body } = {}) {
+  const token = requireTodoistToken();
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 10000);
+  try {
+    const res = await fetch(`${TODOIST_API_BASE}${endpointPath}`, {
+      method,
+      headers: {
+        Authorization: `Bearer ${token}`,
+        Accept: 'application/json',
+        ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+      },
+      ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+      signal: controller.signal,
+    });
+    if (res.status === 204) return { ok: true };
+    const raw = await res.text().catch(() => '');
+    let data = null;
+    try {
+      data = raw ? JSON.parse(raw) : null;
+    } catch {
+      data = null;
+    }
+    if (!res.ok) {
+      if (res.status === 401 || res.status === 403) {
+        throw new Error('Todoist-Token ungültig oder abgelaufen. Bitte API-Token prüfen.');
+      }
+      throw new Error(data?.message || raw.slice(0, 140) || `Todoist-Anfrage fehlgeschlagen (HTTP ${res.status}).`);
+    }
+    return data ?? { ok: true };
+  } catch (err) {
+    if (err?.name === 'AbortError') throw new Error('Todoist hat nicht rechtzeitig geantwortet.');
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export async function listTodoistProjects() {
+  const rows = await todoistRequest('/projects');
+  return (Array.isArray(rows) ? rows : []).map((p) => ({
+    id: String(p.id),
+    name: String(p.name || 'Projekt'),
+    isInbox: Boolean(p.is_inbox_project),
+  }));
+}
+
+export async function listTodoistTasks(projectId = '') {
+  const cleanId = String(projectId || '').trim();
+  const query = cleanId && /^[A-Za-z0-9_-]{1,64}$/.test(cleanId) ? `?project_id=${encodeURIComponent(cleanId)}` : '';
+  const rows = await todoistRequest(`/tasks${query}`);
+  return (Array.isArray(rows) ? rows : []).slice(0, 40).map((t) => ({
+    id: String(t.id),
+    content: String(t.content || ''),
+    description: String(t.description || ''),
+    projectId: String(t.project_id || ''),
+    due: t.due?.string || t.due?.date || '',
+    url: String(t.url || ''),
+  }));
+}
+
+export async function createTodoistTask({ content, description = '', projectId = '', dueString = '' }) {
+  const cleanContent = String(content || '').trim().slice(0, 400);
+  if (!cleanContent) throw new Error('Aufgabentext fehlt.');
+  const payload = {
+    content: cleanContent,
+    ...(description ? { description: String(description).trim().slice(0, 1200) } : {}),
+    ...(projectId && /^[A-Za-z0-9_-]{1,64}$/.test(String(projectId)) ? { project_id: String(projectId) } : {}),
+    ...(dueString ? { due_string: String(dueString).trim().slice(0, 80) } : {}),
+  };
+  const created = await todoistRequest('/tasks', { method: 'POST', body: payload });
+  return {
+    ok: true,
+    task: {
+      id: String(created.id || ''),
+      content: String(created.content || cleanContent),
+      url: String(created.url || ''),
+      projectId: String(created.project_id || projectId || ''),
+    },
+  };
+}
+
+export async function closeTodoistTask(taskId) {
+  const cleanId = String(taskId || '').trim();
+  if (!/^[A-Za-z0-9_-]{1,64}$/.test(cleanId)) {
+    throw new Error('Ungültige Todoist-Aufgaben-ID.');
+  }
+  await todoistRequest(`/tasks/${encodeURIComponent(cleanId)}/close`, { method: 'POST' });
+  return { ok: true, id: cleanId };
+}
+
+// ---------------------------------------------------------------------------
+// General Multi-Engine Web Research (Google via Gemini Grounding, DuckDuckGo, Wikipedia + engine links)
+// ---------------------------------------------------------------------------
+
+function stripHtmlTags(raw) {
+  return String(raw || '')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;|&apos;/g, "'")
+    .replace(/&nbsp;/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function safePublicUrl(raw) {
+  try {
+    const u = new URL(String(raw || '').trim());
+    if (u.protocol !== 'https:' && u.protocol !== 'http:') return '';
+    const host = u.hostname.toLowerCase();
+    if (host === 'localhost' || host === '127.0.0.1' || host === '::1' || host.endsWith('.local')) return '';
+    return u.toString();
+  } catch {
+    return '';
+  }
+}
+
+export function buildWebEngineLinks(query) {
+  const q = String(query || '').trim();
+  if (!q) return [];
+  const enc = encodeURIComponent(q);
+  return [
+    { id: 'google', label: 'Google', url: `https://www.google.com/search?q=${enc}` },
+    { id: 'duckduckgo', label: 'DuckDuckGo', url: `https://duckduckgo.com/?q=${enc}` },
+    { id: 'bing', label: 'Bing', url: `https://www.bing.com/search?q=${enc}` },
+    { id: 'brave', label: 'Brave Search', url: `https://search.brave.com/search?q=${enc}` },
+    { id: 'ecosia', label: 'Ecosia', url: `https://www.ecosia.org/search?q=${enc}` },
+    { id: 'startpage', label: 'Startpage', url: `https://www.startpage.com/sp/search?query=${enc}` },
+    { id: 'wikipedia', label: 'Wikipedia', url: `https://de.wikipedia.org/w/index.php?search=${enc}` },
+    { id: 'scholar', label: 'Google Scholar', url: `https://scholar.google.com/scholar?q=${enc}` },
+  ];
+}
+
+async function searchDuckDuckGoLive(query) {
+  const out = [];
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 9000);
+  try {
+    const res = await fetch(`https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}`, {
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+        Accept: 'text/html,application/xhtml+xml',
+      },
+      signal: controller.signal,
+    });
+    if (!res.ok) return out;
+    const html = await res.text();
+    const blockRe = /<a[^>]+class="result__a"[^>]+href="([^"]+)"[^>]*>([\s\S]*?)<\/a>[\s\S]{0,900}?(?:<a[^>]+class="result__snippet"[^>]*>([\s\S]*?)<\/a>|<div[^>]+class="result__snippet"[^>]*>([\s\S]*?)<\/div>)?/gi;
+    let m;
+    while ((m = blockRe.exec(html)) && out.length < 12) {
+      let href = m[1].replace(/&amp;/g, '&');
+      const uddg = /[?&]uddg=([^&]+)/.exec(href);
+      if (uddg) {
+        try {
+          href = decodeURIComponent(uddg[1]);
+        } catch {}
+      }
+      const url = safePublicUrl(href);
+      const title = stripHtmlTags(m[2]);
+      const snippet = stripHtmlTags(m[3] || m[4] || '');
+      if (!url || !title) continue;
+      let domain = '';
+      try {
+        domain = new URL(url).hostname.replace(/^www\./, '');
+      } catch {}
+      out.push({
+        title,
+        url,
+        domain,
+        snippet: snippet || domain,
+        engine: 'duckduckgo',
+        engineLabel: 'DuckDuckGo',
+      });
+    }
+  } catch {
+    // best-effort fallback below
+  } finally {
+    clearTimeout(timer);
+  }
+
+  if (!out.length) {
+    try {
+      const ia = await fetchJson(
+        `https://api.duckduckgo.com/?q=${encodeURIComponent(query)}&format=json&no_html=1&skip_disambig=1`
+      );
+      if (ia?.AbstractText && ia?.AbstractURL) {
+        const url = safePublicUrl(ia.AbstractURL);
+        if (url) {
+          out.push({
+            title: String(ia.Heading || query),
+            url,
+            domain: new URL(url).hostname.replace(/^www\./, ''),
+            snippet: String(ia.AbstractText).slice(0, 280),
+            engine: 'duckduckgo',
+            engineLabel: 'DuckDuckGo',
+          });
+        }
+      }
+      for (const topic of ia?.RelatedTopics || []) {
+        if (out.length >= 8) break;
+        const firstUrl = safePublicUrl(topic?.FirstURL);
+        const text = String(topic?.Text || '').trim();
+        if (!firstUrl || !text) continue;
+        out.push({
+          title: text.split(' - ')[0].slice(0, 120),
+          url: firstUrl,
+          domain: new URL(firstUrl).hostname.replace(/^www\./, ''),
+          snippet: text.slice(0, 240),
+          engine: 'duckduckgo',
+          engineLabel: 'DuckDuckGo',
+        });
+      }
+    } catch {}
+  }
+  return out;
+}
+
+async function searchWikipediaLive(query, language = 'de') {
+  const langs = language === 'en' ? ['en', 'de'] : ['de', 'en'];
+  const out = [];
+  for (const code of langs) {
+    try {
+      const data = await fetchJson(
+        `https://${code}.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(query)}&srlimit=6&utf8=1&format=json`
+      );
+      for (const item of data?.query?.search || []) {
+        const title = String(item.title || '').trim();
+        if (!title) continue;
+        const url = `https://${code}.wikipedia.org/wiki/${encodeURIComponent(title.replace(/ /g, '_'))}`;
+        out.push({
+          title: `${title} (${code.toUpperCase()})`,
+          url,
+          domain: `${code}.wikipedia.org`,
+          snippet: stripHtmlTags(item.snippet || ''),
+          engine: 'wikipedia',
+          engineLabel: 'Wikipedia',
+        });
+      }
+    } catch {}
+  }
+  return out.slice(0, 10);
+}
+
+export async function searchWebMultiEngine({ query = '', engines = ['google', 'duckduckgo', 'wikipedia'], language = 'de', googleSearchFn = null } = {}) {
+  const q = String(query || '').trim().slice(0, 300);
+  if (q.length < 2) {
+    return { query: q, summary: '', results: [], engineStatus: {}, links: [] };
+  }
+  const chosen = new Set(
+    (Array.isArray(engines) && engines.length ? engines : ['google', 'duckduckgo', 'wikipedia'])
+      .map((e) => String(e || '').toLowerCase())
+  );
+
+  const tasks = [];
+  const engineStatus = {};
+  let summary = '';
+
+  if (chosen.has('google') && typeof googleSearchFn === 'function') {
+    tasks.push(
+      googleSearchFn({ query: q, language })
+        .then((res) => {
+          engineStatus.google = {
+            ok: Boolean(res?.available),
+            count: (res?.results || []).length,
+            note: res?.note || '',
+          };
+          if (res?.summary) summary = res.summary;
+          return res?.results || [];
+        })
+        .catch(() => {
+          engineStatus.google = { ok: false, count: 0, note: 'Google-Suche nicht erreichbar.' };
+          return [];
+        })
+    );
+  }
+  if (chosen.has('duckduckgo')) {
+    tasks.push(
+      searchDuckDuckGoLive(q)
+        .then((rows) => {
+          engineStatus.duckduckgo = { ok: true, count: rows.length, note: '' };
+          return rows;
+        })
+        .catch(() => {
+          engineStatus.duckduckgo = { ok: false, count: 0, note: 'DuckDuckGo nicht erreichbar.' };
+          return [];
+        })
+    );
+  }
+  if (chosen.has('wikipedia')) {
+    tasks.push(
+      searchWikipediaLive(q, language)
+        .then((rows) => {
+          engineStatus.wikipedia = { ok: true, count: rows.length, note: '' };
+          return rows;
+        })
+        .catch(() => {
+          engineStatus.wikipedia = { ok: false, count: 0, note: 'Wikipedia nicht erreichbar.' };
+          return [];
+        })
+    );
+  }
+
+  const buckets = await Promise.all(tasks);
+  const seen = new Set();
+  const results = [];
+  for (const list of buckets) {
+    for (const item of list) {
+      const cleanUrl = safePublicUrl(item?.url);
+      if (!cleanUrl || seen.has(cleanUrl)) continue;
+      seen.add(cleanUrl);
+      results.push({ ...item, url: cleanUrl });
+    }
+  }
+
+  return {
+    query: q,
+    summary,
+    results: results.slice(0, 28),
+    engineStatus,
+    links: buildWebEngineLinks(q),
+  };
+}
+

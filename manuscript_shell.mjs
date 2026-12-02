@@ -845,8 +845,8 @@ export function installShell(ctx){
         el('span',{class:'live-preview-title',text:'PDF'}),
         el('span',{id:'pdf-tpl-meta',class:'pdf-tpl-meta',text:''}),
         el('span',{class:'pdf-cols-group',role:'group','aria-label':'PDF-Spalten'},
-          button('1-spaltig',()=>applyColumns(1),{id:'pdf-col-one-btn','aria-pressed':String(cols===1),title:'Klassisches 1-spaltiges A4-PDF'}),
-          button('2-spaltig',()=>applyColumns(2),{id:'pdf-col-two-btn','aria-pressed':String(cols===2),title:'Klassisches 2-spaltiges A4-PDF (Seitenumbruch pro Seite)'})),
+          button('1-spaltig',()=>applyColumns(1),{id:'pdf-col-one-btn','aria-pressed':String(cols===1),title:'Klassisches 1-spaltiges LaTeX-PDF'}),
+          button('2-spaltig',()=>applyColumns(2),{id:'pdf-col-two-btn','aria-pressed':String(cols===2),title:'Klassisches 2-spaltiges LaTeX-PDF (Seitenumbruch pro Seite)'})),
         el('span',{class:'pdf-zoom-group',role:'group','aria-label':'PDF-Zoom'},
           button('−',()=>setPdfZoom(pdfZoom-.15),{'aria-label':'PDF verkleinern',title:'PDF verkleinern'}),
           el('span',{id:'pdf-zoom-val',class:'pdf-zoom-val',text:Math.round(pdfZoom*100)+' %'}),
@@ -862,7 +862,7 @@ export function installShell(ctx){
         el('span',{class:'pdf-cols-group',role:'group','aria-label':'Ansichtsmodus'},
           button('PDF',async()=>{
             await compileAndShowRealPdf({columns:currentPdfColumns()});
-          },{id:'pdf-mode-pdf-btn','aria-pressed':String(!livePreviewMode),title:'Klassisches A4-PDF mit echten Seiten, Kopf-/Fußzeilen und Verlagslayout'}),
+          },{id:'pdf-mode-pdf-btn','aria-pressed':String(!livePreviewMode),title:'Klassisches LaTeX-PDF mit echten Seiten, Kopf-/Fußzeilen und Verlagslayout'}),
           button('Live',()=>{
             livePreviewMode=true;
             window.manuscriptLivePreviewActive=true;
@@ -871,25 +871,16 @@ export function installShell(ctx){
           },{id:'pdf-mode-live-btn','aria-pressed':String(livePreviewMode),title:'Schnelle HTML-Entwurfsansicht während des Tippens'})),
         button('⬇ PDF',async()=>{
           try{
-            hint('A4-PDF wird erstellt …');
-            const cols=currentPdfColumns();
-            const tpl=activeTemplateId||$('#word-page-layout')?.value||'';
-            let href='';
-            if(tpl){
-              const prev=await post('/project/template-preview',{text:editor.value,template:tpl,columns:cols},'compile-download');
-              activeTemplateToken=prev.token||'';
-              href=ctx.scoped('/project/template.pdf?v='+encodeURIComponent(prev.token)+'&download=1');
-            }else{
-              await post('/update',{text:editor.value,columns:cols},'compile-download');
-              href=ctx.scoped('/preview.pdf?download=1&v='+Date.now());
-            }
+            hint('LaTeX-PDF wird erstellt …');
+            const preview=await post(ctx.scoped('/project/template-preview'),{text:editor.value},'compile-download');
+            const href=ctx.scoped('/project/template.pdf?v='+encodeURIComponent(preview.token)+'&download=1');
             const a=document.createElement('a');
             a.href=href;
             a.download='';
             document.body.append(a);a.click();a.remove();
-            hint('A4-PDF wurde erstellt und heruntergeladen.');
+            hint('LaTeX-PDF wurde erstellt und heruntergeladen.');
           }catch(error){hint(error.message);}
-        },{id:'pdf-download-btn',title:'Aktuelles Manuskript in der gewählten Vorlage als A4-PDF herunterladen'}));
+        },{id:'pdf-download-btn',title:'Aktuelles Manuskript in der gewählten Vorlage als LaTeX-PDF herunterladen'}));
     }
     if(!floatsPanel){
       floatsPanel=el('div',{id:'pdf-floats-panel',class:'pdf-floats-panel',hidden:true});
@@ -994,25 +985,17 @@ export function installShell(ctx){
     if(!pane)return;
     livePreviewMode=false;
     window.manuscriptLivePreviewActive=false;
-    const tpl=(opts.template!==undefined?opts.template:(activeTemplateId||$('#word-page-layout')?.value||''))||'';
-    const cols=opts.columns||(activeColumnsOverride||detectColumns(editor.value));
+    const cols=opts.columns||currentPdfColumns();
     syncColumnsUi(cols);
-    hint('A4-PDF wird erstellt …');
+    hint('LaTeX-PDF wird erstellt …');
     try{
-      if(tpl){
-        const preview=await post('/project/template-preview',{text:editor.value,template:tpl,columns:cols},'compile-template-pdf');
-        activeTemplateToken=preview.token||'';
-        if(preview.title)activeTemplateLabel=preview.title;
-        if(preview.columns)syncColumnsUi(preview.columns);
-        await ctx.showPdf(preview.token,ctx.scoped('/project/template.pdf?v='+preview.token),true);
-        hint('PDF aktuell · '+(preview.title||tpl)+' ('+(preview.columns||cols)+'-spaltig)');
-      }else{
-        const compiled=await post('/update',{text:editor.value,columns:cols},'compile-pdf');
-        if(compiled.templateLabel)activeTemplateLabel=compiled.templateLabel;
-        if(compiled.columns)syncColumnsUi(compiled.columns);
-        await ctx.showPdf('pdf-'+(compiled?.revision||Date.now()),ctx.scoped('/preview.pdf?v='+(compiled?.revision||Date.now())),true);
-        hint(compiled?.message||'PDF aktuell');
-      }
+      const preview=await post(ctx.scoped('/project/template-preview'),{text:editor.value},'compile-template-pdf');
+      activeTemplateToken=preview.token;
+      activeTemplateLabel=preview.title;
+      syncColumnsUi(preview.columns);
+      await ctx.showPdf(preview.token,ctx.scoped('/project/template.pdf?v='+encodeURIComponent(preview.token)),true);
+      const overflow=preview.overfullBoxes?' · '+preview.overfullBoxes+' überbreite Satzstellen':'';
+      hint('LaTeX-PDF aktuell · '+preview.title+overflow);
       initialPdfLoaded=true;
     }catch(error){
       hint(error.message||'PDF-Erstellung fehlgeschlagen.');
@@ -1140,7 +1123,7 @@ export function installShell(ctx){
         hint('Vorschau auf '+resolved+'-spaltig gestellt.');
       }else{
         await compileAndShowRealPdf({template:activeTemplateId,columns:resolved});
-        hint('A4-PDF auf '+resolved+'-spaltig neu erstellt.');
+        hint('LaTeX-PDF auf '+resolved+'-spaltig neu erstellt.');
       }
     }catch(error){hint(error.message);}
   }

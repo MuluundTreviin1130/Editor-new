@@ -6,7 +6,7 @@ WORKDIR /app
 
 RUN if [ "$INSTALL_TEXLIVE" = "true" ]; then \
       apt-get update && apt-get install -y --no-install-recommends \
-        texlive-latex-base texlive-latex-recommended texlive-latex-extra texlive-bibtex-extra \
+        texlive-latex-base texlive-latex-recommended texlive-latex-extra texlive-bibtex-extra texlive-publishers texlive-fonts-recommended texlive-font-utils texlive-luatex texlive-xetex ghostscript poppler-utils biber \
       && rm -rf /var/lib/apt/lists/*; \
     fi
 

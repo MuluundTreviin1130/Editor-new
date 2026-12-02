@@ -887,7 +887,7 @@ export function browserBlocks(source, citations = {}) {
   const docEndMatch = /\\end\{document\}/.exec(source);
   const limit = docEndMatch ? docEndMatch.index : source.length;
 
-  const titleMatch = /\\title(?:\[[^\]]*\])?\{/.exec(source);
+  const titleMatch = /\\(?:title|Title)(?:\[[^\]]*\])?\s*\{/.exec(source);
   if (titleMatch) {
     const open = titleMatch.index + titleMatch[0].length - 1;
     const close = closeBrace(source, open);

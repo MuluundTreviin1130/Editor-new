@@ -1,8 +1,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { execFile } from 'node:child_process';
 import JSZip from 'jszip';
 import { closeBrace } from './projection.js';
+import { composeJournalSource, completeJournalBibliography } from './journal_source.js';
 import { ROOT, PROJECTS_ROOT, projectKey, projectMetaDir, setActiveProject } from './projects.js';
 import { assertPathWithin, sanitizeSlug } from './security.js';
 
@@ -197,14 +199,14 @@ export const TEMPLATES = [
   {
     id: 'mdpi',
     publisher: 'MDPI',
-    label: 'MDPI · Journal (Energies, Sustainability, Applied Sciences)',
+    label: 'MDPI · Artikel (numerische Zitate)',
     docclass: '\\documentclass[journal,article,submit,pdftex,moreauthors]{Definitions/mdpi}',
     docclassName: 'Definitions/mdpi',
     bibstyle: 'mdpi',
     columns: 1,
-    installed: true,
+    installed: false,
     origin: 'publisher',
-    missing: [],
+    missing: ['MDPI_template_ACS.zip'],
   },
   // Wiley
   {
@@ -354,7 +356,7 @@ export const TEMPLATES = [
     label: 'PLOS ONE · Standard (1-spaltig)',
     docclass: '\\documentclass[10pt,letterpaper]{article}',
     docclassName: 'article',
-    bibstyle: 'plos2015',
+    bibstyle: 'plos2025',
     columns: 1,
     installed: true,
     origin: 'publisher',
@@ -575,7 +577,6 @@ export function setFloatSpan(sourceText, { kind = 'figure', number = 'all', span
   };
 }
 
-const customTemplates = new Map();
 const templatePreviewState = new Map();
 
 function backupFile(sourcePath) {
@@ -601,7 +602,9 @@ function readTemplatesFromDir(dir) {
     if (!entry.isDirectory()) continue;
     try {
       const meta = JSON.parse(fs.readFileSync(path.join(dir, entry.name, 'template.json'), 'utf8'));
-      if (meta?.id) items.push(meta);
+      for (const item of meta?.variants || [meta]) {
+        if (item?.id) items.push({ ...item, filesDir: path.join(dir, entry.name) });
+      }
     } catch {
       // ignore invalid entries
     }
@@ -645,22 +648,59 @@ function loadCustomTemplates(sourcePath) {
   return [...seen.values()];
 }
 
-export function listTemplates(sourcePath) {
+let availablePresetClasses;
+
+export async function inspectPresetClasses() {
+  const names = [...new Set(TEMPLATES.filter(row => row.installed && !row.docclassName.includes('/')).map(row => row.docclassName + '.cls'))];
+  await new Promise(resolve => {
+    execFile('kpsewhich', names, {encoding:'utf8', timeout:25000}, (error, output) => {
+      if ((!error || Number.isInteger(error.code)) && output.trim()) {
+        availablePresetClasses = new Set(output.trim().split(/\r?\n/).map(file => path.basename(file).toLowerCase()));
+      }
+      resolve();
+    });
+  });
+}
+
+function templateInventory(sourcePath) {
   const customs = loadCustomTemplates(sourcePath);
-  for (const c of customs) customTemplates.set(c.id, c);
   const current = detectCurrentDocumentTemplate(sourcePath);
-  const templates = [...(current ? [current] : []), ...customs, ...TEMPLATES];
+  const originals = customs.filter(item => item.sourceUrl).map(item => {
+    const missing = (item.requiredAssets || []).filter(file => !fs.existsSync(path.join(item.filesDir, file)));
+    return missing.length ? { ...item, installed: false, missing } : item;
+  });
+  const presetIds = new Set(originals.flatMap(item => item.replaces || []));
+  const projectDirectory = sourcePath ? path.dirname(sourcePath) : null;
+  const presets = TEMPLATES.filter(item => !presetIds.has(item.id)).map(item => {
+    const file = item.docclassName + '.cls';
+    const local = projectDirectory && fs.existsSync(path.join(projectDirectory, file));
+    const missing = availablePresetClasses && !local && !availablePresetClasses.has(file.toLowerCase());
+    return { ...item, preset: true, ...(item.installed && missing ? { installed: false, missing: [file] } : {}) };
+  });
+  const templates = [...(current ? [current] : []), ...originals, ...customs.filter(item => !item.sourceUrl), ...presets];
+  const activeTemplate = sourcePath && fs.existsSync(sourcePath)
+    ? /^% manuscript-template-id: (.+)$/m.exec(fs.readFileSync(sourcePath, 'utf8'))?.[1]?.trim()
+    : undefined;
   return {
     templates,
+    activeTemplate,
     importedCount: customs.length,
     publisherCount: TEMPLATES.length,
     backup: hasBackup(sourcePath),
   };
 }
 
+export function listTemplates(sourcePath) {
+  const inventory = templateInventory(sourcePath);
+  const superseded = new Set(inventory.templates.filter(item => item.installed)
+    .flatMap(item => (item.replaces || []).filter(id => id !== item.id)));
+  const templates = inventory.templates.filter(item => !superseded.has(item.id) || item.id === inventory.activeTemplate);
+  return { ...inventory, templates: templates.map(({filesDir, ...item}) => item) };
+}
+
 export function findTemplateById(sourcePath, templateId) {
-  const all = listTemplates(sourcePath).templates;
-  return all.find((t) => t.id === templateId) || customTemplates.get(templateId) || null;
+  const all = templateInventory(sourcePath).templates;
+  return all.find((t) => t.id === templateId) || null;
 }
 
 function extractTemplateLayoutProfile(texts = [], docclassLine = '', docclassName = '') {
@@ -762,6 +802,38 @@ function extractTemplateLayoutProfile(texts = [], docclassLine = '', docclassNam
   return profile;
 }
 
+function prepareTemplateSource(text, tpl) {
+  const cleaned = String(text || '').replace(/^%\s*manuscript-template-id:.*\r?\n/gm, '');
+  const active = /^% manuscript-template-id: (.+)$/m.exec(String(text || ''))?.[1]?.trim();
+  const starterPath = tpl.filesDir && tpl.starterTexFile
+    ? assertPathWithin(tpl.filesDir, path.join(tpl.filesDir, tpl.starterTexFile))
+    : '';
+  const usesStarter = Boolean(starterPath && fs.existsSync(starterPath) && tpl.bundleVersion === 2);
+  if (!usesStarter) {
+    const docclass = /\\documentclass(?:\[[^\]]*\])?\s*\{[^{}]+\}/;
+    const updated = docclass.test(cleaned)
+      ? cleaned.replace(docclass, () => tpl.docclass)
+      : tpl.docclass + '\n' + cleaned;
+    const styled = tpl.bibstyle ? updated.replace(/\\bibliographystyle\s*\{[^}]*\}/, () => '\\bibliographystyle{' + tpl.bibstyle + '}') : updated;
+    return {text: completeJournalBibliography(styled, tpl), templateDir: tpl.filesDir, engine: tpl.engine};
+  }
+  const starter = fs.readFileSync(starterPath, 'utf8');
+  const next = completeJournalBibliography(active === tpl.id ? cleaned : composeJournalSource(starter, cleaned, tpl.adapter), tpl);
+  const entryDir = path.relative(tpl.filesDir, path.dirname(starterPath));
+  return {
+    text: '% manuscript-template-id: ' + tpl.id + '\n' + next,
+    usesStarter, templateDir: tpl.filesDir, entryDir, engine: tpl.engine,
+  };
+}
+
+export function getAppliedTemplate(sourcePath, text) {
+  const id = /^% manuscript-template-id: (.+)$/m.exec(String(text || ''))?.[1]?.trim();
+  if (!id) return {text};
+  const tpl = findTemplateById(sourcePath, id);
+  if (!tpl) throw new Error('Das zu diesem Manuskript gehörende Vorlagenpaket fehlt.');
+  return { ...prepareTemplateSource(text, tpl), template: tpl };
+}
+
 export function applyTemplate(sourcePath, text, templateId) {
   const tpl = findTemplateById(sourcePath, templateId);
   if (!tpl) throw new Error('Unbekannte Vorlage. Bitte eine Verlagsvorlage wählen oder importieren.');
@@ -770,44 +842,17 @@ export function applyTemplate(sourcePath, text, templateId) {
   }
   const src = String(text || '');
 
+  const prepared = prepareTemplateSource(src, tpl);
   const bFile = backupFile(sourcePath);
   if (!fs.existsSync(bFile)) {
     fs.mkdirSync(path.dirname(bFile), { recursive: true });
     fs.writeFileSync(bFile, src, 'utf8');
   }
 
-  let next = src;
-  // Remove previous manuscript-template-id marker if present
-  next = next.replace(/^%\s*manuscript-template-id:.*\r?\n/gm, '');
-
-  const docMatch = /\\documentclass(?:\[[^\]]*\])?\s*\{/.exec(next);
-  const markerLine = tpl.origin === 'imported' ? `\n% manuscript-template-id: ${tpl.id}` : '';
-  if (docMatch) {
-    const open = docMatch.index + docMatch[0].length - 1;
-    const close = closeBrace(next, open);
-    if (close > open) {
-      next = next.slice(0, docMatch.index) + tpl.docclass + markerLine + next.slice(close);
-    }
-  } else {
-    next = `${tpl.docclass}${markerLine}\n${next}`;
-  }
-
-  // Apply imported full-document geometry / packages cleanly into preamble when defined
-  if (tpl.layoutProfile?.geometryArgs) {
-    const geoCmd = `\\usepackage[${tpl.layoutProfile.geometryArgs}]{geometry}`;
-    if (/\\usepackage(?:\[[^\]]*\])?\{geometry\}/.test(next)) {
-      next = next.replace(/\\usepackage(?:\[[^\]]*\])?\{geometry\}/, geoCmd);
-    } else if (/\\begin\{document\}/.test(next)) {
-      next = next.replace(/\\begin\{document\}/, `${geoCmd}\n\\begin{document}`);
-    }
-  }
-
-  if (tpl.bibstyle && /\\bibliographystyle\s*\{[^}]*\}/.test(next)) {
-    next = next.replace(/\\bibliographystyle\s*\{[^}]*\}/, `\\bibliographystyle{${tpl.bibstyle}}`);
-  }
+  const next = prepared.text;
 
   const copied = [];
-  if (tpl.filesDir && fs.existsSync(tpl.filesDir)) {
+  if (!prepared.usesStarter && tpl.filesDir && fs.existsSync(tpl.filesDir)) {
     const targetDir = path.dirname(sourcePath);
     const copyTree = (dir, rel = '') => {
       for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -879,123 +924,122 @@ function buildStarterTexFromTemplate(tpl, title) {
   ].filter((line, idx, arr) => !(line === '' && arr[idx - 1] === '')).join('\n');
 }
 
-export async function importTemplateBundle(sourcePath, { filename, base64, publisher = 'Importierte Vorlagen', sourceRepo = '' }) {
+export async function importTemplateBundle(sourcePath, { filename, base64, publisher = 'Importierte Vorlagen', sourceRepo = '' }, original = null) {
   const cleanName = String(filename || '').trim();
   const ext = path.extname(cleanName).toLowerCase();
   if (!['.zip', '.cls', '.tex'].includes(ext)) {
-    throw new Error('Bitte eine echte LaTeX-Vorlage (.zip, .cls oder .tex) auswählen.');
+    throw new Error('Bitte eine LaTeX-Vorlage (.zip, .cls oder .tex) auswählen.');
   }
-  const buf = Buffer.from(String(base64 || '').replace(/^data:[^;]+;base64,/, ''), 'base64');
-  if (!buf.length || buf.length > 25 * 1024 * 1024) {
+  const bytes = Buffer.from(String(base64 || '').replace(/^data:[^;]+;base64,/, ''), 'base64');
+  if (!bytes.length || bytes.length > 25 * 1024 * 1024) {
     throw new Error('Vorlagendatei ungültig oder größer als 25 MB.');
   }
-
-  const baseTitle = path.basename(cleanName, ext);
-  const id = sanitizeSlug(baseTitle, 'custom-tpl');
-  const tplDir = assertPathWithin(globalTemplatesDir(), path.join(globalTemplatesDir(), id));
-  fs.mkdirSync(tplDir, { recursive: true });
-
-  let fileCount = 0;
-  let docclassName = id;
-  let docclassLine = '';
-  let bibstyle = '';
-  let starterTexFile = '';
-  const inspectedTexts = [];
-  const allowedExts = new Set(['.cls', '.sty', '.bst', '.def', '.clo', '.cfg', '.fd', '.bbx', '.cbx', '.tex', '.bib', '.png', '.jpg', '.jpeg', '.pdf', '.eps']);
-
-  const inspectTex = (texStr, fileName) => {
-    inspectedTexts.push(texStr.slice(0, 40000));
-    const dm = /\\documentclass(?:\[[^\]]*\])?\s*\{([^{}]+)\}/.exec(texStr);
-    if (dm) {
-      // Prefer a starter .tex file that has \begin{document} over auxiliary snippets
-      if (!docclassLine || /\\begin\{document\}/.test(texStr)) {
-        docclassLine = dm[0];
-        docclassName = dm[1].trim();
-      }
-      if (!starterTexFile && /\\begin\{document\}/.test(texStr)) {
-        starterTexFile = fileName;
-      }
-    }
-    const bm = /\\bibliographystyle\s*\{([^{}]+)\}/.exec(texStr);
-    if (bm && !bibstyle) bibstyle = bm[1].trim();
-  };
-
-  if (ext === '.zip') {
-    const zip = await JSZip.loadAsync(buf);
-    for (const [entryName, entry] of Object.entries(zip.files)) {
-      if (entry.dir) continue;
-      const cleanEntry = entryName.replace(/\\/g, '/').replace(/^\/+/, '');
-      if (!cleanEntry || cleanEntry.includes('..') || cleanEntry.startsWith('__MACOSX/')) continue;
-      const entryExt = path.extname(cleanEntry).toLowerCase();
-      if (!allowedExts.has(entryExt)) continue;
-      const safeFileName = path.basename(cleanEntry);
-      if (!safeFileName || safeFileName.startsWith('.')) continue;
-      const dest = assertPathWithin(tplDir, path.join(tplDir, safeFileName));
-      const content = await entry.async('nodebuffer');
-      fs.writeFileSync(dest, content);
-      fileCount++;
-      if (entryExt === '.cls') {
-        docclassName = path.basename(safeFileName, '.cls');
-        if (!docclassLine) docclassLine = `\\documentclass{${docclassName}}`;
-        inspectedTexts.push(content.toString('utf8').slice(0, 40000));
-      } else if (entryExt === '.sty') {
-        inspectedTexts.push(content.toString('utf8').slice(0, 20000));
-      } else if (entryExt === '.tex') {
-        inspectTex(content.toString('utf8'), safeFileName);
-      } else if (entryExt === '.bst' && !bibstyle) {
-        bibstyle = path.basename(safeFileName, '.bst');
-      }
-    }
-    if (!fileCount) {
-      throw new Error('Im ZIP-Archiv wurden keine LaTeX-Dateien (.tex, .cls, .sty, .bst) gefunden.');
-    }
-  } else {
-    const safeFileName = path.basename(cleanName);
-    const dest = assertPathWithin(tplDir, path.join(tplDir, safeFileName));
-    fs.writeFileSync(dest, buf);
-    fileCount = 1;
-    if (ext === '.tex') {
-      inspectTex(buf.toString('utf8'), safeFileName);
-    } else {
-      docclassName = path.basename(safeFileName, '.cls');
-      docclassLine = `\\documentclass{${docclassName}}`;
-      inspectedTexts.push(buf.toString('utf8').slice(0, 40000));
-    }
+  const checksum = crypto.createHash('sha256').update(bytes).digest('hex');
+  if (original?.sha256 && checksum !== original.sha256) {
+    throw new Error('Das Paket stimmt nicht mit der geprüften Version im Katalog überein: ' + cleanName);
   }
+  const name = path.basename(cleanName, ext);
+  const packageId = original?.id || sanitizeSlug(name, 'custom-tpl');
+  const root = globalTemplatesDir();
+  const target = assertPathWithin(root, path.join(root, packageId));
+  fs.mkdirSync(root, { recursive: true });
+  const temp = fs.mkdtempSync(path.join(root, '.import-'));
+  const allowed = /\.(cls|sty|bst|def|clo|cfg|fd|bbx|cbx|lbx|tex|bib|png|jpe?g|pdf|eps|svg)$/i;
+  const found = [];
+  const files = new Set();
+  let total = 0;
+  let className = '';
+  try {
+    const save = (relative, content) => {
+      const parts = relative.replace(/\\/g, '/').split('/');
+      if (parts.some(part => !part || part.startsWith('.') || part === '__MACOSX' || /[<>:"|?*\x00-\x1f]/.test(part))) return;
+      if (!allowed.test(relative)) return;
+      const canonical = parts.join('/');
+      const key = canonical.toLowerCase();
+      if (files.has(key)) throw new Error('Mehrdeutiger Dateipfad im Paket: ' + canonical);
+      files.add(key);
+      total += content.length;
+      if (total > 100 * 1024 * 1024 || files.size > 2000) throw new Error('Das entpackte Vorlagenpaket ist zu groß.');
+      const destination = assertPathWithin(temp, path.join(temp, canonical));
+      fs.mkdirSync(path.dirname(destination), { recursive: true });
+      fs.writeFileSync(destination, content);
+      if (/\.cls$/i.test(canonical) && !className) className = path.basename(canonical, '.cls');
+      if (!/\.tex$/i.test(canonical)) return;
+      const source = content.toString('utf8');
+      const active = source.replace(/^\s*%.*$/gm, '');
+      const docclass = /\\documentclass(?:\[[^\]]*\])?\s*\{([^{}]+)\}/.exec(active);
+      if (!docclass || !/\\begin\{document\}/.test(active)) return;
+      const bibstyle = /\\bibliographystyle\s*\{([^{}]+)\}/.exec(active)?.[1]?.trim() || '';
+      const engineHint = /^%\s*!\s*TeX\s+program\s*=\s*(pdflatex|xelatex|lualatex)/mi.exec(source)?.[1]?.toLowerCase();
+      const layoutProfile = extractTemplateLayoutProfile([active], docclass[0], docclass[1]);
+      found.push({ starterTexFile: canonical, docclass: docclass[0], docclassName: docclass[1], bibstyle, engine: engineHint || 'pdflatex', layoutProfile });
+    };
+    if (ext === '.zip') {
+      const zip = await JSZip.loadAsync(bytes);
+      for (const [entryName, entry] of Object.entries(zip.files)) {
+        if (entry.dir || !allowed.test(entryName) || entryName.startsWith('__MACOSX/')) continue;
+        if (entry.unsafeOriginalName && entry.unsafeOriginalName !== entryName) {
+          throw new Error('Ungültiger ZIP-Pfad: ' + entry.unsafeOriginalName);
+        }
+        save(entryName, await entry.async('nodebuffer'));
+      }
+    } else {
+      save(path.basename(cleanName), bytes);
+    }
+    if (!files.size) throw new Error('Im Paket wurden keine LaTeX-Dateien gefunden.');
 
-  if (!docclassLine) docclassLine = `\\documentclass{${docclassName}}`;
-  const layoutProfile = extractTemplateLayoutProfile(inspectedTexts, docclassLine, docclassName);
-
-  const meta = {
-    id,
-    publisher: sourceRepo ? `GitHub (${sourceRepo})` : publisher,
-    label: `${baseTitle} (${docclassName})`,
-    docclass: docclassLine,
-    docclassName,
-    bibstyle,
-    columns: layoutProfile.columns || detectDocumentColumns(docclassLine),
-    installed: true,
-    origin: 'imported',
-    sourceRepo,
-    hasStarterDoc: Boolean(starterTexFile),
-    starterTexFile,
-    layoutProfile,
-    missing: [],
-    filesDir: tplDir,
-    filesCount: fileCount,
-  };
-  fs.writeFileSync(path.join(tplDir, 'template.json'), JSON.stringify(meta, null, 2), 'utf8');
-  customTemplates.set(id, meta);
-  return {
-    ok: true,
-    id,
-    label: meta.label,
-    docclass: meta.docclass,
-    columns: meta.columns,
-    files: fileCount,
-    hasStarterDoc: meta.hasStarterDoc,
-    layoutProfile,
-  };
+    const choices = original?.variants
+      ? original.variants.map(item => {
+          const starter = found.find(row => row.starterTexFile === item.file);
+          if (!starter) throw new Error('Einstiegsdatei fehlt im Paket: ' + item.file);
+          return { ...starter, ...item };
+        })
+      : found.sort((a, b) => a.starterTexFile.localeCompare(b.starterTexFile));
+    if (!choices.length) choices.push({ docclass: '\\documentclass{' + (className || packageId) + '}', docclassName: className || packageId });
+    const variants = choices.map((item, index) => {
+      const id = item.id || (index === 0 ? packageId : packageId + '-' + crypto.createHash('sha256').update(item.starterTexFile).digest('hex').slice(0, 10));
+      return {
+        id,
+        bundleVersion: 2,
+        publisher: original?.publisher || (sourceRepo ? 'GitHub (' + sourceRepo + ')' : publisher),
+        label: item.label || (choices.length === 1 ? name + ' (' + item.docclassName + ')' : name + ' · ' + item.starterTexFile),
+        docclass: item.docclass,
+        docclassName: item.docclassName,
+        bibstyle: item.bibstyle || '',
+        columns: item.layoutProfile?.columns || detectDocumentColumns(item.docclass),
+        installed: true,
+        origin: 'imported',
+        sourceRepo,
+        sourceUrl: original?.sourceUrl,
+        checksum,
+        hasStarterDoc: Boolean(item.starterTexFile),
+        starterTexFile: item.starterTexFile,
+        layoutProfile: item.layoutProfile,
+        engine: item.engine || 'pdflatex',
+        adapter: item.adapter,
+        requiredAssets: item.requiredAssets,
+        replaces: item.replaces,
+        missing: [],
+        filesCount: files.size,
+      };
+    });
+    fs.writeFileSync(path.join(temp, 'template.json'), JSON.stringify({variants}, null, 2), 'utf8');
+    // Keep an installed version intact if a replacement cannot be published.
+    const backup = target + '.previous-' + crypto.randomBytes(6).toString('hex');
+    const replacing = fs.existsSync(target);
+    if (replacing) fs.renameSync(target, backup);
+    try {
+      fs.renameSync(temp, target);
+    } catch (error) {
+      if (replacing) fs.renameSync(backup, target);
+      throw error;
+    }
+    if (replacing) fs.rmSync(backup, { recursive: true, force: true });
+    const first = variants[0];
+    return { ...first, ok: true, files: first.filesCount, variants: variants.map(({id, label}) => ({id, label})) };
+  } finally {
+    fs.rmSync(temp, { recursive: true, force: true });
+  }
 }
 
 export function createProjectFromTemplate(sourcePath, templateId, title = '') {
@@ -1019,7 +1063,16 @@ export function createProjectFromTemplate(sourcePath, templateId, title = '') {
   }
 
   const mainTexPath = path.join(filesDir, 'main.tex');
-  if (tpl.starterTexFile && fs.existsSync(path.join(filesDir, tpl.starterTexFile))) {
+  if (tpl.bundleVersion === 2 && tpl.starterTexFile) {
+    const safeTitle = cleanTitle.replace(/[{}%\\]/g, '');
+    const draft = [
+      '\\documentclass{article}', '\\title{' + safeTitle + '}',
+      '\\begin{document}', '\\maketitle', '\\section{Introduction}',
+      '\\mbox{}', '\\end{document}',
+    ].join('\n');
+    const prepared = prepareTemplateSource(draft, tpl);
+    fs.writeFileSync(mainTexPath, prepared.text, 'utf8');
+  } else if (tpl.starterTexFile && fs.existsSync(path.join(filesDir, tpl.starterTexFile))) {
     if (tpl.starterTexFile !== 'main.tex') {
       fs.copyFileSync(path.join(filesDir, tpl.starterTexFile), mainTexPath);
     }
@@ -1047,22 +1100,26 @@ export function createProjectFromTemplate(sourcePath, templateId, title = '') {
   };
 }
 
-export function createTemplatePreview(sourcePath, text, templateId, columnsOverride) {
-  const tpl = findTemplateById(sourcePath, templateId) || listTemplates(sourcePath).templates[0] || { id: 'current', label: 'Aktuelle Vorlage', columns: 1 };
-  const cols = Number(columnsOverride) === 2
-    ? 2
-    : Number(columnsOverride) === 1
-      ? 1
-      : (tpl.columns || detectDocumentColumns(text));
+export function createTemplatePreview(sourcePath, text, templateId) {
+  const tpl = templateId ? findTemplateById(sourcePath, templateId) : detectCurrentDocumentTemplate(sourcePath);
+  if (!tpl) throw new Error('Die gewählte LaTeX-Vorlage ist nicht verfügbar.');
+  if (!tpl.installed) throw new Error('Die gewählte LaTeX-Vorlage fehlt: ' + (tpl.missing?.join(', ') || tpl.label));
+  const prepared = tpl.current ? getAppliedTemplate(sourcePath, text) : prepareTemplateSource(text, tpl);
+  const effective = prepared.template || tpl;
+  const cols = effective.columns || detectDocumentColumns(prepared.text);
   const token = crypto.createHash('sha256').update(`${projectKey(sourcePath)}:${tpl.id}:${cols}:${Date.now()}:${Math.random()}`).digest('hex').slice(0, 16);
   const pdfPath = path.join(PROJECTS_ROOT, projectKey(sourcePath), 'layout-preview', token, 'preview.pdf');
   const entry = {
     token,
-    template: tpl.id,
-    title: tpl.label,
+    project: projectKey(sourcePath),
+    template: effective.id,
+    title: effective.label,
     columns: cols,
-    publisher: tpl.publisher || '',
-    text,
+    publisher: effective.publisher || '',
+    text: prepared.text,
+    templateDir: prepared.templateDir,
+    entryDir: prepared.entryDir,
+    engine: prepared.engine,
     pdfPath,
   };
   templatePreviewState.set(token, entry);

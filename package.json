@@ -9,8 +9,10 @@
     "dev": "node server.js",
     "start": "node server.js",
     "test": "node --test tests/*.test.js",
+    "check:submission-release": "node scripts/check-submission-release.mjs",
     "build": "node --check server.js server/security.js server/projects.js server/projection.js server/pdf_compiler.js server/references.js server/services.js server/language.js server/templates.js server/thesaurus.js server/docx_bridge.js server/integrations.js server/ai_detector.js server/oauth.js",
-    "lint": "node --check server.js server/security.js server/projects.js server/projection.js server/pdf_compiler.js server/references.js server/services.js server/language.js server/templates.js server/thesaurus.js server/docx_bridge.js server/integrations.js server/ai_detector.js server/oauth.js"
+    "lint": "node --check server.js server/security.js server/projects.js server/projection.js server/pdf_compiler.js server/references.js server/services.js server/language.js server/templates.js server/thesaurus.js server/docx_bridge.js server/integrations.js server/ai_detector.js server/oauth.js",
+    "test:submission-exports": "node scripts/test-submission-exports.mjs"
   },
   "dependencies": {
     "@google/genai": "^3.6.1",

@@ -1,10 +1,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { execFile, execFileSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import JSZip from 'jszip';
 import { assertPathWithin, sanitizeSlug } from './security.js';
 import { compileBuiltInPdf, hasBuiltinPdfEngine } from './pdf_compiler.js';
+import { runJournalLatex } from './journal_pdf.js';
 
 export const ROOT = process.cwd();
 export const PROJECTS_ROOT = path.join(ROOT, 'manuscript_projects');
@@ -22,15 +23,21 @@ const buildRunning = new Set();
 const projectNames = new Map();
 
 function commandExists(cmd) {
-  try {
-    execFileSync(process.platform === 'win32' ? 'where' : 'which', [cmd], {
-      stdio: 'ignore',
-      timeout: 2000,
+  const windows = process.platform === 'win32';
+  const names = windows ? [cmd + '.exe', cmd + '.com'] : [cmd];
+  return (process.env.PATH || '').split(path.delimiter).some(raw => {
+    const directory = raw.replace(/^"|"$/g, '');
+    return directory && names.some(name => {
+      try {
+        const binary = path.join(directory, name);
+        if (!fs.statSync(binary).isFile()) return false;
+        fs.accessSync(binary, windows ? fs.constants.R_OK : fs.constants.X_OK);
+        return true;
+      } catch {
+        return false;
+      }
     });
-    return true;
-  } catch {
-    return false;
-  }
+  });
 }
 
 export const NATIVE_TEX_COMPILER = commandExists('tectonic')
@@ -40,6 +47,7 @@ export const NATIVE_TEX_COMPILER = commandExists('tectonic')
     : '';
 export const DETECTED_COMPILER = NATIVE_TEX_COMPILER || (hasBuiltinPdfEngine() ? 'built-in-pdf' : '');
 export const HAS_BIBTEX = commandExists('bibtex');
+const HAS_BIBER = commandExists('biber');
 
 export function projectKey(sourcePath) {
   const normalized = path.resolve(sourcePath);
@@ -337,15 +345,26 @@ export function getZoteroMapPath(sourcePath) {
   return p1;
 }
 
-function execCompiler(cmd, args, cwd, timeoutMs = 45000) {
+function execCompiler(cmd, args, cwd, timeoutMs = 45000, env = process.env) {
   return new Promise((resolve) => {
-    execFile(cmd, args, { cwd, timeout: timeoutMs, maxBuffer: 4 * 1024 * 1024 }, (err, stdout, stderr) => {
+    execFile(cmd, args, { cwd, env, timeout: timeoutMs, maxBuffer: 4 * 1024 * 1024 }, (err, stdout, stderr) => {
       resolve({
         ok: !err,
         code: err?.code ?? 0,
+        timedOut: Boolean(err?.killed && err.signal),
         output: `${stdout || ''}\n${stderr || ''}`.trim(),
       });
     });
+  });
+}
+
+export async function compileJournalPdf(sourcePath, {text, output, templateDir, entryDir, engine = 'pdflatex', collectFiles, extraFiles, localDependencies}) {
+  if (!['pdflatex', 'xelatex', 'lualatex'].includes(engine) || !commandExists(engine)) {
+    throw new Error('Die Vorlage benötigt ' + engine + '. Der LaTeX-Compiler fehlt.');
+  }
+  return runJournalLatex({
+    text, sourcePath, output, templateDir, entryDir, engine, execCompiler, collectFiles, extraFiles, localDependencies,
+    hasBibtex: HAS_BIBTEX, hasBiber: HAS_BIBER,
   });
 }
 

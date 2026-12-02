@@ -304,19 +304,22 @@ export function installDialogs(api){
         const blob=await res.blob();
         const url=URL.createObjectURL(blob);
         const a=document.createElement('a');
-        a.href=url;a.download=(document.querySelector('#filename')?.textContent||'manuskript').replace(/[^a-z0-9äöüß_-]+/gi,'-').toLowerCase()+'.'+ext;
+        const attached=/filename="([^"]+)"/.exec(res.headers.get('Content-Disposition')||'')?.[1];
+        a.href=url;a.download=attached||(document.querySelector('#filename')?.textContent||'manuskript').replace(/[^a-z0-9äöüß_-]+/gi,'-').toLowerCase()+'.'+ext;
         document.body.append(a);a.click();a.remove();
         setTimeout(()=>URL.revokeObjectURL(url),4000);
-        view.status.textContent=label+' heruntergeladen.';
+        const warnings=Number(res.headers.get('X-Manuscript-Layout-Warnings'));
+        view.status.textContent=label+' heruntergeladen'+(warnings?' · '+warnings+' überbreite Satzstellen':'')+'.';
       }catch(error){view.status.textContent=error.message;}
     };
     const folder=el('input',{type:'text',style:'flex:1',placeholder:'Ordner auf diesem Computer (nur Desktop)'});
     folder.value=localStorage.getItem('shell-export-folder')||'';
     const quick=el('div',{class:'studio-bar',style:'display:flex;gap:6px;flex-wrap:wrap;margin:8px 0'});
     view.body.append(
-      el('p',{class:'muted',text:'Lädt das vollständige Projektpaket (.tex, .bib, Abbildungen, PDF und Word .docx) direkt im Browser herunter:'}),
+      el('p',{class:'muted',text:'Projekt-ZIP für die Weiterarbeit. Die Dateien zur Einreichungsprüfung werden frisch mit LaTeX gesetzt.'}),
       el('div',{class:'tools',style:'margin-bottom:12px'},
-        button('Als ZIP herunterladen',()=>downloadNow('/project/export-zip','zip','ZIP-Paket'),{class:'primary'}),
+        button('Projekt-ZIP herunterladen',()=>downloadNow('/project/export-zip','zip','Projekt-ZIP')),
+        button('Dateien zur Einreichungsprüfung',()=>downloadNow('/project/submission-export','zip','Einreichungsdateien'),{class:'primary'}),
         button('Als Word (.docx) herunterladen',()=>downloadNow('/project/export-docx','docx','Word-Dokument (.docx)'))
       ),
       el('details',{},el('summary',{class:'muted',text:'Optional: In lokalen Computer-Ordner exportieren'}),
@@ -651,13 +654,13 @@ export function installDialogs(api){
 
   // ------------------------------------------------------------ scientific publisher & imported LaTeX templates
   let templates=[],lastTemplate='';
-  const stateOf=row=>!row.installed?'Klasse nicht installiert':row.missing?.length?'Paket fehlt: '+row.missing.join(', '):'';
+  const stateOf=row=>row.missing?.length?'Datei fehlt: '+row.missing.join(', '):!row.installed?'Klasse nicht installiert':'';
   function populateTemplateSelect(select,rows,includeCurrent=true){
     select.replaceChildren();
     const list=includeCurrent?rows:rows.filter(r=>!r.current);
     const groups=new Map();
     for(const row of list){
-      const groupName=row.current?'Aktuelles Dokument':row.origin==='imported'?'Importierte Vorlagen':(row.publisher||'Weitere Verlage');
+      const groupName=row.current?'Aktuelles Dokument':row.sourceUrl?row.publisher:row.preset?'Allgemeine LaTeX-Stile':'Importierte Vorlagen';
       if(!groups.has(groupName))groups.set(groupName,[]);
       groups.get(groupName).push(row);
     }
@@ -666,6 +669,7 @@ export function installDialogs(api){
       for(const row of items){
         const opt=new Option(row.label+(stateOf(row)?' ('+stateOf(row)+')':''),row.id);
         opt.disabled=Boolean(stateOf(row));
+        if(row.sourceUrl)opt.dataset.source=row.sourceUrl;
         og.append(opt);
       }
       select.append(og);
@@ -675,17 +679,48 @@ export function installDialogs(api){
   async function loadTemplates(){
     const select=$('#word-page-layout');
     try{
-      const data=await get('/svc/templates');
+      const data=await get(api.scoped('/svc/templates'));
       templates=data.templates||[];
       if(select){
         populateTemplateSelect(select,templates,true);
-        select.title='Wähle aus allen wissenschaftlichen Verlagsvorlagen (Elsevier, IEEE, Springer Nature, Nature, ACM, MDPI, Wiley, APS, ACS, …) oder importiere eigene .zip/.tex/.cls-Vorlagen.';
+        if(data.activeTemplate)select.value=data.activeTemplate;
+        select.title='LaTeX-Vorlage auf dein Manuskript anwenden';
       }
       const reset=$('#template-reset');
       if(reset)reset.hidden=!data.backup;
     }catch(error){hint(error.message);}
   }
   document.addEventListener('manuscript-template',event=>{if(event.detail?.template)lastTemplate=event.detail.template;});
+  let applyingTemplate=false;
+  async function applySelectedTemplate(id){
+    if(applyingTemplate)return;
+    applyingTemplate=true;
+    const select=$('#word-page-layout');
+    if(select)select.disabled=true;
+    const source=editor.value;
+    try{
+      hint('Vorlage wird angewendet und mit LaTeX geprüft …');
+      const result=await post(api.scoped('/svc/template-apply'),{text:source,template:id},'template-apply');
+      if(editor.value!==source)throw new Error('Der Text hat sich während des LaTeX-Laufs geändert. Bitte wähle die Vorlage erneut.');
+      await setSource(result.text,0);
+      if(!await api.save(false))throw new Error('Die neue Vorlage steht im Entwurf. Speichern war nicht erfolgreich.');
+      await loadTemplates();
+      document.dispatchEvent(new CustomEvent('manuscript-template',{detail:{...result,applied:true}}));
+      const reset=$('#template-reset');if(reset)reset.hidden=false;
+      const overflow=result.overfullBoxes?' · '+result.overfullBoxes+' überbreite Satzstellen':'';
+      hint('Vorlage „'+result.title+'“ angewendet · LaTeX-PDF erstellt'+overflow+'.');
+    }catch(error){
+      await loadTemplates();
+      throw error;
+    }finally{
+      if(select)select.disabled=false;
+      applyingTemplate=false;
+    }
+  }
+  $('#word-page-layout')?.addEventListener('change',event=>{
+    const row=templates.find(item=>item.id===event.target.value);
+    if(row&&!row.current)applySelectedTemplate(row.id).catch(error=>hint(error.message));
+  });
   function openImportedTemplateDialog(done){
     const view=sheet('imported-template-dialog','LaTeX-Vorlage importiert');
     const titleInput=el('input',{type:'text',value:done.label.replace(/\s*\([^)]*\)\s*$/,'').trim()||'Neues Manuskript',placeholder:'Titel des neuen Manuskripts'});
@@ -697,7 +732,7 @@ export function installDialogs(api){
       button('Als neues Dokument in Word öffnen',async()=>{
         view.status.textContent='Neues Dokument wird erstellt …';
         try{
-          const created=await post('/svc/template-create-project',{template:done.id,title:titleInput.value.trim()},'template-create-project');
+          const created=await post(api.scoped('/svc/template-create-project'),{template:done.id,title:titleInput.value.trim()},'template-create-project');
           view.close();
           hint('Vorlage „'+done.label+'“ als neues Dokument erstellt. Öffne Word-Ansicht …');
           location.href='/?doc='+encodeURIComponent(created.key||created.project)+'&mode=word';
@@ -706,15 +741,8 @@ export function installDialogs(api){
       button('Auf aktuelles Manuskript anwenden',async()=>{
         view.status.textContent='Wird umgestellt …';
         try{
-          const applied=await post('/svc/template-apply',{text:editor.value,template:done.id});
+          await applySelectedTemplate(done.id);
           view.close();
-          await setSource(applied.text,0);
-          await loadTemplates();
-          const select=$('#word-page-layout');if(select)select.value='';
-          document.dispatchEvent(new CustomEvent('manuscript-template',{detail:{template:'',columns:applied.columns||1,applied:true}}));
-          document.dispatchEvent(new CustomEvent('manuscript-live-preview-refresh'));
-          const reset=$('#template-reset');if(reset)reset.hidden=false;
-          hint('Vorlage übernommen'+(applied.copied?.length?', kopiert: '+applied.copied.join(', '):'')+'.');
         }catch(error){view.status.textContent=error.message;}
       }),
       button('Schließen',()=>view.close()));
@@ -726,46 +754,44 @@ export function installDialogs(api){
     const view=sheet('template-dialog','Wissenschaftliche Verlagsvorlagen');
     const searchInput=el('input',{type:'search',placeholder:'Verlag oder Klasse filtern (z. B. Elsevier, IEEE, Springer, Nature, MDPI, Wiley, ACM …)','aria-label':'Vorlage suchen'});
     const select=el('select',{size:10,style:'width:100%'});
+    const sourceLink=el('a',{text:'Quelle der Vorlage öffnen',target:'_blank',rel:'noopener noreferrer',hidden:true});
+    const showSource=()=>{
+      const source=select.selectedOptions[0]?.dataset.source;
+      sourceLink.hidden=!source;
+      if(source)sourceLink.href=source;
+    };
+    select.addEventListener('change',showSource);
     const repaintSelect=()=>{
       const q=searchInput.value.trim().toLowerCase();
       const filtered=q?available.filter(r=>`${r.publisher||''} ${r.label||''} ${r.docclassName||''}`.toLowerCase().includes(q)):available;
       populateTemplateSelect(select,filtered,false);
-      if(lastTemplate&&filtered.some(r=>r.id===lastTemplate))select.value=lastTemplate;
-      else if(filtered[0])select.value=filtered[0].id;
+      if(lastTemplate&&filtered.some(r=>r.id===lastTemplate&&!stateOf(r)))select.value=lastTemplate;
+      else select.value=filtered.find(row=>!stateOf(row))?.id||'';
+      showSource();
     };
     searchInput.addEventListener('input',repaintSelect);
     repaintSelect();
     const titleInput=el('input',{type:'text',placeholder:'Optionaler Titel für neues Dokument'});
     view.body.append(
-      el('p',{class:'muted',text:'Wähle eine Vorlage eines wissenschaftlichen Verlags (oder eine eigene importierte Vorlage). Der bisherige Stand wird vor dem Umstellen automatisch gesichert.'}),
+      el('p',{class:'muted',text:'Der Assistent übernimmt deinen Text und prüft das Ergebnis mit LaTeX. Für eine Einreichung wähle das Paket des Journals und die passende Variante.'}),
       el('div',{class:'grid2'},
         field('Verlag / Vorlage suchen',searchInput,true),
         field('Verlagsvorlage',select,true),
-        field('Titel (bei neuem Dokument)',titleInput,true)));
+        field('Titel (bei neuem Dokument)',titleInput,true)),sourceLink);
     view.actions.append(
       button('Auf aktuelles Manuskript anwenden',async()=>{
         if(!select.value){view.status.textContent='Bitte eine Vorlage wählen.';return;}
         view.status.textContent='Wird umgestellt …';
         try{
-          const done=await post('/svc/template-apply',{text:editor.value,template:select.value});
+          await applySelectedTemplate(select.value);
           view.close();
-          await setSource(done.text,0);
-          await loadTemplates();
-          const topSelect=$('#word-page-layout');
-          if(topSelect){
-            topSelect.value=[...topSelect.options].some(o=>o.value===select.value)?select.value:'';
-          }
-          document.dispatchEvent(new CustomEvent('manuscript-template',{detail:{template:select.value,columns:done.columns,title:done.label||select.value,applied:true}}));
-          document.dispatchEvent(new CustomEvent('manuscript-live-preview-refresh'));
-          const reset=$('#template-reset');if(reset)reset.hidden=false;
-          hint('Vorlage „'+(done.label||select.value)+'“ übernommen'+(done.copied?.length?', kopiert: '+done.copied.join(', '):'')+'.');
         }catch(error){view.status.textContent=error.message;}
       },{class:'primary'}),
       button('Als neues Dokument in Word öffnen',async()=>{
         if(!select.value){view.status.textContent='Bitte eine Vorlage wählen.';return;}
         view.status.textContent='Neues Dokument wird erstellt …';
         try{
-          const created=await post('/svc/template-create-project',{template:select.value,title:titleInput.value.trim()},'template-create-project');
+          const created=await post(api.scoped('/svc/template-create-project'),{template:select.value,title:titleInput.value.trim()},'template-create-project');
           view.close();
           location.href='/?doc='+encodeURIComponent(created.key||created.project)+'&mode=word';
         }catch(error){view.status.textContent=error.message;}
@@ -881,7 +907,8 @@ export function installDialogs(api){
           const select=$('#word-page-layout');
           if(select)select.value=done.id;
           hint(done.label+' wurde eingelesen ('+done.files+' Dateien).');
-          openImportedTemplateDialog(done);
+          if(done.variants?.length>1)await applyTemplate();
+          else openImportedTemplateDialog(done);
         }catch(error){hint(error.message);}
         resolve();
       };
@@ -891,8 +918,12 @@ export function installDialogs(api){
   async function resetTemplate(){
     if(!confirm('Das Manuskript wird auf den Stand vor der Vorlagenänderung zurückgesetzt. Änderungen am Text seit der Umstellung gehen dabei verloren.'))return;
     try{
-      const done=await post('/svc/template-reset',{});
+      const done=await post(api.scoped('/svc/template-reset'),{});
       await setSource(done.text,0);
+      await api.save(false);
+      await loadTemplates();
+      document.dispatchEvent(new CustomEvent('manuscript-template',{detail:{applied:true}}));
+      document.dispatchEvent(new CustomEvent('manuscript-live-preview-refresh'));
       const reset=$('#template-reset');if(reset)reset.hidden=true;
       hint('Der Stand vor der Vorlagenänderung ist wiederhergestellt.');
     }catch(error){hint(error.message);}

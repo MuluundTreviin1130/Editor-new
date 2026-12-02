@@ -1805,28 +1805,21 @@ async function syncAndSave(rebuild=false){
     hint('Gespeichert.');return true;
   }catch(e){notice=e.message;show();return false;}
 }
-let chosenLayout='';
 const update=async()=>{
   window.manuscriptLivePreviewActive=false;
-  const layoutSelect=document.getElementById('word-page-layout');
-  const activeTpl=(layoutSelect&&layoutSelect.value)||chosenLayout||'';
-  if(!activeTpl)return syncAndSave(true);
   if(!await syncAndSave(false))return;
   try{
-    const colsOverride=window.manuscriptPdfColumnsOverride||undefined;
-    const preview=await request('/project/template-preview','word-template-preview',{text:editor.value,template:activeTpl,columns:colsOverride});
-    await showPdf(preview.token, scoped('/project/template.pdf?v='+preview.token), true);
-    hint('PDF als '+preview.title+' ('+(preview.columns||1)+'-spaltig) aktualisiert.');
+    const preview=await request('/project/template-preview','word-template-preview',{text:editor.value});
+    await showPdf(preview.token, scoped('/project/template.pdf?v='+encodeURIComponent(preview.token)), true);
+    hint('LaTeX-PDF aktualisiert · '+preview.title);
     document.dispatchEvent(new CustomEvent('manuscript-pdf-updated',{detail:preview}));
   }catch(error){hint(error.message);}
 };
 document.addEventListener('manuscript-template',async event=>{
   const detail=event.detail||{};
-  chosenLayout=detail.template||'';
-  window.manuscriptPdfColumnsOverride=0;
   if(detail.token){
     window.manuscriptLivePreviewActive=false;
-    await showPdf(detail.token, scoped('/project/template.pdf?v='+detail.token), true).catch(error=>hint(error.message));
+    await showPdf(detail.token, scoped('/project/template.pdf?v='+encodeURIComponent(detail.token)), true).catch(error=>hint(error.message));
   }
 });
 document.getElementById('save-source').onclick=()=>syncAndSave(false);

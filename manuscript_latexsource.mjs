@@ -661,7 +661,7 @@ export function readFront(src) {
     const arg = argAfter(src, match.index + match[0].length);
     return arg && { at: match.index, ...arg };
   };
-  const title = span('\\\\title\\b', 0, to), journal = span('\\\\journal\\b');
+  const title = span('\\\\(?:title|Title)\\b', 0, to), journal = span('\\\\journal\\b');
   const env = name => {
     const open = src.indexOf('\\begin{' + name + '}', from), close = open < 0 ? -1 : src.indexOf('\\end{' + name + '}', open);
     return open < 0 || close < 0 || open > to ? null : { start: open + name.length + 8, end: close };

@@ -23,6 +23,7 @@ import {
   isCompiledPdfStale,
   getBuildStatus,
   compileProjectPdf,
+  compileJournalPdf,
   listProjectFigures,
   resolveFigureFile,
   saveUploadedFigure,
@@ -58,6 +59,7 @@ import {
 import { lookupThesaurus } from './server/thesaurus.js';
 import {
   listTemplates,
+  inspectPresetClasses,
   findTemplateById,
   applyTemplate,
   resetTemplate,
@@ -69,6 +71,8 @@ import {
   importTemplateBundle,
   createProjectFromTemplate,
 } from './server/templates.js';
+import { installJournalPackages } from './server/journal_catalog.js';
+import { exportSubmission } from './server/journal_submission.js';
 import {
   saveSecret,
   listPeople,
@@ -354,6 +358,19 @@ app.post('/project/export-zip', async (req, res) => {
   }
 });
 
+app.post('/project/submission-export', requireAuthIfEnabled, async (req, res) => {
+  try {
+    const sourcePath = getProjectForRequest(req);
+    const result = await exportSubmission(sourcePath, req.body?.text);
+    res.setHeader('Content-Type', result.type);
+    res.setHeader('Content-Disposition', 'attachment; filename="' + result.filename + '"');
+    res.setHeader('X-Manuscript-Layout-Warnings', String(result.overfullBoxes));
+    res.send(result.buffer);
+  } catch (error) {
+    res.status(422).json({ message: error.message });
+  }
+});
+
 app.get('/project/export-docx', async (req, res) => {
   try {
     const sourcePath = getProjectForRequest(req);
@@ -581,42 +598,34 @@ app.post('/project/refresh-bibliography', (req, res) => {
   res.json({ ok: true, citation_keys: citationKeys(sourcePath) });
 });
 
-app.post('/project/template-preview', async (req, res) => {
+async function buildSelectedTemplate(sourcePath, text, templateId) {
+  const entry = createTemplatePreview(sourcePath, text, templateId);
+  const compiled = await compileJournalPdf(sourcePath, { ...entry, output: entry.pdfPath });
+  return {
+    token: entry.token, title: entry.title, template: entry.template,
+    columns: entry.columns, publisher: entry.publisher, overfullBoxes: compiled.overfullBoxes,
+  };
+}
+
+app.post('/project/template-preview', requireAuthIfEnabled, async (req, res) => {
   try {
     const sourcePath = getProjectForRequest(req);
     const text = typeof req.body?.text === 'string' ? req.body.text : readSourceText(sourcePath);
     const templateId = String(req.body?.template || '').trim();
-    const columnsOverride = req.body?.columns ? Number(req.body.columns) : undefined;
-    const entry = createTemplatePreview(sourcePath, text, templateId, columnsOverride);
-    if (DETECTED_COMPILER) {
-      await compileProjectPdf(sourcePath, {
-        sourceText: text,
-        template: entry.template,
-        columns: entry.columns,
-        outPdfPath: entry.pdfPath,
-        citations: citationForms(sourcePath),
-        references: listReferences(sourcePath),
-      });
-    }
-    res.json({
-      ok: true,
-      token: entry.token,
-      title: entry.title,
-      template: entry.template,
-      columns: entry.columns,
-      publisher: entry.publisher,
-    });
+    res.json({ ok: true, ...(await buildSelectedTemplate(sourcePath, text, templateId)) });
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    res.status(422).json({ message: error.message, log: error.log });
   }
 });
 
-app.get('/project/template.pdf', (req, res) => {
+app.get('/project/template.pdf', requireAuthIfEnabled, (req, res) => {
   const token = String(req.query?.v || '').trim();
   const entry = getTemplatePreview(token);
   const sourcePath = getProjectForRequest(req);
-  const pdf = (entry?.pdfPath && fs.existsSync(entry.pdfPath)) ? entry.pdfPath : findPreviewPdf(sourcePath);
-  if (!pdf || !fs.existsSync(pdf)) return res.status(404).json({ message: 'Keine Layoutvorschau gefunden.' });
+  if (!entry || entry.project !== projectKey(sourcePath) || !fs.existsSync(entry.pdfPath)) {
+    return res.status(404).json({ message: 'Für diese Auswahl liegt kein erfolgreich erzeugtes LaTeX-PDF vor.' });
+  }
+  const pdf = entry.pdfPath;
   res.setHeader('Content-Type', 'application/pdf');
   res.setHeader('Cache-Control', 'no-store');
   if (req.query?.download === '1') {
@@ -1048,11 +1057,13 @@ app.get('/svc/templates', (req, res) => {
   res.json(listTemplates(sourcePath));
 });
 
-app.post('/svc/template-apply', requireAuthIfEnabled, (req, res) => {
+app.post('/svc/template-apply', requireAuthIfEnabled, async (req, res) => {
   try {
     const sourcePath = getProjectForRequest(req);
     const text = typeof req.body?.text === 'string' ? req.body.text : readSourceText(sourcePath);
-    res.json(applyTemplate(sourcePath, text, req.body?.template));
+    const template = String(req.body?.template || '').trim();
+    const preview = await buildSelectedTemplate(sourcePath, text, template);
+    res.json({ ...applyTemplate(sourcePath, text, template), ...preview });
   } catch (error) {
     res.status(400).json({ message: error.message });
   }
@@ -1549,6 +1560,8 @@ app.use((err, _req, res, next) => {
       : err?.message || 'Interner Serverfehler.';
   return res.status(status).json({ ok: false, message });
 });
+
+await Promise.all([installJournalPackages(process.env.MANUSCRIPT_TEMPLATE_DIR), inspectPresetClasses()]);
 
 app.listen(PORT, HOST, () => {
   console.log(`Manuskript Editor listening on http://${HOST}:${PORT}`);

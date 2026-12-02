@@ -75,3 +75,8 @@ zotero_index.json
 manuscript_translation/**/model.bin
 manuscript_translation/dependencies/
 *.dll
+
+# Local journal runtime files
+/.manuscript-templates/*/
+/.latex-dependencies/
+/manuscript_projects/*/layout-preview/

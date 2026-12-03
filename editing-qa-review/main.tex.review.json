@@ -1,6 +1,18 @@
 {
   "notes": [
     {
+      "id": "911f55d6-bee7-43f5-abd6-39b04211f19f",
+      "pdf_revision": "c5b08ace3baee076",
+      "first_page": 14,
+      "last_page": 14,
+      "quote": "owever, it does not substantially reduce unserved energy\nbecause it uses cheaper regional wind and the existing regional stock instead of import",
+      "comment": "wieso eigentlich nicht, wenn mehr wind da ist dann sollte ja auch ENS weniger werden",
+      "created_at": "2026-11-24T14:46:10.526234+00:00",
+      "manuscript": "C:\\Users\\Philipp Thunshirn\\Desktop\\PhD\\Python model\\Master\\Documentation\\Papers\\Vienna_2040_Multi_Energy_System_Design\\manuscript\\main.tex",
+      "status": "pending",
+      "author": "Ich"
+    },
+    {
       "id": "6e156f74-2a23-4054-bb17-ac8a5a1b8df0",
       "pdf_revision": "",
       "first_page": 0,
@@ -10,30 +22,6 @@
       "created_at": "2026-11-27T11:35:50.270951+00:00",
       "manuscript": "C:\\Users\\Philipp Thunshirn\\Desktop\\PhD\\Python model\\Master\\Documentation\\Papers\\Vienna_2040_Multi_Energy_System_Design\\manuscript\\main.tex",
       "kind": "text",
-      "status": "pending",
-      "author": "Ich"
-    },
-    {
-      "id": "925863aa-f143-4c39-a8bc-fbd8801cae23",
-      "pdf_revision": "15d045398470a149",
-      "first_page": 6,
-      "last_page": 6,
-      "quote": "Danish Energy Agency technology catalogue",
-      "comment": "hier fehlt die citation",
-      "created_at": "2026-11-24T15:56:23.139543+00:00",
-      "manuscript": "C:\\Users\\Philipp Thunshirn\\Desktop\\PhD\\Python model\\Master\\Documentation\\Papers\\Vienna_2040_Multi_Energy_System_Design\\manuscript\\main.tex",
-      "status": "pending",
-      "author": "Ich"
-    },
-    {
-      "id": "911f55d6-bee7-43f5-abd6-39b04211f19f",
-      "pdf_revision": "c5b08ace3baee076",
-      "first_page": 14,
-      "last_page": 14,
-      "quote": "owever, it does not substantially reduce unserved energy\nbecause it uses cheaper regional wind and the existing regional stock instead of import",
-      "comment": "wieso eigentlich nicht, wenn mehr wind da ist dann sollte ja auch ENS weniger werden",
-      "created_at": "2026-11-24T14:46:10.526234+00:00",
-      "manuscript": "C:\\Users\\Philipp Thunshirn\\Desktop\\PhD\\Python model\\Master\\Documentation\\Papers\\Vienna_2040_Multi_Energy_System_Design\\manuscript\\main.tex",
       "status": "pending",
       "author": "Ich"
     },
@@ -65,10 +53,55 @@
         "replacement": ""
       },
       "author": "Ich"
+    },
+    {
+      "id": "925863aa-f143-4c39-a8bc-fbd8801cae23",
+      "pdf_revision": "15d045398470a149",
+      "first_page": 6,
+      "last_page": 6,
+      "quote": "Danish Energy Agency technology catalogue",
+      "comment": "hier fehlt die citation",
+      "created_at": "2026-11-24T15:56:23.139543+00:00",
+      "manuscript": "C:\\Users\\Philipp Thunshirn\\Desktop\\PhD\\Python model\\Master\\Documentation\\Papers\\Vienna_2040_Multi_Energy_System_Design\\manuscript\\main.tex",
+      "status": "pending",
+      "author": "Ich"
     }
   ],
-  "tasks": [],
-  "talk": [],
+  "tasks": [
+    {
+      "id": "t-mx6dj43t-8b1",
+      "text": "Tabelle 1 prüfen",
+      "done": false,
+      "status": "open",
+      "created": "2026-12-02T17:02:31.049Z",
+      "author": "Ich",
+      "assignee": "Max",
+      "dueDate": "2026-12-03",
+      "priority": 1,
+      "milestone": "submission",
+      "quote": "",
+      "anchorKind": "",
+      "start": null,
+      "subtasks": [],
+      "reviewRequest": null,
+      "snoozeUntil": "",
+      "notifiedEvents": {}
+    }
+  ],
+  "talk": [
+    {
+      "id": "local-mx6j45pn",
+      "channel": "general",
+      "parentId": "",
+      "author": "Ich",
+      "authorRole": "owner",
+      "text": "Bitte Tabelle 1 vor Einreichung prüfen @Team",
+      "anchorRevId": "",
+      "anchorSection": "",
+      "anchorQuote": "",
+      "at": "2026-12-02T19:38:50.987Z"
+    }
+  ],
   "changes": [],
-  "updatedAt": "2026-11-30T15:12:16.430Z"
+  "updatedAt": "2026-12-02T19:38:51.791Z"
 }

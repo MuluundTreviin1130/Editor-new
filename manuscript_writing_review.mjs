@@ -2,6 +2,8 @@ const appearance={
   spelling:{label:'Rechtschreibung',short:'R',color:'#ac2331',dash:[]},
   grammar:{label:'Grammatik',short:'G',color:'#1759a8',dash:[]},
   style:{label:'Stil',short:'S',color:'#926018',dash:[4,2]},
+  clarity:{label:'Klarheit',short:'K',color:'#6d28d9',dash:[2,2]},
+  consistency:{label:'Konsistenz',short:'Z',color:'#0f766e',dash:[6,2]},
 };
 
 export function installWritingReview({editor,toggle,canvas,popup,project=()=>'',rich=()=>null}) {
@@ -127,12 +129,13 @@ export function installWritingReview({editor,toggle,canvas,popup,project=()=>'',
     const hidden=dismissed();
     issues=data.issues.filter(issue=>appearance[issue.type] && !hidden.has(signature(checkedSource,issue)) && issue.start>=0 &&
       issue.end<=checkedSource.length && issue.start<issue.end);
-    const totals={spelling:0,grammar:0,style:0};
-    for(const issue of issues)totals[issue.type]++;
+    const totals={spelling:0,grammar:0,style:0,clarity:0,consistency:0};
+    for(const issue of issues)if(totals[issue.type]!=null)totals[issue.type]++;
     if(activeFilter && !totals[activeFilter])activeFilter='';
     toggle.textContent='Schreibprüfung';
     toggle.title='Rot: '+totals.spelling+' Rechtschreibung · Blau: '+totals.grammar+
-      ' Grammatik · Ocker: '+totals.style+' Stil. Markierung anklicken.';
+      ' Grammatik · Ocker: '+totals.style+' Stil · Violett: '+totals.clarity+
+      ' Klarheit · Petrol: '+totals.consistency+' Konsistenz. Markierung anklicken.';
     counters.replaceChildren(...Object.entries(appearance).map(([type,scheme])=>{
       const button=document.createElement('button');
       button.type='button';button.dataset.reviewType=type;
@@ -150,15 +153,20 @@ export function installWritingReview({editor,toggle,canvas,popup,project=()=>'',
     document.dispatchEvent(new CustomEvent('manuscript-review',{detail:{issues:issues.map(issue=>({...issue})),source:checkedSource,filter:activeFilter}}));
   }
   function reveal(issue){
-    if(!issue||editor.value!==checkedSource)return;
+    if(!issue)return;
     currentIssue=issue;
     closePopup();
     if(rich()?.active){
-      rich().focusRange(issue.start,issue.end);
+      rich().focusRange(issue.start,issue.end,true,issue.type||'style');
       return;
     }
     editor.focus({preventScroll:true});
     editor.setSelectionRange(issue.start,issue.end);
+    // Smoothly scroll source editor to upper-middle (~32% from top) instead of jumping harshly to the top edge
+    const line=editor.value.slice(0,issue.start).split('\n').length;
+    const lh=parseFloat(getComputedStyle(editor).lineHeight)||20;
+    const targetTop=Math.max(0,line*lh - editor.clientHeight*0.32);
+    try{editor.scrollTo({top:targetTop,behavior:'smooth'});}catch{editor.scrollTop=targetTop;}
     requestRedraw();
   }
 
@@ -254,6 +262,10 @@ export function installWritingReview({editor,toggle,canvas,popup,project=()=>'',
       rewriteBtn.textContent='Satz überarbeiten';
       rewriteBtn.addEventListener('click',()=>{
         closePopup();
+        if(window.manuscriptRewriteRange){
+          window.manuscriptRewriteRange({start:issue.start,end:issue.end,text:source.slice(issue.start,issue.end)});
+          return;
+        }
         if(rich()?.active)rich().focusRange(issue.start,issue.end);
         else{editor.focus({preventScroll:true});editor.setSelectionRange(issue.start,issue.end);}
         document.getElementById('open-style')?.click();

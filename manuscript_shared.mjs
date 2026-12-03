@@ -1428,7 +1428,11 @@ export function installShared({editor,save,hint,selectLine,onSelect,onCitation,p
             }
             frame.append(corner);item.append(field);
             const tools=document.createElement('div');tools.className='object-tools';
-            tools.append(alignButtons(block,'Abbildung','align'),alignButtons(block,'Beschriftung','cap'),floatSelect(block),captionPlaceSelect(block));
+            const taskBtn=document.createElement('button');
+            taskBtn.type='button';taskBtn.className='word-task-object';taskBtn.textContent='Als Aufgabe';
+            taskBtn.title='Aufgabe zu dieser Abbildung erstellen';
+            taskBtn.onclick=()=>window.manuscriptWorkspace?.createTaskFromContext({kind:'figure',label:'Abbildung '+(block.objectNumber||'')+' prüfen',quote:(block.caption||imgFileLabel||'Abbildung'),start:block.start});
+            tools.append(alignButtons(block,'Abbildung','align'),alignButtons(block,'Beschriftung','cap'),floatSelect(block),captionPlaceSelect(block),taskBtn);
             const remove=document.createElement('button');
             remove.type='button';remove.className='word-edit-object';remove.textContent='Bild entfernen';
             remove.onclick=()=>editMarkup({source:rendered},{start:block.start,end:block.end,text:''});
@@ -1436,7 +1440,12 @@ export function installShared({editor,save,hint,selectLine,onSelect,onCitation,p
           }
           if((block.objectType==='figure'||block.objectType==='table')&&!item.querySelector('.object-tools')){
             const tools=document.createElement('div');tools.className='object-tools';
-            tools.append(alignButtons(block,block.objectType==='table'?'Tabelle':'Abbildung','align'),alignButtons(block,'Beschriftung','cap'),floatSelect(block),captionPlaceSelect(block));
+            const kindLabel=block.objectType==='table'?'Tabelle':'Abbildung';
+            const taskBtn=document.createElement('button');
+            taskBtn.type='button';taskBtn.className='word-task-object';taskBtn.textContent='Als Aufgabe';
+            taskBtn.title='Aufgabe zu diesem Element erstellen';
+            taskBtn.onclick=()=>window.manuscriptWorkspace?.createTaskFromContext({kind:block.objectType,label:kindLabel+' '+(block.objectNumber||'')+' prüfen',quote:(block.caption||kindLabel),start:block.start});
+            tools.append(alignButtons(block,kindLabel,'align'),alignButtons(block,'Beschriftung','cap'),floatSelect(block),captionPlaceSelect(block),taskBtn);
             item.prepend(tools);
           }
           if(block.objectType==='figure'||block.objectType==='table')mountCaption(item,block);
@@ -1491,6 +1500,7 @@ export function installShared({editor,save,hint,selectLine,onSelect,onCitation,p
         span.append(document.createTextNode('\u200b'));p.append(span);return p;
       }
     }
+    if(block.wordStyle)p.dataset.wordStyle=block.wordStyle;
     const style=paragraphStyles[block.kind];
     if(style?.family&&paragraphFamilies[style.family])p.style.fontFamily=paragraphFamilies[style.family];
       if(style?.size)p.style.fontSize=style.size+'pt';
@@ -1666,12 +1676,40 @@ export function installShared({editor,save,hint,selectLine,onSelect,onCitation,p
     if(!first||!last)return null;
     const range=document.createRange();range.setStart(...first);range.setEnd(...last);return range;
   }
-  function focusRange(start,end,scroll=true){
+  let activeHighlightTimer=0;
+  function clearActiveReviewHighlights(){
+    if(!globalThis.CSS?.highlights)return;
+    for(const t of ['spelling','grammar','style','clarity','consistency']){
+      CSS.highlights.delete('manuscript-active-'+t);
+    }
+  }
+  function smoothScrollToUpperMiddle(targetEl, range){
+    const scroller=pane.scrollHeight>pane.clientHeight+10?pane:(pane.closest('.source-pane')||pane);
+    const rect=range?.getBoundingClientRect?.();
+    const fallbackRect=targetEl?.getBoundingClientRect?.();
+    const box=(rect&&rect.height>0)?rect:fallbackRect;
+    if(box&&scroller&&scroller.scrollHeight>scroller.clientHeight+10){
+      const scRect=scroller.getBoundingClientRect();
+      const desiredOffset=scroller.clientHeight*0.32;
+      const delta=(box.top-scRect.top)-desiredOffset;
+      const nextTop=Math.max(0,scroller.scrollTop+delta);
+      try{scroller.scrollTo({top:nextTop,behavior:'smooth'});return;}catch{scroller.scrollTop=nextTop;return;}
+    }
+    targetEl?.scrollIntoView({behavior:'smooth',block:'center'});
+  }
+  function focusRange(start,end,scroll=true,highlightType=''){
     const range=rangeFor(start,end);
     if(!range)return false;
     pane.focus({preventScroll:true});
     const selection=getSelection();selection.removeAllRanges();selection.addRange(range);
-    if(scroll)rowOf(range.startContainer)?.scrollIntoView({block:'center'});
+    clearActiveReviewHighlights();
+    if(highlightType&&globalThis.CSS?.highlights&&globalThis.Highlight){
+      const safeType=['spelling','grammar','style','clarity','consistency'].includes(highlightType)?highlightType:'style';
+      CSS.highlights.set('manuscript-active-'+safeType,new Highlight(range.cloneRange()));
+      clearTimeout(activeHighlightTimer);
+      activeHighlightTimer=setTimeout(()=>clearActiveReviewHighlights(),5500);
+    }
+    if(scroll)smoothScrollToUpperMiddle(rowOf(range.startContainer),range);
     return true;
   }
 
@@ -1915,7 +1953,7 @@ export function installShared({editor,save,hint,selectLine,onSelect,onCitation,p
   });
   function decorate(issues){
     if(!globalThis.CSS?.highlights||!globalThis.Highlight)return;
-    for(const type of ['spelling','grammar','style']){
+    for(const type of ['spelling','grammar','style','clarity','consistency']){
       const ranges=issues.filter(i=>i.type===type).map(i=>rangeFor(i.start,i.end)).filter(Boolean);
       CSS.highlights.set('manuscript-'+type,new Highlight(...ranges));
     }

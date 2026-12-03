@@ -10,6 +10,8 @@ manuscript_keys.json
 credentials.json
 token.json
 .secrets/
+.manuscript-secrets.enc
+.manuscript-billing.json
 
 # Python
 __pycache__/

@@ -6,6 +6,11 @@ import {escapeText} from './shared.mjs';
 import * as tex from './latexsource.mjs';
 import {installDialogs} from './shell_dialogs.mjs';
 import {buildLocalStyleVariants} from './style_rules.mjs';
+import {initWorkspaceSuite} from './workspace.mjs';
+import {initI18n,openLanguagePicker} from './i18n.mjs';
+import {initFirebaseTeamSync} from './firebase_sync.mjs';
+import {initReviewMode} from './review_mode.mjs';
+import {installEditorialSuite} from './editorial_suite.mjs';
 
 export const $=selector=>document.querySelector(selector);
 export function el(tag,props={},...kids){
@@ -63,8 +68,9 @@ export function installShell(ctx){
   const header=$('body > header');
   const titleRow=el('div',{id:'title-row'}),tabRow=el('div',{id:'tab-row',role:'tablist','aria-label':'Werkzeuge'}),ribbon=el('div',{id:'ribbon',role:'toolbar'});
   const saveChip=el('span',{id:'save-chip',role:'status'});
-  const titleReadingBtn=button('Lesemodus',()=>toggleReadingMode(),{id:'title-reading-btn',title:'Ruhige Schreib- und Leseansicht (Alt+Umschalt+L)'});
-  titleRow.append($('.document'),saveChip,titleReadingBtn,$('.editor-mode'));
+  const railRestoreBtn=button('☰ Leiste & Design',()=>{window.manuscriptOpenAppearance?.();},{id:'rail-restore-btn',class:'rail-restore-btn',title:'Seitenleiste & Design-Einstellungen öffnen',hidden:true});
+  const topLangBtn=button('🇩🇪 Deutsch',()=>openLanguagePicker(topLangBtn),{id:'top-lang-btn',class:'top-lang-btn',title:'Sprache wählen','aria-label':'Sprache wählen'});
+  titleRow.append(railRestoreBtn,$('.document'),saveChip,topLangBtn,$('.editor-mode'));
   const take=(selector,label,title)=>{
     const node=typeof selector==='string'?$(selector):selector;
     if(!node)return null;
@@ -490,6 +496,9 @@ export function installShell(ctx){
           {label:'Akzentlinie links',wordOnly:true,action:()=>shared.setParagraphBorder?.('left')},
         ],{id:'word-border-dd',class:'word-icon-btn',html:'<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35"><rect x="2.5" y="2.5" width="11" height="11" stroke-dasharray="2 1.5"/><path d="M2.5 13.5h11"/></svg>',title:'Rahmenlinien',ariaLabel:'Rahmenlinien'})),
       ]),
+      group('Bearbeiten & Sprache',
+        button('Suchen & Ersetzen',()=>find.open('find'),{id:'find-open','data-i18n':'btn_find_replace',title:'Suchen, Ersetzen und Gehe zu (Strg+F / Strg+H / Strg+G)'}),
+        button('🎙 Diktat',()=>window.manuscriptWorkspace?.toggleDictation?.(document.getElementById('dictation-btn')),{id:'dictation-btn','data-i18n':'btn_dictation','aria-pressed':'false',title:'Sofort-Sprachdiktat direkt am Cursor (Browser Web Speech API)'})),
     ],
     'Einfügen':[
       group('Verzeichnisse',
@@ -537,16 +546,18 @@ export function installShell(ctx){
         ribbonDropdown('Bausteine',[
           {label:'Titelblatt',sub:'Titel, Autoren, Affiliations & Journal bearbeiten',action:()=>$('#front-open')?.click()},
           {label:'Danksagung',sub:'Acknowledgements-Abschnitt einfügen',wordOnly:true,action:()=>$('#word-ack')?.click()},
+          {label:'AI Declaration Statement',sub:'Offizielle Verlags-KI-Erklärung (Elsevier, IEEE, Nature, Springer …)',action:()=>window.manuscriptEditorial?.openAiDeclarationModal?.()},
+          {label:'Supplementary Information (SI)',sub:'Separates SI-Manuskript mit S1-Nummerierung & Querverweisen',action:()=>window.manuscriptEditorial?.openSiWorkspaceModal?.()},
           {label:'Seitenumbruch',sub:'Neuen Seitenumbruch (\\newpage) einfügen',action:()=>insertPageBreak()},
-        ],{id:'insert-doc-dd',title:'Titelblatt, Danksagung & Seitenumbruch'}),
+        ],{id:'insert-doc-dd',title:'Titelblatt, Danksagung, AI Declaration, SI & Seitenumbruch'}),
         button('Text generieren (KI)',()=>openDraftGenerator(),{id:'insert-ai-draft',title:'Neuen Textabschnitt nach Vorgaben, Wortanzahl und Argumentationskette generieren'})),
     ],
     Referenzen:[
       group('Zitieren',take('#open-zotero','Zitat aus Zotero'),citeLabel,take('#open-references','Zitierte Quellen'),take('#refresh-bibliography','Literaturverzeichnis aktualisieren')),
       group('Verweise',button('Querverweis',()=>dialogs.crossReference(),{title:'Verweis auf Abbildung, Tabelle, Formel oder Abschnitt'}),wordOnly(take('#eq-numbers','Formelnummern'))),
-      group('Nachschlagen',button('Web-Recherche',()=>openWebResearch(),{id:'web-research-btn',title:'Allgemeine Internet-Recherche in eigenem Fenster (Google, DuckDuckGo, Wikipedia, Bing, Ecosia, Brave u. a.)'}),
+      group('Nachschlagen',button('Web-Recherche',()=>openWebResearch(),{id:'web-research-btn',title:'Internet-Recherche & Google KI-Modus ohne API-Schlüssel (DuckDuckGo, Wikipedia, Google KI-Modus u. a.)'}),
         button('Quelle suchen',()=>searchSources(),{title:'Markierten Satz mit Perplexity nach Quellen durchsuchen'}),
-        button('Literatur suchen',()=>openLiterature(),{title:'OpenAlex, Crossref, arXiv, Google Books, Google Scholar, Patents und Scopus'})),
+        button('Literatur suchen',()=>openLiterature(),{title:'OpenAlex, Crossref, Semantic Scholar, DBLP, DOAB eBooks, IEEE Xplore, ScienceDirect, Springer, arXiv, Open Library & Scopus'})),
     ],
     'Überprüfen':[
       group('Sprache',take('#spelling','Schreibprüfung'),take('#word-thesaurus','Thesaurus','Wort markieren, dann Synonyme zeigen'),take('#wording','Stelle prüfen','Markierten Satz prüfen und einen Vorschlag zum Übernehmen zeigen'),take('#open-style','Stil überarbeiten')),
@@ -555,16 +566,25 @@ export function installShell(ctx){
       group('Änderungen',trackButton,button('Änderungen ansehen',()=>side.show('changes'))),
       group('KI',button('KI-Chat',()=>side.show('chat'),{title:'Frage an das gewählte Modell, auch das lokale'}),
         button('Text generieren (KI)',()=>openDraftGenerator(),{id:'review-ai-draft',title:'Text komplett per KI nach Thema, Wortanzahl und Argumentationskette erstellen'}),
-        button('KI-Detektor',()=>openAiDetector(),{id:'ai-detect-btn',title:'Textstellen auf KI-typische Muster prüfen, markieren und Confidence anzeigen'})),
+        button('IdeaLens KI-Detektor',()=>openAiDetector(),{id:'ai-detect-btn',title:'Dual-Lens IdeaLens (Ideen-Herkunft) + ProseLens (Sprachstil) Analyse mit Diskurs-Gliederung'}),
+        button('Plagiatscheck',()=>window.manuscriptWorkspace?.openPlagiarismModal?.(),{id:'plagiarism-check-btn',title:'Plagiats- & Ähnlichkeitsprüfung (Open-Science & Selbstplagiat kostenlos + optional Turnitin / iThenticate Core API)'})),
+      group('Einreichung & Versionen',
+        button('Pre-Flight-Check',()=>window.manuscriptWorkspace?.openPreFlightModal?.(),{id:'ribbon-preflight-btn','data-i18n':'btn_preflight',title:'7-Säulen Pre-Flight-Check: Technik, Journal-Checkliste, KI-Gutachten, GitHub Code-Abgleich, Team, Double-Blind & Pflichtabschnitte'}),
+        button('Einreichungspaket',()=>window.manuscriptEditorial?.openSubmissionKitModal?.(),{id:'ribbon-subkit-btn',title:'Komplettes journalspezifisches Einreichungspaket (Cover Letter, Highlights, Abstract, Title Page, Figures, SI, Suggested Reviewers & ZIP)'}),
+        button('Reviewer-#2-Simulator',()=>window.manuscriptEditorial?.openReviewer2SimulatorModal?.(),{id:'ribbon-rev2-btn',title:'Strenger Peer-Review-Stresstest vor Einreichung (Methodik, Statistik, Neuheit, Fachgutachter) mit 1-Klick-Aufgaben'}),
+        button('Snapshots (Zeitreise)',()=>window.manuscriptWorkspace?.openSnapshotsModal?.(),{id:'ribbon-snapshots-btn',title:'Automatische und manuelle Wiederherstellungspunkte vergleichen oder wiederherstellen'})),
     ],
     Layout:[
       group('LaTeX-Vorlage',take('#word-page-layout'),button('Verlagsvorlagen',()=>dialogs.applyTemplate(),{title:'Alle wissenschaftlichen Verlagsvorlagen durchsuchen, übernehmen oder als neues Word-Dokument starten'}),
+        button('Richtlinien (28 Profile)',()=>window.manuscriptEditorial?.openJournalGuidelinesModal?.(),{id:'ribbon-guidelines-btn',title:'28 offizielle Autorenrichtlinien & Checklisten mit anklickbaren Originalquellen und Journal-Vollsynchronisation'}),
+        button('SI (Anhang)',()=>window.manuscriptEditorial?.openSiWorkspaceModal?.(),{id:'ribbon-si-btn',title:'Supplementary Information (supplementary.tex) mit automatischer S1-Nummerierung und Querverweisen'}),
         button('Vorlage importieren',()=>dialogs.importTemplate(),{title:'Eigene LaTeX-Vorlage einer Zeitschrift (.zip, .tex oder .cls) einlesen'}),
+        button('GitHub Vorlagen-Sync',()=>window.manuscriptWorkspace?.openGitHubTemplatesSyncModal?.('templates'),{id:'ribbon-gh-tpl-sync','data-i18n':'btn_github_templates',title:'Originale LaTeX-Vorlagen (z. B. codex/journal-templates) & Journal-Checklisten-ZIP direkt aus GitHub synchronisieren'}),
         button('Zurücksetzen',()=>dialogs.resetTemplate(),{id:'template-reset',title:'Stand vor der Umstellung wiederherstellen',hidden:true})),
       group('PDF',take('#update','PDF aktualisieren'),button('Build-Protokoll',()=>dialogs.buildLog(),{title:'Ausgabe des letzten LaTeX-Laufs'})),
     ],
     Ansicht:[
-      group('Bereiche',...paneButtons,button('Lesemodus',()=>toggleReadingMode(),{id:'reading-mode-btn',title:'Ruhige Schreib- und Leseansicht mit kompakter Seitenleiste (Alt+Umschalt+L)'}),take('#word-outline-toggle','Gliederung','Navigation und Abschnittsgliederung ein- oder ausblenden'),button('Seitenleiste',()=>side.toggle())),
+      group('Bereiche',...paneButtons,button('Lesemodus',()=>toggleReadingMode(),{id:'reading-mode-btn',title:'Ruhige Schreib- und Leseansicht (Alt+Umschalt+L)'}),take('#word-outline-toggle','Gliederung','Navigation und Abschnittsgliederung ein- oder ausblenden'),button('Seitenleiste',()=>side.toggle())),
       group('PDF',button('Vorschau aktualisieren',()=>$('#update')?.click(),{title:'Vorschau / PDF aktualisieren'}),
         button('PDF-Protokoll',()=>dialogs.buildLog(),{title:'Protokoll des letzten LaTeX-Laufs'}),take('#fix'),take('#jump')),
       group('Zoom',button('−',()=>setZoom(zoom-.1),{'aria-label':'Verkleinern',title:'Text und PDF verkleinern'}),zoomValue,button('+',()=>setZoom(zoom+.1),{'aria-label':'Vergrößern',title:'Text und PDF vergrößern'}),button('100 %',()=>setZoom(1),{title:'Zoom auf 100 % zurücksetzen'})),
@@ -586,116 +606,426 @@ export function installShell(ctx){
   }
   const connDot=el('span',{class:'conn-dot','aria-hidden':'true'});
   const connCount=el('span',{class:'conn-count',text:'0'});
-  const connectionsTabBtn=el('button',{type:'button',id:'connections-tab-btn',title:'KI-Modelle (OpenRouter, Gemini, OpenAI, Claude, Ollama) und Apps (GitHub, Zotero, Todoist, Slack) zentral verbinden'},
+  const connectionsTabBtn=el('button',{type:'button',id:'connections-tab-btn',title:'KI-Modelle, Zitierprogramme, Apps & Cloud zentral verbinden'},
     connDot,el('span',{text:'Verbindungen'}),connCount);
   connectionsTabBtn.addEventListener('click',()=>openConnectionsHub('ai'));
-  const findOpen=button('Suchen',()=>find.open(),{id:'find-open',title:'Suchen und Ersetzen (Strg+F)'});
-  tabRow.append(connectionsTabBtn,el('span',{class:'spacer'}),findOpen);
+  tabRow.append(connectionsTabBtn,el('span',{class:'spacer'}));
+  // Auto-hide left project rail (hover left edge to reveal, right-click inside rail to pin/unpin)
+  const railEl=$('#project-rail');
+  const railHoverZone=el('div',{id:'rail-hover-zone','aria-label':'Projekt-Seitenleiste einblenden',title:'Maus an den linken Rand bewegen (Rechtsklick in Leiste zum Anpinnen)'});
+  document.body.append(railHoverZone);
+  const RAIL_PIN_KEY='manuscript.rail.pinned.v1';
+  let railPinned=localStorage.getItem(RAIL_PIN_KEY)==='1';
+  let railLeaveTimer=0;
+  const applyRailAutoHide=()=>{
+    document.body.classList.toggle('rail-autohide',!railPinned);
+    if(railPinned)document.body.classList.remove('rail-hover-open');
+  };
+  const openHoverRail=()=>{clearTimeout(railLeaveTimer);if(!railPinned)document.body.classList.add('rail-hover-open');};
+  const scheduleCloseHoverRail=()=>{clearTimeout(railLeaveTimer);railLeaveTimer=setTimeout(()=>{if(!railPinned)document.body.classList.remove('rail-hover-open');},260);};
+  railHoverZone.addEventListener('pointerenter',openHoverRail);
+  railHoverZone.addEventListener('click',openHoverRail);
+  if(railEl){
+    railEl.addEventListener('pointerenter',openHoverRail);
+    railEl.addEventListener('pointerleave',scheduleCloseHoverRail);
+    const railCtxMenu=el('div',{id:'rail-ctx-menu',class:'ribbon-dd-menu',role:'menu',hidden:true});
+    document.body.append(railCtxMenu);
+    const closeRailCtx=()=>{railCtxMenu.hidden=true;};
+    document.addEventListener('pointerdown',e=>{if(!railCtxMenu.hidden&&!railCtxMenu.contains(e.target))closeRailCtx();});
+    document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!railCtxMenu.hidden)closeRailCtx();});
+    railEl.addEventListener('contextmenu',event=>{
+      event.preventDefault();
+      railCtxMenu.replaceChildren(
+        el('button',{type:'button',role:'menuitem',text:railPinned?'Linke Seitenleiste automatisch ausblenden':'Linke Seitenleiste dauerhaft anpinnen',onclick:()=>{
+          railPinned=!railPinned;
+          localStorage.setItem(RAIL_PIN_KEY,railPinned?'1':'0');
+          applyRailAutoHide();
+          closeRailCtx();
+          hint(railPinned?'Linke Seitenleiste angepinnt.':'Linke Seitenleiste blendet sich am linken Rand automatisch ein.');
+        }})
+      );
+      railCtxMenu.hidden=false;
+      railCtxMenu.style.left=Math.min(event.clientX,window.innerWidth-260)+'px';
+      railCtxMenu.style.top=Math.min(event.clientY,window.innerHeight-80)+'px';
+    });
+  }
+  applyRailAutoHide();
   // A click on a tool must not take the cursor out of the text.
   ribbon.addEventListener('mousedown',event=>{if(event.target.closest('button'))event.preventDefault();});
+
+  // Normal mode: Right-click ONLY directly inside the ribbon (#ribbon) to collapse/pin the entire ribbon while keeping top header tabs always visible
+  const ribbonCtxMenu=el('div',{id:'ribbon-ctx-menu',class:'ribbon-dd-menu',role:'menu',hidden:true});
+  document.body.append(ribbonCtxMenu);
+  const closeRibbonCtx=()=>{ribbonCtxMenu.hidden=true;};
+  document.addEventListener('pointerdown',e=>{if(!ribbonCtxMenu.hidden&&!ribbonCtxMenu.contains(e.target))closeRibbonCtx();});
+  document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!ribbonCtxMenu.hidden)closeRibbonCtx();});
+  ribbon.addEventListener('contextmenu',event=>{
+    if(document.body.classList.contains('reading-mode'))return;
+    event.preventDefault();
+    const isReduced=document.body.dataset.ribbonMode==='compact';
+    ribbonCtxMenu.replaceChildren(
+      el('button',{type:'button',role:'menuitem',text:isReduced?'Menüband dauerhaft einblenden':'Menüband reduzieren (Reiter bleiben sichtbar)',onclick:()=>{
+        closeRibbonCtx();
+        const nextMode=isReduced?'full':'compact';
+        if(window.manuscriptAppearance?.update){
+          window.manuscriptAppearance.update({ribbonMode:nextMode});
+        }else{
+          document.body.dataset.ribbonMode=nextMode;
+        }
+        document.body.classList.remove('ribbon-peek');
+        hint(nextMode==='compact'?'Menüband reduziert – Reiter (Datei, Start …) bleiben oben immer sichtbar.':'Menüband dauerhaft eingeblendet.');
+      }}));
+    ribbonCtxMenu.hidden=false;
+    const rect=ribbonCtxMenu.getBoundingClientRect();
+    ribbonCtxMenu.style.left=Math.max(8,Math.min(window.innerWidth-rect.width-8,event.clientX))+'px';
+    ribbonCtxMenu.style.top=Math.max(8,Math.min(window.innerHeight-rect.height-8,event.clientY))+'px';
+  });
+
   // Old menus closed themselves on click; the moved buttons no longer sit in a menu.
   header.replaceChildren(titleRow,tabRow,ribbon,...[...header.children].filter(node=>node!==titleRow));
   openTab(currentTab);
 
-  // ------------------------------------------------------------ find and replace
+  // ------------------------------------------------------------ Microsoft Word-style "Suchen und Ersetzen" dialog
   const find=(()=>{
-    const input=el('input',{type:'search',placeholder:'Suchen','aria-label':'Suchen'});
-    const replace=el('input',{type:'text',placeholder:'Ersetzen durch','aria-label':'Ersetzen durch'});
-    const count=el('span',{class:'count',role:'status'});
-    const scopeText=button('Text',()=>setScope('text'),{'aria-pressed':'true'}),scopePdf=button('PDF',()=>setScope('pdf'),{'aria-pressed':'false'});
-    const caseBox=el('input',{type:'checkbox'});
-    const bar=el('div',{class:'find-bar',hidden:true},input,button('↑',()=>step(-1),{title:'Vorheriger Treffer (Umschalt+Eingabe)'}),button('↓',()=>step(1),{title:'Nächster Treffer (Eingabe)'}),count,
-      el('span',{class:'scope'},scopeText,scopePdf),el('label',{},caseBox,' Groß/klein'),replace,
-      button('Ersetzen',()=>replaceOne()),button('Alle ersetzen',()=>replaceAll()),button('Schließen',()=>close(),{class:'quiet'}));
-    header.append(bar);
-    let scope='text',hits=[],at=-1;
-    const setScope=next=>{scope=next;scopeText.setAttribute('aria-pressed',String(next==='text'));scopePdf.setAttribute('aria-pressed',String(next==='pdf'));
-      replace.disabled=next==='pdf';run();};
+    const HIST_FIND='manuscript.find.history.v1';
+    const HIST_REPL='manuscript.replace.history.v1';
+    const loadHist=key=>{try{return JSON.parse(localStorage.getItem(key)||'[]').slice(0,12);}catch{return [];}};
+    const pushHist=(key,val)=>{
+      const v=String(val||'').trim();if(!v)return;
+      const list=[v,...loadHist(key).filter(x=>x!==v)].slice(0,12);
+      try{localStorage.setItem(key,JSON.stringify(list));}catch{}
+      refreshLists();
+    };
+    const findList=el('datalist',{id:'word-find-history'});
+    const replList=el('datalist',{id:'word-replace-history'});
+    const refreshLists=()=>{
+      findList.replaceChildren(...loadHist(HIST_FIND).map(v=>el('option',{value:v})));
+      replList.replaceChildren(...loadHist(HIST_REPL).map(v=>el('option',{value:v})));
+    };
+    refreshLists();
+
+    let activeTab='replace'; // 'find' | 'replace' | 'goto'
+    let expanded=false;
+    let scope='text';
+    let hits=[], at=-1;
+
+    const findInput=el('input',{type:'text',list:'word-find-history','aria-label':'Suchen nach',placeholder:'Begriff oder Muster eingeben …'});
+    const replInput=el('input',{type:'text',list:'word-replace-history','aria-label':'Ersetzen durch',placeholder:'Neuer Text …'});
+    const gotoKind=el('select',{'aria-label':'Elementtyp'},
+      el('option',{value:'section',text:'Abschnitt'}),
+      el('option',{value:'page',text:'Seite (PDF)'}),
+      el('option',{value:'line',text:'Zeile (LaTeX)'}),
+      el('option',{value:'footnote',text:'Fußnote'}),
+      el('option',{value:'table',text:'Tabelle'}),
+      el('option',{value:'figure',text:'Abbildung'}),
+      el('option',{value:'equation',text:'Gleichung'})
+    );
+    const gotoInput=el('input',{type:'text','aria-label':'Nummer oder Name',placeholder:'z. B. 2, +1, -1 oder Titel …'});
+    const statusLine=el('div',{class:'wfr-status',role:'status'});
+
+    const dirSelect=el('select',{'aria-label':'Suchrichtung'},
+      el('option',{value:'all',text:'Gesamt'}),
+      el('option',{value:'down',text:'Nach unten'}),
+      el('option',{value:'up',text:'Nach oben'})
+    );
+    const optCase=el('input',{type:'checkbox'});
+    const optWhole=el('input',{type:'checkbox'});
+    const optWild=el('input',{type:'checkbox'});
+    const optFuzzy=el('input',{type:'checkbox'});
+    const optPrefix=el('input',{type:'checkbox'});
+    const optSuffix=el('input',{type:'checkbox'});
+    const optIgnorePunct=el('input',{type:'checkbox'});
+    const scopePdfChk=el('input',{type:'checkbox'});
+
+    const tabFind=button('Suchen',()=>setTab('find'),{class:'wfr-tab'});
+    const tabReplace=button('Ersetzen',()=>setTab('replace'),{class:'wfr-tab'});
+    const tabGoto=button('Gehe zu',()=>setTab('goto'),{class:'wfr-tab'});
+
+    const expandBtn=button('Erweitern >>',()=>{expanded=!expanded;syncLayout();},{class:'wfr-expand-btn'});
+    const btnReplace=button('Ersetzen',()=>replaceOne());
+    const btnReplaceAll=button('Alle ersetzen',()=>replaceAll());
+    const btnFindNext=button('Weitersuchen',()=>step(dirSelect.value==='up'?-1:1),{class:'primary'});
+    const btnGotoGo=button('Gehe zu',()=>runGoto(),{class:'primary'});
+    const btnCancel=button('Abbrechen',()=>close(),{class:'quiet'});
+
+    const rowFind=el('div',{class:'wfr-row'},el('label',{text:'Suchen nach:'}),findInput);
+    const rowReplace=el('div',{class:'wfr-row'},el('label',{text:'Ersetzen durch:'}),replInput);
+    const rowGoto=el('div',{class:'wfr-goto-grid'},
+      el('label',{},'Gehe zu Element:',gotoKind),
+      el('label',{},'Nummer oder Titel:',gotoInput)
+    );
+    const optionsBox=el('div',{class:'wfr-options',hidden:true},
+      el('div',{class:'wfr-opt-title',text:'Suchoptionen'}),
+      el('div',{class:'wfr-dir-row'},el('label',{text:'Suchen:'}),dirSelect,el('label',{class:'wfr-inline-chk'},scopePdfChk,' Im PDF suchen')),
+      el('div',{class:'wfr-checks-grid'},
+        el('label',{},optCase,' Groß-/Kleinschreibung beachten'),
+        el('label',{},optPrefix,' Präfix beachten'),
+        el('label',{},optWhole,' Nur ganzes Wort suchen'),
+        el('label',{},optSuffix,' Suffix beachten'),
+        el('label',{},optWild,' Platzhalter verwenden (*, ?)'),
+        el('label',{},optIgnorePunct,' Interpunktionszeichen ignorieren'),
+        el('label',{},optFuzzy,' Ähnliche Schreibweise')
+      )
+    );
+
+    const titleBar=el('div',{class:'wfr-head'},
+      el('strong',{text:'Suchen und Ersetzen'}),
+      button('✕',()=>close(),{class:'wfr-close',title:'Schließen (Esc)','aria-label':'Schließen'})
+    );
+    const tabStrip=el('div',{class:'wfr-tabs',role:'tablist'},tabFind,tabReplace,tabGoto);
+    const actionBar=el('div',{class:'wfr-actions'},
+      expandBtn,
+      el('div',{class:'wfr-actions-right'},btnReplace,btnReplaceAll,btnFindNext,btnGotoGo,btnCancel)
+    );
+
+    const panel=el('aside',{id:'word-find-dialog',class:'wfr-dialog',hidden:true,role:'dialog','aria-label':'Suchen und Ersetzen'},
+      titleBar,tabStrip,el('div',{class:'wfr-body'},rowFind,rowReplace,rowGoto,statusLine,actionBar,optionsBox),findList,replList
+    );
+    document.body.append(panel);
+
+    // Draggable header
+    titleBar.addEventListener('pointerdown',ev=>{
+      if(ev.target.closest('button'))return;
+      const r=panel.getBoundingClientRect();
+      const dx=ev.clientX-r.left, dy=ev.clientY-r.top;
+      panel.style.right='auto';
+      const move=e=>{
+        panel.style.left=Math.max(8,Math.min(window.innerWidth-panel.offsetWidth-8,e.clientX-dx))+'px';
+        panel.style.top=Math.max(8,Math.min(window.innerHeight-80,e.clientY-dy))+'px';
+      };
+      const up=()=>{document.removeEventListener('pointermove',move);document.removeEventListener('pointerup',up);};
+      document.addEventListener('pointermove',move);document.addEventListener('pointerup',up);
+    });
+
+    const syncLayout=()=>{
+      tabFind.classList.toggle('is-active',activeTab==='find');
+      tabReplace.classList.toggle('is-active',activeTab==='replace');
+      tabGoto.classList.toggle('is-active',activeTab==='goto');
+      rowFind.hidden=activeTab==='goto';
+      rowReplace.hidden=activeTab!=='replace';
+      rowGoto.hidden=activeTab!=='goto';
+      btnReplace.hidden=activeTab!=='replace';
+      btnReplaceAll.hidden=activeTab!=='replace';
+      btnFindNext.hidden=activeTab==='goto';
+      btnGotoGo.hidden=activeTab!=='goto';
+      expandBtn.hidden=activeTab==='goto';
+      expandBtn.textContent=expanded?'<< Reduzieren':'Erweitern >>';
+      optionsBox.hidden=!expanded||activeTab==='goto';
+      scope=scopePdfChk.checked?'pdf':'text';
+      replInput.disabled=scope==='pdf';
+      btnReplace.disabled=scope==='pdf'||!hits.length;
+      btnReplaceAll.disabled=scope==='pdf'||!hits.length;
+    };
+    const setTab=next=>{
+      activeTab=next;syncLayout();
+      if(next==='goto'){gotoInput.focus();gotoInput.select();}
+      else{findInput.focus();findInput.select();run(true);}
+    };
+
     const clear=()=>{
       CSS.highlights?.delete('shell-find');CSS.highlights?.delete('shell-find-now');
       document.querySelectorAll('#pages .find-hit').forEach(node=>node.classList.remove('find-hit'));
     };
-    const needle=()=>caseBox.checked?input.value:input.value.toLowerCase();
-    const fold=text=>caseBox.checked?text:text.toLowerCase();
+
+    const escapeReg=s=>s.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+    const buildRegex=rawQuery=>{
+      const q=String(rawQuery||'');
+      if(!q)return null;
+      let pat='';
+      if(optWild.checked){
+        pat=q.split(/([*?])/).map(part=>part==='*'?'.*?':part==='?'?'.':escapeReg(part)).join('');
+      }else if(optIgnorePunct.checked){
+        const stripped=q.replace(/[\s.,;:!?"'()\[\]–—-]+/g,' ').trim();
+        pat=stripped.split(' ').map(escapeReg).join('[\\s.,;:!?"\'()\\[\\]–—-]*');
+      }else if(optFuzzy.checked){
+        pat=escapeReg(q).replace(/ss|ß/gi,'(?:ss|ß)').replace(/ae|ä/gi,'(?:ae|ä)').replace(/oe|ö/gi,'(?:oe|ö)').replace(/ue|ü/gi,'(?:ue|ü)').replace(/s|z/gi,'[sz]');
+      }else{
+        pat=escapeReg(q);
+      }
+      if(optWhole.checked)pat=`\\b${pat}\\b`;
+      else{
+        if(optPrefix.checked)pat=`\\b${pat}`;
+        if(optSuffix.checked)pat=`${pat}\\b`;
+      }
+      try{return new RegExp(pat,optCase.checked?'gu':'giu');}catch{return null;}
+    };
+
     function run(keep=false){
       clear();hits=[];
-      const query=needle();
-      if(query.length<2){count.textContent='';at=-1;return;}
+      scope=scopePdfChk.checked?'pdf':'text';
+      const raw=findInput.value;
+      if(!raw||raw.length<1){statusLine.textContent='';at=-1;syncLayout();return;}
+      const re=buildRegex(raw);
+      if(!re){statusLine.textContent='Ungültiges Suchmuster.';at=-1;syncLayout();return;}
       if(scope==='pdf'){
-        hits=[...document.querySelectorAll('#pages .textLayer span')].filter(node=>fold(node.textContent).includes(query)).map(node=>({node}));
+        hits=[...document.querySelectorAll('#pages .textLayer span')].filter(node=>{re.lastIndex=0;return re.test(node.textContent||'');}).map(node=>({node}));
       }else if(wordMode()){
         const walker=document.createTreeWalker($('#word-prose'),NodeFilter.SHOW_TEXT,{acceptNode:node=>node.parentElement.closest('.object-tools,.item-mark,.heading-number,.shell-del,button,select')?NodeFilter.FILTER_REJECT:NodeFilter.FILTER_ACCEPT});
         let node;
         while((node=walker.nextNode())){
-          const text=fold(node.data);let from=0,hit;
-          while((hit=text.indexOf(query,from))>=0){
-            const range=document.createRange();range.setStart(node,hit);range.setEnd(node,hit+query.length);
-            hits.push({range});from=hit+query.length;
+          const text=node.data||'';
+          re.lastIndex=0;
+          let m;
+          while((m=re.exec(text))!==null){
+            if(!m[0].length){re.lastIndex++;continue;}
+            const range=document.createRange();range.setStart(node,m.index);range.setEnd(node,m.index+m[0].length);
+            hits.push({range});
+            if(hits.length>2000)break;
           }
+          if(hits.length>2000)break;
         }
-        if(globalThis.Highlight)CSS.highlights.set('shell-find',new Highlight(...hits.map(hit=>hit.range)));
+        if(globalThis.Highlight&&hits.length)CSS.highlights.set('shell-find',new Highlight(...hits.map(hit=>hit.range)));
       }else{
-        const text=fold(editor.value);let from=0,hit;
-        while((hit=text.indexOf(query,from))>=0){hits.push({start:hit,end:hit+query.length});from=hit+query.length;}
+        const text=editor.value;
+        re.lastIndex=0;
+        let m;
+        while((m=re.exec(text))!==null){
+          if(!m[0].length){re.lastIndex++;continue;}
+          hits.push({start:m.index,end:m.index+m[0].length});
+          if(hits.length>3000)break;
+        }
       }
-      at=keep?Math.min(at,hits.length-1):hits.length?0:-1;
+      at=keep&&at>=0?Math.min(at,hits.length-1):hits.length?0:-1;
+      syncLayout();
       show();
     }
+
+    function smoothUpperScroll(elNode,range){
+      const scroller=wordMode()?$('#word-prose'):editor;
+      const box=(range?.getBoundingClientRect?.()?.height>0?range.getBoundingClientRect():elNode?.getBoundingClientRect?.());
+      if(box&&scroller&&scroller.scrollHeight>scroller.clientHeight+10){
+        const sr=scroller.getBoundingClientRect();
+        const nextTop=Math.max(0,scroller.scrollTop+(box.top-sr.top)-scroller.clientHeight*0.32);
+        try{scroller.scrollTo({top:nextTop,behavior:'smooth'});return;}catch{scroller.scrollTop=nextTop;return;}
+      }
+      elNode?.scrollIntoView({behavior:'smooth',block:'center'});
+    }
+
     function show(){
-      count.textContent=hits.length?(at+1)+' von '+hits.length:'kein Treffer';
+      statusLine.textContent=hits.length?`Treffer ${at+1} von ${hits.length}`:(findInput.value?'Keine Treffer gefunden.':'');
       const hit=hits[at];
       if(!hit)return;
-      if(hit.node){document.querySelectorAll('#pages .find-hit').forEach(node=>node.classList.remove('find-hit'));hit.node.classList.add('find-hit');hit.node.scrollIntoView({block:'center'});}
-      else if(hit.range){
+      if(hit.node){
+        document.querySelectorAll('#pages .find-hit').forEach(node=>node.classList.remove('find-hit'));
+        hit.node.classList.add('find-hit');
+        hit.node.scrollIntoView({behavior:'smooth',block:'center'});
+      }else if(hit.range){
         if(globalThis.Highlight)CSS.highlights.set('shell-find-now',new Highlight(hit.range));
-        (hit.range.startContainer.parentElement||$('#word-prose')).scrollIntoView({block:'center'});
+        smoothUpperScroll(hit.range.startContainer.parentElement||$('#word-prose'),hit.range);
       }else{
         editor.setSelectionRange(hit.start,hit.end);
         const line=editor.value.slice(0,hit.start).split('\n').length,height=parseFloat(getComputedStyle(editor).lineHeight)||20;
-        editor.scrollTop=Math.max(0,line*height-editor.clientHeight/2);
+        const targetTop=Math.max(0,line*height-editor.clientHeight*0.32);
+        try{editor.scrollTo({top:targetTop,behavior:'smooth'});}catch{editor.scrollTop=targetTop;}
       }
     }
-    const step=by=>{if(!hits.length)return;at=(at+by+hits.length)%hits.length;show();};
+
+    const step=by=>{
+      if(!hits.length){run();return;}
+      pushHist(HIST_FIND,findInput.value);
+      if(dirSelect.value==='down'&&at+by>=hits.length){statusLine.textContent='Dokumentende erreicht.';return;}
+      if(dirSelect.value==='up'&&at+by<0){statusLine.textContent='Dokumentanfang erreicht.';return;}
+      at=(at+by+hits.length)%hits.length;
+      show();
+    };
     const offsets=hit=>hit.range?[shared.offsetAt(hit.range.startContainer,hit.range.startOffset),shared.offsetAt(hit.range.endContainer,hit.range.endOffset)]:[hit.start,hit.end];
+
     async function replaceOne(){
       const hit=hits[at];
       if(!hit||scope==='pdf')return;
+      pushHist(HIST_FIND,findInput.value);pushHist(HIST_REPL,replInput.value);
       const [start,end]=offsets(hit);
       if(start==null||end==null||end<=start){hint('Diese Stelle liegt in einem Zitat, einer Formel oder einer Tabelle und wird nicht ersetzt.');step(1);return;}
-      const text=wordMode()?escapeText(replace.value):replace.value;
+      const text=wordMode()?escapeText(replInput.value):replInput.value;
       await setSource(editor.value.slice(0,start)+text+editor.value.slice(end),start+text.length);
-      setTimeout(()=>run(true),wordMode()?250:0);
+      setTimeout(()=>run(true),wordMode()?260:0);
     }
+
     async function replaceAll(){
       if(!hits.length||scope==='pdf')return;
-      const text=wordMode()?escapeText(replace.value):replace.value;
+      pushHist(HIST_FIND,findInput.value);pushHist(HIST_REPL,replInput.value);
+      const text=wordMode()?escapeText(replInput.value):replInput.value;
       const spans=hits.map(offsets).filter(([start,end])=>start!=null&&end!=null&&end>start).sort((a,b)=>b[0]-a[0]);
       let next=editor.value;
       for(const [start,end] of spans)next=next.slice(0,start)+text+next.slice(end);
       await setSource(next);
-      hint(spans.length+' Stellen ersetzt.'+(spans.length<hits.length?' '+(hits.length-spans.length)+' Treffer in Zitaten, Formeln oder Tabellen blieben stehen.':''));
-      setTimeout(()=>run(),wordMode()?250:0);
+      statusLine.textContent=spans.length+' Stellen ersetzt.'+(spans.length<hits.length?' ('+(hits.length-spans.length)+' geschützte Elemente übersprungen)':'');
+      hint(statusLine.textContent);
+      setTimeout(()=>run(),wordMode()?260:0);
     }
-    const close=()=>{bar.hidden=true;clear();};
+
+    function runGoto(){
+      const kind=gotoKind.value;
+      const raw=gotoInput.value.trim();
+      const num=parseInt(raw,10);
+      const src=editor.value;
+      if(kind==='page'){
+        const pages=[...document.querySelectorAll('#pages .page, #pages canvas')];
+        const idx=Number.isFinite(num)?Math.max(0,Math.min(pages.length-1,num-1)):0;
+        if(pages[idx]){pages[idx].scrollIntoView({behavior:'smooth',block:'start'});statusLine.textContent=`Seite ${idx+1} von ${pages.length}`;}
+        else statusLine.textContent='Keine PDF-Seite gefunden.';
+        return;
+      }
+      if(kind==='line'){
+        const lines=src.split('\n');
+        const targetLine=Number.isFinite(num)?Math.max(1,Math.min(lines.length,num)):1;
+        let offset=0;for(let i=0;i<targetLine-1;i++)offset+=lines[i].length+1;
+        if(wordMode())shared.revealOffset(offset);
+        else{editor.setSelectionRange(offset,offset);const lh=parseFloat(getComputedStyle(editor).lineHeight)||20;editor.scrollTo({top:Math.max(0,(targetLine-1)*lh-editor.clientHeight*0.32),behavior:'smooth'});}
+        statusLine.textContent=`Zeile ${targetLine} von ${lines.length}`;
+        return;
+      }
+      const patterns={
+        section:/\\(?:section|subsection|subsubsection)\*?\{([^{}]*)\}/g,
+        footnote:/\\footnote\{/g,
+        table:/\\begin\{(?:table|sidewaystable|longtable)\*?\}/g,
+        figure:/\\begin\{(?:figure|subfigure)\*?\}/g,
+        equation:/\\begin\{(?:equation|align|gather|multline)\*?\}/g,
+      };
+      const matches=[...src.matchAll(patterns[kind]||patterns.section)];
+      if(!matches.length){statusLine.textContent='Keine passenden Elemente im Manuskript gefunden.';return;}
+      let pick=null;
+      if(Number.isFinite(num)&&num>=1&&num<=matches.length)pick=matches[num-1];
+      else if(raw)pick=matches.find(m=>String(m[1]||m[0]).toLowerCase().includes(raw.toLowerCase()));
+      if(!pick)pick=matches[0];
+      const offset=pick.index;
+      if(wordMode())shared.revealOffset(offset);
+      else{editor.setSelectionRange(offset,offset+pick[0].length);const line=src.slice(0,offset).split('\n').length;const lh=parseFloat(getComputedStyle(editor).lineHeight)||20;editor.scrollTo({top:Math.max(0,line*lh-editor.clientHeight*0.32),behavior:'smooth'});}
+      statusLine.textContent=`Gesprungen zu ${gotoKind.options[gotoKind.selectedIndex].text} ${matches.indexOf(pick)+1} von ${matches.length}.`;
+    }
+
+    const close=()=>{panel.hidden=true;clear();};
     let timer;
-    input.addEventListener('input',()=>{clearTimeout(timer);timer=setTimeout(()=>run(),150);});
-    caseBox.addEventListener('change',()=>run());
-    bar.addEventListener('keydown',event=>{
+    findInput.addEventListener('input',()=>{clearTimeout(timer);timer=setTimeout(()=>run(),140);});
+    for(const ctl of [dirSelect,optCase,optWhole,optWild,optFuzzy,optPrefix,optSuffix,optIgnorePunct,scopePdfChk]){
+      ctl.addEventListener('change',()=>run());
+    }
+    panel.addEventListener('keydown',event=>{
       if(event.key==='Escape'){event.preventDefault();close();}
-      if(event.key==='Enter'&&event.target===input){event.preventDefault();step(event.shiftKey?-1:1);}
-      if(event.key==='Enter'&&event.target===replace){event.preventDefault();replaceOne();}
+      if(event.key==='Enter'&&event.target===findInput){event.preventDefault();step(event.shiftKey?-1:1);}
+      if(event.key==='Enter'&&event.target===replInput){event.preventDefault();replaceOne();}
+      if(event.key==='Enter'&&event.target===gotoInput){event.preventDefault();runGoto();}
     });
-    document.addEventListener('manuscript-layout-rendered',()=>{if(!bar.hidden&&scope==='text')setTimeout(()=>run(true),0);});
-    return {open(){
-      bar.hidden=false;
-      const marked=String(getSelection()||'').trim();
-      if(marked&&marked.length<80&&!marked.includes('\n'))input.value=marked;
-      input.focus();input.select();run();
-    }};
+    document.addEventListener('manuscript-layout-rendered',()=>{if(!panel.hidden&&scope==='text'&&activeTab!=='goto')setTimeout(()=>run(true),0);});
+
+    return {
+      open(tab='replace'){
+        panel.hidden=false;
+        activeTab=tab;
+        syncLayout();
+        const marked=String(getSelection()||'').trim();
+        if(marked&&marked.length<80&&!marked.includes('\n'))findInput.value=marked;
+        if(tab==='goto'){gotoInput.focus();gotoInput.select();}
+        else{findInput.focus();findInput.select();run();}
+      },
+      close,
+    };
   })();
+  window.manuscriptFind=find;
   document.addEventListener('keydown',event=>{
-    if((event.ctrlKey||event.metaKey)&&!event.altKey&&event.key.toLowerCase()==='f'){event.preventDefault();find.open();}
-    if((event.ctrlKey||event.metaKey)&&!event.altKey&&event.key.toLowerCase()==='h'){event.preventDefault();find.open();}
+    if((event.ctrlKey||event.metaKey)&&!event.altKey&&event.key.toLowerCase()==='f'){event.preventDefault();find.open('find');}
+    if((event.ctrlKey||event.metaKey)&&!event.altKey&&event.key.toLowerCase()==='h'){event.preventDefault();find.open('replace');}
+    if((event.ctrlKey||event.metaKey)&&!event.altKey&&event.key.toLowerCase()==='g'){event.preventDefault();find.open('goto');}
   });
 
   // ------------------------------------------------------------ side panel
@@ -762,6 +1092,25 @@ export function installShell(ctx){
       }else{
         hint(what+' auf '+(Number(span)===2?'2-spaltig (volle Breite)':'1-spaltig')+' gestellt.');
       }
+    }catch(error){hint(error.message);}
+  }
+
+  async function applyFloatSize(kind,number,patch){
+    try{
+      const payload={text:editor.value,kind,number,...patch};
+      const res=await post('/svc/float-size',payload,'float-size');
+      if(res.floats)cachedFloats=res.floats;
+      if(res.text&&res.text!==editor.value){
+        await setSource(res.text);
+      }
+      renderFloatsPanel();
+      if(livePreviewMode){
+        await renderLivePreview(currentPdfColumns(),activeTemplateId);
+      }else{
+        await compileAndShowRealPdf({columns:currentPdfColumns()});
+      }
+      const what=(kind==='table'?'Tabelle ':'Abbildung ')+number;
+      hint(what+'-Größe im PDF aktualisiert.');
     }catch(error){hint(error.message);}
   }
 
@@ -899,19 +1248,41 @@ export function installShell(ctx){
       const existing=[...pagesBox.children].filter(n=>n!==bar&&n!==floatsPanel);
       if(existing.length)sheets.append(...existing);
       sheets.addEventListener('click',event=>{
-        const btn=event.target?.closest?.('.pdf-float-bar button[data-set-span], .pdf-page-float-pill button[data-set-span], .pdf-float-bar button[data-set-pos], .pdf-page-float-pill button[data-set-pos]');
+        const btn=event.target?.closest?.('.pdf-float-bar button[data-set-span], .pdf-page-float-pill button[data-set-span], .pdf-float-bar button[data-set-pos], .pdf-page-float-pill button[data-set-pos], .pdf-float-bar button[data-set-width]');
         if(!btn)return;
         const wrap=btn.closest('.pdf-float-bar, .pdf-page-float-pill');
         const kind=wrap?.dataset.floatKind;
         const num=Number(wrap?.dataset.floatNum);
         const span=Number(btn.dataset.setSpan);
         const pos=btn.dataset.setPos;
-        if(kind&&num&&(span===1||span===2)){
+        const widthPct=Number(btn.dataset.setWidth);
+        if(kind&&num&&Number.isFinite(widthPct)&&widthPct>=15&&widthPct<=100){
+          event.preventDefault();
+          applyFloatSize(kind,num,{width:widthPct});
+        }else if(kind&&num&&(span===1||span===2)){
           event.preventDefault();
           applyFloatSpan(kind,num,span);
         }else if(kind&&num&&(pos==='t'||pos==='b')){
           event.preventDefault();
           applyFloatSpan(kind,num,undefined,pos);
+        }
+      });
+      sheets.addEventListener('change',event=>{
+        const target=event.target;
+        const wrap=target?.closest?.('.pdf-float-bar');
+        if(!wrap)return;
+        const kind=wrap.dataset.floatKind;
+        const num=Number(wrap.dataset.floatNum);
+        if(!kind||!num)return;
+        if(target.classList.contains('pdf-width-range')){
+          applyFloatSize(kind,num,{width:Number(target.value)});
+        }else if(target.classList.contains('pdf-height-input')){
+          const val=target.value.trim();
+          applyFloatSize(kind,num,{height:val?Number(val):''});
+        }else if(target.classList.contains('pdf-tab-font')){
+          applyFloatSize(kind,num,{fontSize:target.value});
+        }else if(target.classList.contains('pdf-tab-stretch')){
+          applyFloatSize(kind,num,{arraystretch:Number(target.value)});
         }
       });
     }
@@ -1076,7 +1447,7 @@ export function installShell(ctx){
     }
     if(!livePreviewMode)return;
     clearTimeout(livePreviewTimer);
-    livePreviewTimer=setTimeout(()=>renderLivePreview(currentPdfColumns(),activeTemplateId),240);
+    livePreviewTimer=setTimeout(()=>renderLivePreview(currentPdfColumns(),activeTemplateId),450);
   }
   editor.addEventListener('input',scheduleLivePreview);
   document.addEventListener('manuscript-layout-rendered',scheduleLivePreview);
@@ -1151,17 +1522,30 @@ export function installShell(ctx){
     const tabButtons={},badges={},bodies={};
     for(const [key,label] of Object.entries(names)){
       badges[key]=el('span',{class:'badge'});
-      tabButtons[key]=button(label,()=>show(key),{role:'tab'});tabButtons[key].append(badges[key]);
+      tabButtons[key]=button(label,()=>show(key),{role:'tab',data:{sideKey:key}});tabButtons[key].append(badges[key]);
       bodies[key]=el('section',{class:'panel',hidden:true});
       tabsRow.append(tabButtons[key]);body.append(bodies[key]);
     }
-    const toggleButton=button('›',()=>toggle(),{id:'side-toggle',title:'Seitenleiste ein- oder ausklappen'});
+    const toggleButton=button('✕',()=>toggle(),{id:'side-toggle',title:'Seitenleiste einklappen','aria-label':'Seitenleiste einklappen'});
     tabsRow.append(toggleButton);
     aside.append(tabsRow,body);
     main.after(aside);
+    // Floating bottom-right reopen button when right sidebar is collapsed (eliminates vertical collapsed strip)
+    const sideFab=button('Seitenleiste',()=>toggle(),{
+      id:'side-fab-reopen',
+      class:'side-fab-reopen',
+      title:'Rechte Seitenleiste wieder öffnen (Kommentare, Prüfung, KI)',
+      'aria-label':'Rechte Seitenleiste wieder öffnen',
+    });
+    sideFab.innerHTML='<span aria-hidden="true">◫</span><span>Seitenleiste</span>';
+    document.body.append(sideFab);
     let current=localStorage.getItem('shell-side')||'notes',open=localStorage.getItem('shell-side-open')!=='0';
     function paint(){
-      aside.dataset.open=String(open);toggleButton.textContent=open?'›':'‹';
+      aside.dataset.open=String(open);
+      document.body.classList.toggle('side-is-closed',!open);
+      sideFab.hidden=open;
+      toggleButton.textContent=open?'✕':'‹';
+      toggleButton.setAttribute('aria-label',open?'Seitenleiste einklappen':'Seitenleiste öffnen');
       for(const key of Object.keys(names)){bodies[key].hidden=key!==current;tabButtons[key].setAttribute('aria-selected',String(open&&key===current));}
     }
     function show(key){current=key;open=true;localStorage.setItem('shell-side',key);localStorage.setItem('shell-side-open','1');paint();document.dispatchEvent(new CustomEvent('shell-side',{detail:key}));}
@@ -1170,6 +1554,37 @@ export function installShell(ctx){
     paint();
     return {show,close,toggle,bodies,badges,get current(){return open?current:'';}};
   })();
+
+  // Barrierearme HTML- & MathML-Ansicht (WCAG 2.2 AA alternative view next to PDF)
+  async function openAccessibleHtmlPreview(){
+    document.getElementById('accessible-html-dialog')?.remove();
+    const dlg=el('dialog',{id:'accessible-html-dialog',class:'a11y-html-dialog','aria-labelledby':'a11y-html-title'});
+    const bodyBox=el('div',{class:'a11y-html-body',text:'Barrierearme HTML- & MathML-Ansicht wird erstellt …'});
+    const statsBar=el('p',{class:'muted',role:'status'});
+    dlg.append(
+      el('div',{class:'panel-head'},
+        el('h2',{id:'a11y-html-title',text:'Barrierearme HTML- & MathML-Ansicht'}),
+        el('div',{style:'display:flex;gap:6px'},
+          button('Aktualisieren',()=>loadHtml()),
+          button('Schließen',()=>dlg.close(),{class:'primary'}))),
+      el('p',{class:'muted',style:'margin:0 0 8px;font-size:12px',text:'Semantische Bildschirmansicht für Screenreader & Zoom (Überschriften h1–h4, Tabellen mit Kopfzellen <th scope>, Abbildungs-Alternativtexte und MathML-Formeln). LaTeX-Quelltext und Exportformat bleiben unverändert.'}),
+      statsBar,
+      bodyBox);
+    document.body.append(dlg);
+    dlg.addEventListener('close',()=>dlg.remove());
+    dlg.showModal();
+    async function loadHtml(){
+      try{
+        const res=await post('/project/accessible-html',{text:editor.value,language:document.documentElement.lang||'de'});
+        bodyBox.innerHTML=res.html||'<p>Kein Inhalt gefunden.</p>';
+        const st=res.stats||{};
+        statsBar.textContent=`Struktur: ${st.sections||0} Abschnitte · ${st.tables||0} Tabellen (mit <th>) · ${st.figures||0} Abbildungen · ${st.equations||0} MathML-Gleichungen`;
+      }catch(err){
+        bodyBox.textContent=err.message||'Ansicht konnte nicht geladen werden.';
+      }
+    }
+    loadHtml();
+  }
 
   // KI-Chat: the existing chat moves into the panel; free and own services can be connected here.
   const chat=$('#ai-chat');
@@ -1350,12 +1765,210 @@ export function installShell(ctx){
     topicInput.focus();
   }
 
-  // Schreibprüfung: clean Grammarly-style category filter + card list in the sidebar.
+  // Schreibprüfung: 5-category Grammarly-style filter + Whole-Manuscript AI Deep Check + Scientific QA Suite.
   const reviewDock=$('#review-dock');
+  async function openScientificQaSuite(initialTab='consistency'){
+    document.getElementById('ws-qa-suite-modal')?.remove();
+    const dlg=el('dialog',{id:'ws-qa-suite-modal',class:'ws-modal ws-qa-modal'});
+    const body=el('div',{class:'ws-qa-body'});
+    const tabsBar=el('div',{class:'ws-pf-tabs'});
+    let curTab=initialTab;
+    let qaData=null;
+    const status=el('p',{class:'muted',text:'Analysiere Zitate, Querverweise, SI-Labels, Abkürzungen, Belege, Zahlen und Roten Faden …'});
+
+    const jumpTo=(start,end=start+20,type='consistency')=>{
+      dlg.close();
+      if(wordMode())shared.focusRange(start,Math.max(start+1,end),true,type);
+      else{
+        editor.focus({preventScroll:true});
+        editor.setSelectionRange(start,Math.max(start,end));
+        const line=editor.value.slice(0,start).split('\n').length;
+        const lh=parseFloat(getComputedStyle(editor).lineHeight)||20;
+        editor.scrollTo({top:Math.max(0,line*lh-editor.clientHeight*0.32),behavior:'smooth'});
+      }
+    };
+
+    const paint=()=>{
+      const defs=[
+        ['consistency',`Konsistenz & Abkürzungen (${(qaData?.summary?.missingBib||0)+(qaData?.summary?.brokenRefs||0)+(qaData?.summary?.undefinedAbbrs||0)})`],
+        ['claims',`Beleg-Audit (${qaData?.summary?.unsupportedClaims||0})`],
+        ['numbers',`Zahlen-Konsistenz (${qaData?.summary?.numberConflicts||0})`],
+        ['redthread',`Roter Faden (${qaData?.summary?.redThreadCoverage||0}%)`],
+        ['deep',`KI-Tiefenprüfung (Gesamt)`],
+      ];
+      tabsBar.replaceChildren(...defs.map(([id,label])=>button(label,()=>{curTab=id;paint();},{class:curTab===id?'is-active':''})));
+      body.innerHTML='';
+      if(!qaData){body.append(status);return;}
+
+      if(curTab==='consistency'){
+        const {citations,abbreviations}=qaData;
+        const cards=[];
+        if(citations.missingBibKeys.length){
+          cards.push(el('div',{class:'ws-qa-section'},el('h4',{text:`Fehlende .bib-Einträge (${citations.missingBibKeys.length})`}),
+            ...citations.missingBibKeys.map(m=>el('div',{class:'ws-pf-item ws-pf-error'},
+              el('span',{text:m.message}),
+              button('Zeigen',()=>jumpTo(m.start,m.end,'consistency'),{class:'ws-btn-sm'})
+            ))
+          ));
+        }
+        if(citations.brokenRefs.length){
+          cards.push(el('div',{class:'ws-qa-section'},el('h4',{text:`Defekte Querverweise (${citations.brokenRefs.length})`}),
+            ...citations.brokenRefs.map(b=>el('div',{class:'ws-pf-item ws-pf-error'},
+              el('span',{text:b.message}),
+              button('Zeigen',()=>jumpTo(b.start,b.end,'consistency'),{class:'ws-btn-sm'})
+            ))
+          ));
+        }
+        if(citations.brokenSiMentions.length){
+          cards.push(el('div',{class:'ws-qa-section'},el('h4',{text:`Offene SI-Verweise (${citations.brokenSiMentions.length})`}),
+            ...citations.brokenSiMentions.map(s=>el('div',{class:'ws-pf-item ws-pf-warn'},
+              el('span',{text:s.message}),
+              button('Zeigen',()=>jumpTo(s.start,s.end,'consistency'),{class:'ws-btn-sm'})
+            ))
+          ));
+        }
+        if(abbreviations.undefinedAbbrs.length||abbreviations.usedBeforeDefinition.length){
+          const list=[...abbreviations.undefinedAbbrs,...abbreviations.usedBeforeDefinition];
+          cards.push(el('div',{class:'ws-qa-section'},el('h4',{text:`Abkürzungen prüfen (${list.length})`}),
+            ...list.map(a=>el('div',{class:'ws-pf-item ws-pf-warn'},
+              el('span',{text:a.message}),
+              button('Zeigen',()=>jumpTo(a.start,a.end,'consistency'),{class:'ws-btn-sm'})
+            ))
+          ));
+        }
+        if(citations.unusedBibKeys.length){
+          cards.push(el('div',{class:'ws-qa-section'},el('h4',{text:`Unbenutzte .bib-Quellen (${citations.unusedBibKeys.length})`}),
+            el('p',{class:'muted',text:citations.unusedBibKeys.slice(0,24).join(', ')+(citations.unusedBibKeys.length>24?' …':'')})
+          ));
+        }
+        if(abbreviations.nomenclature.length){
+          cards.push(el('div',{class:'ws-qa-section'},
+            el('div',{class:'ws-snap-diff-head'},
+              el('h4',{text:`Erkannte Nomenklatur (${abbreviations.nomenclature.length} Einträge)`}),
+              button('Abkürzungsverzeichnis einfügen',async()=>{
+                const pos=editor.value.indexOf('\\end{document}');
+                const block='\n\n'+abbreviations.latexNomenclature+'\n\n';
+                const next=pos>0?editor.value.slice(0,pos)+block+editor.value.slice(pos):editor.value+block;
+                await setSource(next);
+                hint('Nomenklatur / Abkürzungsverzeichnis eingefügt.');
+                dlg.close();
+              },{class:'primary ws-btn-sm'})
+            ),
+            el('div',{class:'ws-qa-nomen'},...abbreviations.nomenclature.slice(0,30).map(n=>el('div',{class:'ws-qa-nomen-row'},el('strong',{text:n.abbr}),el('span',{text:n.expansion,class:n.defined?'':'muted'}))))
+          ));
+        }
+        if(!cards.length)cards.push(el('p',{class:'ws-state-ok',text:'Keine fehlenden Zitierschlüssel, Querverweise oder unklaren Abkürzungen gefunden.'}));
+        body.append(...cards);
+      }else if(curTab==='claims'){
+        const claims=qaData.claims||[];
+        if(!claims.length){
+          body.append(el('p',{class:'ws-state-ok',text:'Alle erkannten empirischen/vergleichenden Aussagen sind bereits mit einem Zitat oder Querverweis belegt.'}));
+        }else{
+          body.append(el('p',{class:'muted',text:'Diese Sätze treffen starke empirische oder vergleichende Aussagen ohne \\cite{} oder \\ref{}. Klicke auf „Quelle suchen“, um direkt passende Paper zu finden.'}),
+            ...claims.map(c=>el('div',{class:'ws-qa-card'},
+              el('div',{class:'ws-qa-excerpt',text:c.excerpt}),
+              el('p',{class:'muted',text:c.reason}),
+              el('div',{class:'tools'},
+                button('Im Text zeigen',()=>jumpTo(c.start,c.end,'consistency'),{class:'ws-btn-sm'}),
+                button('Quelle in Literatur suchen',()=>{dlg.close();window.manuscriptOpenLiteratureWithQuery?.(c.query);},{class:'primary ws-btn-sm'})
+              )
+            ))
+          );
+        }
+      }else if(curTab==='numbers'){
+        const {numbers}=qaData;
+        body.append(el('p',{class:'muted',text:`Insgesamt ${numbers.totalMetrics} Kennzahlen über ${numbers.bySection.length} Abschnitte extrahiert.`}));
+        if(numbers.conflicts.length){
+          body.append(el('h4',{text:`Mögliche Abweichungen zwischen Abschnitten (${numbers.conflicts.length})`}),
+            ...numbers.conflicts.map(cf=>el('div',{class:'ws-pf-item ws-pf-warn'},
+              el('div',{},el('strong',{text:cf.message}),el('div',{class:'muted',text:`${cf.first.section}: „…${cf.first.context}…“ | ${cf.second.section}: „…${cf.second.context}…“`})),
+              button('Zum Abschnitt',()=>jumpTo(cf.first.start,cf.first.start+24,'consistency'),{class:'ws-btn-sm'})
+            ))
+          );
+        }else{
+          body.append(el('p',{class:'ws-state-ok',text:'Keine offensichtlichen Zahlen-Widersprüche zwischen Abstract, Ergebnissen und Fazit gefunden.'}));
+        }
+        body.append(el('h4',{text:'Kennzahlen-Übersicht je Abschnitt'}),
+          ...numbers.bySection.map(s=>el('div',{class:'ws-pf-item'},
+            el('strong',{text:`${s.section} (${s.count})`}),
+            el('span',{class:'muted',text:s.samples.join(' · ')||'—'})
+          ))
+        );
+      }else if(curTab==='redthread'){
+        const rt=qaData.redThread;
+        body.append(el('p',{class:'muted',text:`Abdeckungsgrad (Forschungsfrage/Ziel → Methode → Ergebnis → Fazit): ${rt.coveragePercent}%`}));
+        if(!rt.items.length){
+          body.append(el('p',{class:'muted',text:'Noch keine expliziten Forschungsfragen (RQ1, „we investigate…“, „wir untersuchen…“, Fragezeichen) in Abstract oder Einleitung erkannt.'}));
+        }else{
+          const tbl=el('table',{class:'ws-cost-table'},
+            el('thead',{},el('tr',{},el('th',{text:'Forschungsfrage / Ziel'}),el('th',{text:'Methode'}),el('th',{text:'Ergebnis'}),el('th',{text:'Fazit'}))),
+            el('tbody',{},...rt.items.map(it=>el('tr',{},
+              el('td',{},el('strong',{text:it.id+': '}),it.text),
+              el('td',{text:it.methods.covered?'✓ Abgedeckt':'✕ Fehlt',class:it.methods.covered?'ws-state-ok':'ws-state-warn'}),
+              el('td',{text:it.results.covered?'✓ Abgedeckt':'✕ Fehlt',class:it.results.covered?'ws-state-ok':'ws-state-warn'}),
+              el('td',{text:it.conclusion.covered?'✓ Abgedeckt':'✕ Fehlt',class:it.conclusion.covered?'ws-state-ok':'ws-state-warn'})
+            )))
+          );
+          body.append(tbl);
+        }
+      }else if(curTab==='deep'){
+        const outBox=el('div',{class:'ws-qa-deep-out'},el('p',{class:'muted',text:'Startet eine KI-gestützte Tiefenprüfung über das gesamte Manuskript (inkl. erweitertem Projektkontext): logische Lücken, Terminologie-Konsistenz, Argumentationsfluss und Journal-Passung.'}));
+        const runBtn=button('KI-Tiefenprüfung (gesamtes Manuskript) starten',async()=>{
+          runBtn.disabled=true;
+          outBox.replaceChildren(el('p',{class:'muted',text:'Analysiere das vollständige Manuskript mit erweitertem Kontext …'}));
+          try{
+            const res=await post('/api/qa/deep-review',{text:editor.value},'qa-deep-review');
+            const items=Array.isArray(res.findings)?res.findings:[];
+            if(res.summary)outBox.replaceChildren(el('p',{text:res.summary}));
+            else outBox.replaceChildren();
+            if(items.length){
+              for(const f of items){
+                outBox.append(el('div',{class:'ws-qa-card'},
+                  el('strong',{text:`[${f.category||'Hinweis'}] ${f.title||''}`}),
+                  el('p',{text:f.detail||''}),
+                  f.recommendation?el('p',{class:'muted',text:'Empfehlung: '+f.recommendation}):''
+                ));
+              }
+            }else if(!res.summary){
+              outBox.append(el('p',{class:'muted',text:'Keine weiteren Tiefenbefunde gemeldet.'}));
+            }
+          }catch(err){
+            outBox.replaceChildren(el('p',{class:'ws-state-err',text:modelNotice(err.message)}));
+          }finally{runBtn.disabled=false;}
+        },{class:'primary'});
+        body.append(el('div',{class:'tools'},runBtn),outBox);
+      }
+    };
+
+    dlg.append(
+      el('div',{class:'ws-modal-head'},
+        el('div',{},el('h2',{text:'Wissenschaftliche Qualitäts- & Konsistenzprüfung'}),el('p',{class:'muted',text:'Gesamtmanuskript-Audit: Zitate & SI, Abkürzungen & Nomenklatur, Beleg-Audit, Zahlen-Konsistenz, Roter Faden und KI-Tiefenprüfung.'})),
+        button('Schließen',()=>dlg.close(),{class:'quiet'})
+      ),
+      tabsBar,
+      body
+    );
+    dlg.addEventListener('close',()=>dlg.remove());
+    document.body.append(dlg);
+    dlg.showModal();
+    paint();
+    try{
+      qaData=await post('/api/qa/manuscript-audit',{text:editor.value},'qa-audit');
+      paint();
+    }catch(err){
+      status.textContent='Prüfung fehlgeschlagen: '+err.message;
+    }
+  }
+  window.manuscriptOpenQaSuite=openScientificQaSuite;
+
   if(reviewDock){
     const empty=el('p',{class:'empty',text:'Die Schreibprüfung ist aus. Einschalten unter Überprüfen › Schreibprüfung.'});
     const jump=el('div',{class:'panel-head review-filter-bar',hidden:true});
-    side.bodies.review.append(jump,empty,reviewDock);
+    const qaStrip=el('div',{class:'review-qa-strip'},
+      button('KI-Tiefenprüfung (Gesamt)',()=>openScientificQaSuite('deep'),{class:'ws-btn-sm primary',title:'Prüft das gesamte Manuskript mit vollem KI-Kontext auf Logik, Terminologie und Stil'}),
+      button('Wissenschafts-QA',()=>openScientificQaSuite('consistency'),{class:'ws-btn-sm',title:'Beleg-Audit, Zahlen-Konsistenz, Roter-Faden-Matrix, .bib/SI & Abkürzungs-Assistent'})
+    );
+    side.bodies.review.append(qaStrip,jump,empty,reviewDock);
     document.addEventListener('manuscript-review',event=>{
       const pack=event.detail,issues=Array.isArray(pack)?pack:(pack?.issues||[]);
       const running=Boolean(pack?.running);
@@ -1465,15 +2078,15 @@ export function installShell(ctx){
     dlg.showModal();
   }
 
-  function openLiterature(){
+  function openLiterature(prefillQuery=''){
     document.getElementById('literature-dialog')?.remove();
     // Remember cursor/selection before opening the modal so "Direkt zitieren" inserts right at the cursor!
     let heldSelection=wordMode()?shared.currentSelection?.():{source:editor.value,start:editor.selectionStart,end:editor.selectionEnd};
     const dialog=el('dialog',{id:'literature-dialog'});
-    dialog.append(el('h2',{text:'Literatur & Patente suchen'}));
+    dialog.append(el('h2',{text:'Literatur & Fachbücher suchen'}));
 
-    const query=el('input',{type:'search',placeholder:'Titel, Thema, Autor, DOI oder Patent …','aria-label':'Suchbegriff'});
-    const marked=String(getSelection()||'').replace(/\s+/g,' ').trim();
+    const query=el('input',{type:'search',placeholder:'Titel, Thema, Autor, DOI, ISBN oder Verlag …','aria-label':'Suchbegriff'});
+    const marked=String(prefillQuery||getSelection()||'').replace(/\s+/g,' ').trim();
     if(marked.length>=3&&marked.length<180)query.value=marked;
 
     const sortSel=el('select',{'aria-label':'Sortierung'},
@@ -1482,7 +2095,160 @@ export function installShell(ctx){
       new Option('Älteste zuerst','oldest'),
       new Option('Meistzitiert','citations'));
 
+    // Collapsible 3-Tab Advanced Search (Advanced Search | Command Search | Citation Search)
+    let activeAdvTab='advanced';
+    let advModeActive=false;
+    const advClauses=[
+      {op:'AND',term:'',field:'all'},
+      {op:'AND',term:'',field:'all'},
+      {op:'AND',term:'',field:'all'},
+    ];
+    const advDrawer=el('details',{class:'lit-adv-drawer'});
+    const advSummary=el('summary',{text:'Erweiterte Suche (Boolean · Command Search · Citation Search)'});
+    advDrawer.append(advSummary);
+    const advTabsBar=el('div',{class:'lit-adv-tabs',role:'tablist'});
+    const advBody=el('div',{class:'lit-adv-body'});
+    const advTabDefs=[
+      {id:'advanced',label:'Erweiterte Suche (Boolean)'},
+      {id:'command',label:'Command Search'},
+      {id:'citation',label:'Citation Search'},
+    ];
+    const advTabBtns={};
+    for(const td of advTabDefs){
+      advTabBtns[td.id]=button(td.label,()=>{activeAdvTab=td.id;paintAdvTabs();},{role:'tab','aria-selected':String(td.id===activeAdvTab)});
+      advTabsBar.append(advTabBtns[td.id]);
+    }
+
+    const cmdInput=el('textarea',{rows:3,class:'lit-cmd-input',placeholder:'z. B. ("Document Title":"energy transition" AND "Author":Smith) NOT nuclear','aria-label':'Command Search Ausdruck'});
+    const cmdFieldSel=el('select',{'aria-label':'Datenfeld einfügen'},
+      new Option('Datenfeld einfügen …',''),
+      new Option('Document Title','"Document Title":'),
+      new Option('Author','"Author":'),
+      new Option('Abstract','"Abstract":'),
+      new Option('Publication Title','"Publication Title":'),
+      new Option('Index Terms','"Index Terms":'),
+      new Option('DOI','"DOI":'));
+    cmdFieldSel.onchange=()=>{
+      if(!cmdFieldSel.value)return;
+      cmdInput.value=(cmdInput.value?cmdInput.value+' ':'')+cmdFieldSel.value+'""';
+      cmdInput.focus();
+      cmdFieldSel.value='';
+    };
+    const cmdOpSel=el('select',{'aria-label':'Operator einfügen'},
+      new Option('Operator einfügen …',''),
+      new Option('AND','AND'),
+      new Option('OR','OR'),
+      new Option('NOT','NOT'),
+      new Option('NEAR/5','NEAR/5'),
+      new Option('ONEAR/5','ONEAR/5'));
+    cmdOpSel.onchange=()=>{
+      if(!cmdOpSel.value)return;
+      cmdInput.value=(cmdInput.value?cmdInput.value.trim()+' ':'')+cmdOpSel.value+' ';
+      cmdInput.focus();
+      cmdOpSel.value='';
+    };
+
+    const citFields={
+      doi:el('input',{type:'text',placeholder:'DOI (z. B. 10.1109/...)','aria-label':'DOI'}),
+      pubTitle:el('input',{type:'text',placeholder:'Publication Title / Journal','aria-label':'Publication Title'}),
+      volume:el('input',{type:'text',placeholder:'Volume','aria-label':'Volume'}),
+      issue:el('input',{type:'text',placeholder:'Issue','aria-label':'Issue'}),
+      year:el('input',{type:'number',min:1800,max:2100,placeholder:'Year','aria-label':'Year'}),
+      startPage:el('input',{type:'text',placeholder:'Start Page','aria-label':'Start Page'}),
+      endPage:el('input',{type:'text',placeholder:'End Page','aria-label':'End Page'}),
+      author:el('input',{type:'text',placeholder:'Author Name','aria-label':'Author Name'}),
+      docTitle:el('input',{type:'text',placeholder:'Document Title','aria-label':'Document Title'}),
+      articleNumber:el('input',{type:'text',placeholder:'Article Sequence Number','aria-label':'Article Sequence Number'}),
+    };
+
+    const paintAdvBody=()=>{
+      advBody.replaceChildren();
+      if(activeAdvTab==='advanced'){
+        const rowsWrap=el('div',{class:'lit-adv-rows'});
+        advClauses.forEach((cl,idx)=>{
+          const row=el('div',{class:'lit-adv-row'});
+          if(idx>0){
+            const opSel=el('select',{'aria-label':'Boolean Operator'},
+              new Option('AND','AND'),new Option('OR','OR'),new Option('NOT','NOT'));
+            opSel.value=cl.op;
+            opSel.onchange=()=>{cl.op=opSel.value;};
+            row.append(opSel);
+          }else{
+            row.append(el('span',{class:'lit-adv-first-lbl',text:'Suche:'}));
+          }
+          const termIn=el('input',{type:'text',value:cl.term,placeholder:'Suchbegriff oder Phrase …','aria-label':`Suchbegriff ${idx+1}`});
+          termIn.oninput=()=>{cl.term=termIn.value;};
+          const fldSel=el('select',{'aria-label':'Suchfeld'},
+            new Option('Alle Metadaten','all'),
+            new Option('Dokumenttitel','title'),
+            new Option('Autor','author'),
+            new Option('Abstract','abstract'),
+            new Option('Zeitschrift / Verlag','venue'));
+          fldSel.value=cl.field;
+          fldSel.onchange=()=>{cl.field=fldSel.value;};
+          row.append(termIn,el('span',{class:'muted',text:'in'}),fldSel);
+          if(idx>0){
+            row.append(button('↑',()=>{
+              const tmp=advClauses[idx-1];advClauses[idx-1]=advClauses[idx];advClauses[idx]=tmp;paintAdvBody();
+            },{class:'quiet',title:'Zeile nach oben','aria-label':'Zeile nach oben'}));
+          }
+          if(advClauses.length>1){
+            row.append(button('✕',()=>{
+              advClauses.splice(idx,1);paintAdvBody();
+            },{class:'quiet',title:'Zeile entfernen','aria-label':'Zeile entfernen'}));
+          }
+          if(idx===advClauses.length-1&&advClauses.length<8){
+            row.append(button('＋',()=>{
+              advClauses.push({op:'AND',term:'',field:'all'});paintAdvBody();
+            },{class:'quiet',title:'Weitere Zeile hinzufügen','aria-label':'Weitere Zeile hinzufügen'}));
+          }
+          rowsWrap.append(row);
+        });
+        const actionsRow=el('div',{class:'lit-adv-actions'},
+          button('Zurücksetzen',()=>{
+            advClauses.splice(0,advClauses.length,{op:'AND',term:'',field:'all'},{op:'AND',term:'',field:'all'});
+            advModeActive=false;paintAdvBody();
+          },{class:'quiet'}),
+          button('Erweiterte Suche starten',()=>{advModeActive=true;run(1,false);},{class:'primary'}));
+        advBody.append(rowsWrap,actionsRow);
+      }else if(activeAdvTab==='command'){
+        advBody.append(
+          el('div',{class:'lit-adv-row'},cmdFieldSel,cmdOpSel,el('span',{class:'muted',style:'font-size:11.5px',text:'Operatoren in Großbuchstaben: AND / OR / NOT / NEAR / ONEAR'})),
+          cmdInput,
+          el('div',{class:'lit-adv-actions'},
+            button('Reset All',()=>{cmdInput.value='';advModeActive=false;},{class:'quiet'}),
+            button('Command Search starten',()=>{advModeActive=true;run(1,false);},{class:'primary'})));
+      }else{
+        advBody.append(
+          el('div',{class:'lit-cit-grid'},
+            el('div',{class:'lit-cit-doi'},citFields.doi),
+            el('div',{class:'lit-cit-or',text:'ODER nach bibliografischen Angaben:'}),
+            el('div',{class:'lit-cit-row-top'},citFields.pubTitle,citFields.volume,citFields.issue,citFields.year,citFields.startPage,citFields.endPage),
+            el('div',{class:'lit-cit-row-bot'},citFields.author,citFields.docTitle,citFields.articleNumber)),
+          el('div',{class:'lit-adv-actions'},
+            button('Reset All',()=>{Object.values(citFields).forEach(i=>{i.value='';});advModeActive=false;},{class:'quiet'}),
+            button('Citation Search starten',()=>{advModeActive=true;run(1,false);},{class:'primary'})));
+      }
+    };
+    const paintAdvTabs=()=>{
+      for(const td of advTabDefs)advTabBtns[td.id].setAttribute('aria-selected',String(td.id===activeAdvTab));
+      paintAdvBody();
+    };
+    advDrawer.append(advTabsBar,advBody);
+    paintAdvTabs();
+
     const dbBar=el('div',{class:'lit-db-bar'});
+    const pubQuickBar=el('div',{class:'lit-pub-bar'});
+    let activePublisherPreset='';
+    const PUBLISHER_PRESETS=[
+      {id:'',label:'Alle Verlage & Formate'},
+      {id:'ieee',label:'IEEE Xplore',match:h=>h.database==='ieee'||/ieee/i.test(`${h.publisher||''} ${h.journal||''} ${h.source||''}`)},
+      {id:'sciencedirect',label:'ScienceDirect / Elsevier',match:h=>h.database==='sciencedirect'||h.database==='scopus'||/elsevier|sciencedirect|cell press/i.test(`${h.publisher||''} ${h.journal||''} ${h.source||''}`)},
+      {id:'springer',label:'Springer Nature',match:h=>h.database==='springer'||/springer|nature|palgrave|biomed central|bmc|lecture notes|lncs/i.test(`${h.publisher||''} ${h.journal||''} ${h.source||''}`)},
+      {id:'wiley',label:'Wiley',match:h=>/wiley|blackwell/i.test(`${h.publisher||''} ${h.journal||''} ${h.source||''}`)},
+      {id:'ebooks',label:'eBooks & Fachbücher',match:h=>h.type==='book'||h.type==='chapter'||h.database==='doab'||h.database==='openlibrary'},
+    ];
+
     const filterBar=el('div',{class:'lit-filter-bar'});
     const pubSel=el('select',{'aria-label':'Nach Verlag filtern'},new Option('Alle Verlage',''));
     const journalSel=el('select',{'aria-label':'Nach Journal filtern'},new Option('Alle Journals',''));
@@ -1491,44 +2257,77 @@ export function installShell(ctx){
       new Option('Zeitschriftenartikel','article'),
       new Option('Konferenzbeitrag','conference'),
       new Option('Preprint','preprint'),
-      new Option('Buch','book'),
+      new Option('eBook / Buch','book'),
       new Option('Buchkapitel','chapter'));
+    const quartileSel=el('select',{'aria-label':'Journal-Quartil filtern',title:'Journal-Quartil nach OpenAlex 2-Jahres-Zitationsrate & h-Index (für Zeitschriftenartikel)'},
+      new Option('Alle Quartile (Q1–Q4)',''),
+      new Option('Q1 (Top 25 %)','Q1'),
+      new Option('Q2 (25–50 %)','Q2'),
+      new Option('Q3 (50–75 %)','Q3'),
+      new Option('Q4 (75–100 %)','Q4'));
+    quartileSel.hidden=true;
+    const syncQuartileVisibility=()=>{
+      quartileSel.hidden=typeSel.value!=='article';
+      if(quartileSel.hidden)quartileSel.value='';
+    };
     const yearFromIn=el('input',{type:'number',min:1800,max:2100,placeholder:'Jahr ab','aria-label':'Jahr ab',class:'lit-year-in'});
     const yearToIn=el('input',{type:'number',min:1800,max:2100,placeholder:'Jahr bis','aria-label':'Jahr bis',class:'lit-year-in'});
-    const textFilterIn=el('input',{type:'search',placeholder:'In Treffern filtern (Autor, Titel …)','aria-label':'In Treffern filtern',class:'lit-local-search'});
+    const textFilterIn=el('input',{type:'search',placeholder:'In Treffern filtern (Autor, Titel, Verlag …)','aria-label':'In Treffern filtern',class:'lit-local-search'});
     const oaOnlyChk=el('input',{type:'checkbox'});
     const resetFiltersBtn=button('Filter zurücksetzen',()=>{
-      pubSel.value='';journalSel.value='';typeSel.value='';
+      const hadServerPub=Boolean(activePublisherPreset);
+      activePublisherPreset='';
+      pubSel.value='';journalSel.value='';typeSel.value='';quartileSel.value='';
+      syncQuartileVisibility();
       yearFromIn.value='';yearToIn.value='';textFilterIn.value='';
       oaOnlyChk.checked=false;
-      paintHits();
+      paintPubQuickBar();
+      if(hadServerPub&&lastTerm)run(1,false);
+      else paintHits();
     },{class:'quiet'});
     filterBar.append(
-      pubSel,journalSel,typeSel,
+      pubSel,journalSel,typeSel,quartileSel,
       el('span',{class:'lit-year-group'},yearFromIn,el('span',{text:'–'}),yearToIn),
       textFilterIn,
       el('label',{class:'lit-oa-check'},oaOnlyChk,' Nur Open Access / PDF'),
       resetFiltersBtn);
 
     const linksBar=el('div',{class:'lit-links'});
-    const summaryBar=el('div',{class:'lit-summary'});
+    const summaryBar=el('div',{class:'lit-summary',role:'status','aria-live':'polite'});
     const list=el('div',{class:'lit-results-list'});
     const loadMoreWrap=el('div',{class:'lit-load-more',hidden:true});
 
     // Optional API keys & Zotero Cloud Connect drawer (clean, non-intrusive)
-    const openAlexKeyIn=el('input',{type:'password',placeholder:'Optional: OpenAlex API-Key (kostenlos auf openalex.org)','aria-label':'OpenAlex API-Key',autocomplete:'off'});
-    const scopusKeyIn=el('input',{type:'password',placeholder:'Optional: Scopus API-Key','aria-label':'Scopus-Schlüssel',autocomplete:'off'});
+    const scopusKeyIn=el('input',{type:'password',placeholder:'Elsevier API-Key (schaltet Scopus & ScienceDirect frei — dev.elsevier.com)','aria-label':'Elsevier Scopus/ScienceDirect API-Key',autocomplete:'off'});
+    const elsevierInstIn=el('input',{type:'password',placeholder:'Optional: Elsevier Insttoken (Uni-/Institutszugang)','aria-label':'Elsevier Insttoken',autocomplete:'off'});
+    const springerKeyIn=el('input',{type:'password',placeholder:'Optional: Springer Nature API-Key (dev.springernature.com)','aria-label':'Springer Nature API-Key',autocomplete:'off'});
+    const ieeeKeyIn=el('input',{type:'password',placeholder:'Optional: IEEE Xplore API-Key (developer.ieee.org)','aria-label':'IEEE Xplore API-Key',autocomplete:'off'});
+    const openAlexKeyIn=el('input',{type:'password',placeholder:'Optional: OpenAlex API-Key (OpenAlex ist ohne Key kostenlos!)','aria-label':'OpenAlex API-Key',autocomplete:'off'});
     const zoteroUserIn=el('input',{type:'text',placeholder:'Zotero User-ID (z. B. 1234567)','aria-label':'Zotero User-ID',autocomplete:'off'});
     const zoteroKeyIn=el('input',{type:'password',placeholder:'Zotero Web API-Key','aria-label':'Zotero Web API-Key',autocomplete:'off'});
     const keysDrawer=el('details',{class:'lit-keys-drawer'},
-      el('summary',{text:'Optionale API-Schlüssel (OpenAlex, Scopus) & Zotero-Konto verbinden'}),
+      el('summary',{text:'Optionale Verlags-API-Schlüssel (Scopus/ScienceDirect, Springer, IEEE, OpenAlex) & Zotero'}),
       el('div',{class:'lit-keys-grid'},
-        el('div',{class:'key-row'},openAlexKeyIn,button('OpenAlex speichern',async()=>{
-          try{await post('/svc/key',{name:'openalex',value:openAlexKeyIn.value});openAlexKeyIn.value='';hint('OpenAlex-Schlüssel gespeichert. Suche wird aktualisiert …');run(1,false);}
+        el('p',{class:'muted',style:'margin:0;font-size:11.5px',text:'10 Datenbanken (OpenAlex, Crossref, Semantic Scholar, DBLP, Europe PMC, DOAJ, arXiv, HAL, DOAB eBooks & Open Library) laufen dauerhaft kostenlos ohne API-Schlüssel — inklusive IEEE-, Elsevier-, Springer- & eBook-Metadaten. Für direkte Verlags-APIs (Scopus/ScienceDirect bietet keinen OAuth-Login, sondern einen kostenlosen Elsevier API-Key) kannst du hier Schlüssel hinterlegen:'}),
+        el('div',{class:'key-row'},scopusKeyIn,elsevierInstIn,button('Elsevier speichern',async()=>{
+          try{
+            if(scopusKeyIn.value.trim())await post('/svc/key',{name:'scopus',value:scopusKeyIn.value});
+            if(elsevierInstIn.value.trim())await post('/svc/key',{name:'elsevier_insttoken',value:elsevierInstIn.value});
+            scopusKeyIn.value='';elsevierInstIn.value='';
+            hint('Elsevier-Schlüssel (Scopus & ScienceDirect) gespeichert.');
+            if(query.value.trim().length>=2)run(1,false);
+          }catch(error){hint(error.message);}
+        })),
+        el('div',{class:'key-row'},springerKeyIn,button('Springer speichern',async()=>{
+          try{await post('/svc/key',{name:'springer',value:springerKeyIn.value});springerKeyIn.value='';hint('Springer Nature API-Key gespeichert.');if(query.value.trim().length>=2)run(1,false);}
           catch(error){hint(error.message);}
         })),
-        el('div',{class:'key-row'},scopusKeyIn,button('Scopus speichern',async()=>{
-          try{await post('/svc/key',{name:'scopus',value:scopusKeyIn.value});scopusKeyIn.value='';hint('Scopus-Schlüssel gespeichert. Suche wird aktualisiert …');run(1,false);}
+        el('div',{class:'key-row'},ieeeKeyIn,button('IEEE speichern',async()=>{
+          try{await post('/svc/key',{name:'ieee',value:ieeeKeyIn.value});ieeeKeyIn.value='';hint('IEEE Xplore API-Key gespeichert.');if(query.value.trim().length>=2)run(1,false);}
+          catch(error){hint(error.message);}
+        })),
+        el('div',{class:'key-row'},openAlexKeyIn,button('OpenAlex-Key (optional)',async()=>{
+          try{await post('/svc/key',{name:'openalex',value:openAlexKeyIn.value});openAlexKeyIn.value='';hint('Optionaler OpenAlex-Schlüssel gespeichert.');if(query.value.trim().length>=2)run(1,false);}
           catch(error){hint(error.message);}
         })),
         el('div',{class:'key-row'},zoteroUserIn,zoteroKeyIn,button('Zotero verbinden',async()=>{
@@ -1537,14 +2336,20 @@ export function installShell(ctx){
         }))));
 
     const DB_DEFS=[
-      {id:'crossref',label:'Crossref'},
-      {id:'europepmc',label:'Europe PMC'},
-      {id:'doaj',label:'DOAJ'},
-      {id:'arxiv',label:'arXiv'},
-      {id:'hal',label:'HAL'},
-      {id:'openlibrary',label:'Open Library'},
-      {id:'openalex',label:'OpenAlex'},
-      {id:'scopus',label:'Scopus'},
+      {id:'openalex',label:'OpenAlex',free:true},
+      {id:'crossref',label:'Crossref',free:true},
+      {id:'semanticscholar',label:'Semantic Scholar',free:true},
+      {id:'dblp',label:'DBLP',free:true},
+      {id:'europepmc',label:'Europe PMC',free:true},
+      {id:'doaj',label:'DOAJ',free:true},
+      {id:'arxiv',label:'arXiv',free:true},
+      {id:'hal',label:'HAL',free:true},
+      {id:'doab',label:'DOAB eBooks',free:true},
+      {id:'openlibrary',label:'Open Library',free:true},
+      {id:'scopus',label:'Scopus',free:false},
+      {id:'sciencedirect',label:'ScienceDirect',free:false},
+      {id:'springer',label:'Springer Nature',free:false},
+      {id:'ieee',label:'IEEE Xplore',free:false},
     ];
     let allHits=[],dbInfoMap={},activeDbs=new Set(DB_DEFS.map(d=>d.id)),currentPage=1,hasMore=false,totalAvailable=0,lastTerm='';
 
@@ -1625,13 +2430,31 @@ export function installShell(ctx){
       if(prevJournal&&jCounts.has(prevJournal))journalSel.value=prevJournal;
     };
 
+    const paintPubQuickBar=()=>{
+      const btns=PUBLISHER_PRESETS.map(p=>{
+        const isActive=activePublisherPreset===p.id;
+        const cnt=p.id&&allHits.length&&!activePublisherPreset?allHits.filter(h=>p.match(h)).length:0;
+        const label=isActive&&p.id&&allHits.length?`${p.label} (${allHits.length})`:(cnt?`${p.label} (${cnt})`:p.label);
+        return button(label,()=>{
+          activePublisherPreset=activePublisherPreset===p.id?'':p.id;
+          paintPubQuickBar();
+          if(lastTerm||query.value.trim().length>=2||advModeActive){
+            run(1,false);
+          }else{
+            paintHits();
+          }
+        },{'aria-pressed':String(isActive),class:'lit-pub-btn'});
+      });
+      pubQuickBar.replaceChildren(el('span',{class:'lit-pub-lbl',text:'Verlag / Format:'}),...btns);
+    };
+
     const paintDbBar=()=>{
       const visibleDefs=DB_DEFS.filter(d=>{
-        if(d.id==='scopus')return dbInfoMap.scopus?.configured||(dbInfoMap.scopus?.count||0)>0;
+        if(!d.free)return dbInfoMap[d.id]?.configured||(dbInfoMap[d.id]?.count||0)>0;
         return true;
       });
       const allActive=visibleDefs.every(d=>activeDbs.has(d.id));
-      const allBtn=button('Alle'+(allHits.length?' ('+allHits.length+')':''),()=>{
+      const allBtn=button('Alle DBs'+(allHits.length?' ('+allHits.length+')':''),()=>{
         activeDbs=new Set(visibleDefs.map(d=>d.id));
         paintDbBar();paintHits();
       },{'aria-pressed':String(allActive),class:'lit-db-btn'});
@@ -1640,7 +2463,7 @@ export function installShell(ctx){
         const cnt=allHits.filter(h=>(h.database||'crossref')===d.id).length;
         const pressed=activeDbs.has(d.id);
         const suffix=info.status==='rate_limited'?' (Limit)':allHits.length?' ('+cnt+')':'';
-        const tip=info.note||(info.total?d.label+': '+fmtNum(info.total)+' Treffer insgesamt in der Datenbank':d.label);
+        const tip=info.note||(info.total?d.label+': '+fmtNum(info.total)+' Treffer insgesamt in der Datenbank':(d.free?d.label+' (kostenlos, ohne Key)':d.label));
         return button(d.label+suffix,()=>{
           if(info.status==='rate_limited'&&!cnt){
             keysDrawer.open=true;
@@ -1667,6 +2490,7 @@ export function installShell(ctx){
       const pubFilter=pubSel.value;
       const journalFilter=journalSel.value;
       const typeFilter=typeSel.value;
+      const qFilter=quartileSel.value;
       const yf=Number(yearFromIn.value)||0;
       const yt=Number(yearToIn.value)||0;
       const tf=textFilterIn.value.trim().toLowerCase();
@@ -1677,12 +2501,13 @@ export function installShell(ctx){
         if(pubFilter&&hit.publisher!==pubFilter)return false;
         if(journalFilter&&hit.journal!==journalFilter)return false;
         if(typeFilter&&hit.type!==typeFilter)return false;
+        if(qFilter&&hit.quartile!==qFilter)return false;
         const yr=Number(hit.year)||0;
         if(yf&&(!yr||yr<yf))return false;
         if(yt&&(!yr||yr>yt))return false;
         if(oaOnly&&!hit.openAccess&&!hit.pdfUrl)return false;
         if(tf){
-          const hay=`${hit.title||''} ${hit.authors||''} ${hit.journal||''} ${hit.publisher||''} ${hit.doi||''} ${hit.year||''}`.toLowerCase();
+          const hay=`${hit.title||''} ${hit.authors||''} ${hit.journal||''} ${hit.publisher||''} ${hit.doi||''} ${hit.year||''} ${hit.quartile||''}`.toLowerCase();
           if(!tf.split(/\s+/).every(tok=>hay.includes(tok)))return false;
         }
         return true;
@@ -1696,8 +2521,8 @@ export function installShell(ctx){
       const openAlexLimited=dbInfoMap.openalex?.status==='rate_limited';
       const summaryParts=[];
       if(allHits.length){
-        summaryParts.push('Zeige '+fmtNum(filtered.length)+' von '+fmtNum(allHits.length)+' geladenen Treffern');
-        if(totalAvailable>allHits.length)summaryParts.push('insgesamt '+fmtNum(totalAvailable)+' Treffer in den Datenbanken');
+        const totalLabel=totalAvailable>allHits.length?` von ${fmtNum(totalAvailable)} Gesamttreffern`:'';
+        summaryParts.push(`Geladen: ${fmtNum(allHits.length)}${totalLabel} · Seite ${currentPage} (angezeigt: ${fmtNum(filtered.length)})`);
       }
       if(openAlexLimited){
         summaryParts.push('Hinweis: OpenAlex-Tageslimit ohne API-Key erreicht (optional kostenlos unter API-Schlüssel aktivierbar)');
@@ -1716,7 +2541,10 @@ export function installShell(ctx){
           ?el('a',{class:'lit-title-link',href:hit.url,target:'_blank',rel:'noopener noreferrer',text:hit.title||'Ohne Titel'})
           :el('span',{class:'lit-title-text',text:hit.title||'Ohne Titel'});
         const sourceNote=[hit.databaseLabel||hit.database,...(hit.alsoIn||[])].filter(Boolean).join(' + ');
-        const titleRow=el('div',{class:'lit-title-row'},titleEl,el('span',{class:'lit-db-meta',text:sourceNote}));
+        const qBadge=hit.quartile
+          ?el('span',{class:'lit-quartile-badge lit-q-'+hit.quartile.toLowerCase(),text:hit.quartile,title:`Journal-Quartil ${hit.quartile} (Schätzung über OpenAlex · ${hit.quartileMetric||''})`})
+          :null;
+        const titleRow=el('div',{class:'lit-title-row'},titleEl,el('span',{class:'lit-title-badges'},...(qBadge?[qBadge]:[]),el('span',{class:'lit-db-meta',text:sourceNote})));
 
         const metaParts=[];
         if(hit.authors)metaParts.push(hit.authors);
@@ -1810,7 +2638,11 @@ export function installShell(ctx){
       const q=encodeURIComponent(term||'');
       const items=Array.isArray(serverLinks)&&serverLinks.length?serverLinks:[
         {label:'Google Scholar',url:'https://scholar.google.com/scholar?q='+q},
-        {label:'Google Patents',url:'https://patents.google.com/?q='+q},
+        {label:'IEEE Xplore',url:'https://ieeexplore.ieee.org/search/searchresult.jsp?newsearch=true&queryText='+q},
+        {label:'ScienceDirect',url:'https://www.sciencedirect.com/search?qs='+q},
+        {label:'SpringerLink',url:'https://link.springer.com/search?query='+q},
+        {label:'Wiley Online Library',url:'https://onlinelibrary.wiley.com/action/doSearch?AllField='+q},
+        {label:'DOAB eBooks',url:'https://directory.doabooks.org/discover?query='+q},
         {label:'Google Books',url:'https://books.google.com/books?q='+q},
         {label:'OpenAlex Web',url:'https://openalex.org/works?search='+q},
       ];
@@ -1827,20 +2659,34 @@ export function installShell(ctx){
         }));
     };
 
-    const loadMoreBtn=button('Mehr Ergebnisse laden',()=>run(currentPage+1,true),{class:'primary'});
-    loadMoreWrap.append(loadMoreBtn);
+    const loadMoreBtn=button('Weitere 100 Treffer laden',()=>run(currentPage+1,true),{class:'primary'});
+    const jumpPageIn=el('input',{type:'number',min:1,max:50,value:'2',style:'width:62px','aria-label':'Zu Seite springen'});
+    const jumpPageBtn=button('Zu Seite springen',()=>{
+      const target=Math.max(1,Math.min(50,Number(jumpPageIn.value)||1));
+      run(target,false);
+    },{class:'quiet'});
+    loadMoreWrap.append(loadMoreBtn,el('span',{class:'muted',style:'margin-left:10px;font-size:11.5px',text:'Seite:'}),jumpPageIn,jumpPageBtn);
 
     async function run(page=1,append=false){
       const term=query.value.trim();
-      paintQuickLinks(term);
-      if(term.length<2){summaryBar.textContent='';list.textContent='Bitte mindestens zwei Zeichen eingeben.';return;}
-      lastTerm=term;
+      const useAdv=advModeActive&&advDrawer.open;
+      const citationPayload=Object.fromEntries(Object.entries(citFields).map(([k,inp])=>[k,inp.value.trim()]));
+      const hasAdvInput=useAdv&&(
+        (activeAdvTab==='advanced'&&advClauses.some(c=>c.term.trim().length>=2))||
+        (activeAdvTab==='command'&&cmdInput.value.trim().length>=2)||
+        (activeAdvTab==='citation'&&Object.values(citationPayload).some(v=>v.length>=2)));
+      paintQuickLinks(term||(advClauses[0]?.term||''));
+      if(!hasAdvInput&&term.length<2){summaryBar.textContent='';list.textContent='Bitte mindestens zwei Zeichen eingeben oder die Erweiterte Suche ausfüllen.';return;}
+      lastTerm=term||cmdInput.value.trim()||advClauses.map(c=>c.term).filter(Boolean).join(' ')||citationPayload.doi||citationPayload.docTitle;
       if(!append){
         allHits=[];
         currentPage=1;
         loadMoreWrap.hidden=true;
-        summaryBar.textContent='Durchsuche Crossref, Europe PMC, DOAJ, arXiv, HAL, Open Library und OpenAlex …';
-        list.replaceChildren(el('p',{class:'muted',text:'Ergebnisse aus allen wissenschaftlichen Datenbanken werden geladen …'}));
+        const pubLbl=activePublisherPreset?(PUBLISHER_PRESETS.find(p=>p.id===activePublisherPreset)?.label||''):'';
+        summaryBar.textContent=pubLbl
+          ?`Durchsuche ${pubLbl} (OpenAlex, Crossref & direkte Verlags-APIs) …`
+          :'Durchsuche 10 kostenlose Datenbanken (OpenAlex, Crossref, Semantic Scholar, DBLP, Europe PMC, DOAJ, arXiv, HAL, DOAB eBooks, Open Library) & verbundene Verlage …';
+        list.replaceChildren(el('p',{class:'muted',text:'Ergebnisse werden geladen …'}));
       }else{
         loadMoreBtn.disabled=true;
         loadMoreBtn.textContent='Lade Seite '+page+' …';
@@ -1849,11 +2695,19 @@ export function installShell(ctx){
         const data=await post('/literature/search',{
           query:term,
           page,
+          perPage:100,
           yearFrom:Number(yearFromIn.value)||undefined,
           yearTo:Number(yearToIn.value)||undefined,
           sort:sortSel.value,
+          publisherFilter:activePublisherPreset||'all',
+          quartileFilter:quartileSel.value||'all',
+          docTypeFilter:typeSel.value||'all',
+          advancedMode:useAdv?activeAdvTab:'simple',
+          clauses:useAdv&&activeAdvTab==='advanced'?advClauses:undefined,
+          commandQuery:useAdv&&activeAdvTab==='command'?cmdInput.value.trim():undefined,
+          citation:useAdv&&activeAdvTab==='citation'?citationPayload:undefined,
         },'search-literature');
-        paintQuickLinks(term,data.links);
+        paintQuickLinks(lastTerm,data.links);
         const incoming=Array.isArray(data.hits)?data.hits:[];
         if(append){
           const seen=new Set(allHits.map(h=>h.doi?('doi:'+h.doi.toLowerCase()):('t:'+String(h.title||'').toLowerCase().slice(0,64))));
@@ -1871,31 +2725,40 @@ export function installShell(ctx){
         for(const d of data.databases||[])dbInfoMap[d.id]=d;
         rebuildFacetSelects();
         paintDbBar();
+        paintPubQuickBar();
         paintHits();
         loadMoreWrap.hidden=!hasMore;
         loadMoreBtn.disabled=false;
-        loadMoreBtn.textContent='Mehr Ergebnisse laden (Seite '+(currentPage+1)+')';
+        jumpPageIn.value=String(Math.min(50,currentPage+1));
+        loadMoreBtn.textContent=`Weitere 100 Treffer laden (Seite ${currentPage+1}${totalAvailable>allHits.length?' · '+fmtNum(totalAvailable)+' gesamt':''})`;
       }catch(error){
         loadMoreBtn.disabled=false;
-        loadMoreBtn.textContent='Mehr Ergebnisse laden';
+        loadMoreBtn.textContent='Weitere 100 Treffer laden';
         summaryBar.textContent='';
         list.textContent=error.message;
       }
     }
 
-    for(const ctrl of [pubSel,journalSel,typeSel,oaOnlyChk]){
+    for(const ctrl of [pubSel,journalSel,quartileSel,oaOnlyChk]){
       ctrl.addEventListener('change',paintHits);
     }
+    typeSel.addEventListener('change',()=>{
+      syncQuartileVisibility();
+      paintHits();
+    });
     sortSel.addEventListener('change',()=>{if(lastTerm)run(1,false);else paintHits();});
     for(const inp of [yearFromIn,yearToIn,textFilterIn]){
       inp.addEventListener('input',paintHits);
     }
 
     paintDbBar();
+    paintPubQuickBar();
     paintQuickLinks(query.value.trim());
     dialog.append(
-      el('div',{class:'panel-head lit-search-head'},query,sortSel,button('Suchen',()=>run(1,false),{class:'primary'})),
+      el('div',{class:'panel-head lit-search-head'},query,sortSel,button('Suchen',()=>{advModeActive=false;run(1,false);},{class:'primary'})),
+      advDrawer,
       dbBar,
+      pubQuickBar,
       filterBar,
       linksBar,
       keysDrawer,
@@ -1955,6 +2818,11 @@ export function installShell(ctx){
     const statusCard=el('article',{class:'card style','data-variant-card':'1'});
     const statusTitle=el('div',{class:'text',text:scope==='paragraph'?'Absatz wird stilistisch analysiert …':'Satz wird stilistisch analysiert …'});
     statusCard.append(statusTitle);dock.prepend(statusCard);
+    try{
+      const sideBody=dock.closest('.side-body');
+      if(sideBody)sideBody.scrollTop=0;
+      statusCard.scrollIntoView({behavior:'smooth',block:'nearest'});
+    }catch{}
     if(!range?.text?.trim()){statusTitle.textContent='Kein Satz an dieser Stelle.';return;}
     const renderVariantCards=(variants,sourceLabel,perKeySource={})=>{
       statusCard.remove();
@@ -1963,15 +2831,16 @@ export function installShell(ctx){
       let created=0;
       for(const [key,label] of labels){
         const text=typeof variants?.[key]==='string'?variants[key].trim().replace(/^```(?:latex|tex)?\s*|```$/g,''):'';
-        if(!text||seen.has(text))continue;
-        seen.add(text);
+        const cleanDisplay=typeof window.manuscriptLatexToWordDisplay==='function'?window.manuscriptLatexToWordDisplay(text):text;
+        if(!text||seen.has(text)||seen.has(cleanDisplay))continue;
+        seen.add(text);seen.add(cleanDisplay);
         created++;
-        const card=el('article',{class:'card style','data-variant-card':'1'});
+        const card=el('article',{class:'card review-card-item style','data-variant-card':'1'});
         const diffView=typeof window.manuscriptFocusedDiff==='function'
           ?window.manuscriptFocusedDiff(range.text.trim(),text)
-          :el('div',{class:'diff-new',text});
+          :el('div',{class:'diff-new',text:cleanDisplay});
         card.append(
-          el('div',{class:'meta'},el('b',{text:label}),el('span',{text:perKeySource[key]||sourceLabel})),
+          el('div',{class:'meta review-card-head'},el('b',{text:'Stil · '+label}),el('span',{text:perKeySource[key]||sourceLabel})),
           diffView,
           el('div',{class:'tools'},
             button('Übernehmen',async()=>{
@@ -1987,6 +2856,12 @@ export function installShell(ctx){
             button('Ignorieren',()=>card.remove())));
         dock.prepend(card);
       }
+      if(created){
+        try{
+          const sideBody=dock.closest('.side-body');
+          if(sideBody)sideBody.scrollTop=0;
+        }catch{}
+      }
       return created;
     };
     try{
@@ -1998,16 +2873,18 @@ export function installShell(ctx){
       let variants={...localVariants};
       let sourceLabel='Lokale Stilprüfung';
       const perKeySource={};
+      let aiError='';
       if(chosen){
         sourceLabel=chosen.label||chosen.id;
         try{
           const data=await post('/authoring/generate',{feature:'style',model:chosen.id,text:range.text},'generate-selection');
+          if(data?.aiError)aiError=String(data.aiError);
           let ai={};
           if(data&&(data.concise||data.plain||data.academic))ai=data;
           else if(typeof data?.answer==='string'){
             try{ai=JSON.parse(data.answer);}catch{ai={concise:data.answer};}
           }else if(data?.suggestion)ai={concise:data.suggestion};
-          const resolvedSource=data?._source==='local'?'Lokale Stilprüfung':sourceLabel;
+          const resolvedSource=data?._source==='local'?'Lokale Stilprüfung':(data?._model?`${sourceLabel}`:sourceLabel);
           const merged={};
           for(const key of ['concise','plain','academic']){
             const aiText=typeof ai[key]==='string'?ai[key].trim():'';
@@ -2020,7 +2897,8 @@ export function installShell(ctx){
             }
           }
           variants=merged;
-        }catch{
+        }catch(err){
+          aiError=err?.message||'KI-Anfrage fehlgeschlagen.';
           variants=localVariants;
           sourceLabel='Lokale Stilprüfung';
         }
@@ -2028,16 +2906,26 @@ export function installShell(ctx){
       const count=renderVariantCards(variants,sourceLabel,perKeySource);
       if(!count){
         const fallback=el('article',{class:'card style','data-variant-card':'1'});
+        const msg=aiError
+          ? `KI-Überarbeitung fehlgeschlagen (${chosen?.label||'KI'}): ${modelNotice(aiError)}`
+          : chosen
+            ? `Das Modell (${chosen.label||chosen.id}) hat keine abweichende Formulierung geliefert. Bitte Satz markieren und erneut versuchen oder ein anderes Modell wählen.`
+            : 'Bitte mindestens einen vollständigen Satz (ab 4 Wörtern) markieren oder über „Verbindungen“ OpenRouter / Gemini / Ollama verbinden.';
         fallback.append(
-          el('div',{class:'text',text:'Bitte mindestens einen vollständigen Satz (ab 4 Wörtern) markieren oder im Reiter „KI“ Ollama / Codex / Gemini verbinden.'}),
+          el('div',{class:'text',text:msg}),
           el('div',{class:'tools'},
+            button('Erneut versuchen',()=>{fallback.remove();rewritePassage(scope,contextHint,range);},{class:'primary'}),
+            button('Verbindungen',()=>{fallback.remove();openConnectionsHub('ai');}),
             button('Stil-Dialog öffnen',()=>{fallback.remove();$('#open-style')?.click();}),
             button('Schließen',()=>fallback.remove())));
         dock.prepend(fallback);
+      }else if(aiError){
+        hint('Hinweis: Lokale Stilvorschläge genutzt ('+modelNotice(aiError)+')');
       }
     }catch(error){statusTitle.textContent=modelNotice(error.message);}
   }
   window.manuscriptRewriteRange=range=>rewritePassage('sentence',null,range);
+  window.manuscriptOpenConnections=(tab='ai')=>openConnectionsHub(tab);
   function latexSentenceAt(from,to=from){
     const value=editor.value;
     if(to>from&&value.slice(from,to).trim().length>3){
@@ -2102,13 +2990,183 @@ export function installShell(ctx){
     const text=(range?.text||String(getSelection()||'')).replace(/\s+/g,' ').trim();
     if(text.length<3){hint('Markiere einen Satz.');return;}
     side.show('chat');
+    const ctxSel=$('#ai-context-mode');
+    if(ctxSel){ctxSel.value='selection';ctxSel.dispatchEvent(new Event('change'));}
     const box=$('#ai-chat-text');
-    if(box)box.value=text;
-    $('#ai-chat-send')?.click();
+    if(box){
+      box.value=`Zu dieser markierten Stelle („${text.slice(0,140)}${text.length>140?'…':''}“): `;
+      box.focus();
+    }
   }
-  const wordMenu=el('div',{id:'word-menu',hidden:true,role:'menu'});
+
+  // Right-click Action 3: Combined Normal Literature Search + AI Source Research on highlighted sentence
+  async function openSourceResearchDialog(sentenceText='',range=null){
+    document.getElementById('source-research-dialog')?.remove();
+    const cleanText=String(sentenceText||'').replace(/\s+/g,' ').trim();
+    if(cleanText.length<3){hint('Bitte zuerst einen Satz oder Begriff markieren.');return;}
+    const dlg=el('dialog',{id:'source-research-dialog',class:'src-research-dialog','aria-labelledby':'src-research-title'});
+    const litBox=el('div',{class:'src-res-col'},el('h3',{text:'Klassische Literatursuche (OpenAlex, Crossref, IEEE, Springer, DOAJ …)'}),el('p',{class:'muted',text:'Durchsuche Datenbanken …'}));
+    const aiBox=el('div',{class:'src-res-col'},el('h3',{text:'KI-Quellenrecherche & Einordnung'}),el('p',{class:'muted',text:'Analysiere Aussage & suche passende Belege …'}));
+
+    const insertKey=async(bibkey)=>{
+      const citeTex='\\cite{'+bibkey+'}';
+      const at=range?.end??editor.selectionEnd??editor.value.length;
+      const lead=editor.value[at-1]&&!/[\s([{]/.test(editor.value[at-1])?' ':'';
+      await setSource(editor.value.slice(0,at)+lead+citeTex+editor.value.slice(at),at+lead.length+citeTex.length);
+      hint(`Zitat \\cite{${bibkey}} eingefügt.`);
+    };
+
+    dlg.append(
+      el('div',{class:'panel-head'},
+        el('h2',{id:'src-research-title',text:'Quellen recherchieren'}),
+        el('div',{style:'display:flex;gap:6px'},
+          button('In voller Literatursuche öffnen',()=>{dlg.close();openLiterature(cleanText.slice(0,120));}),
+          button('Schließen',()=>dlg.close(),{class:'primary'}))),
+      el('div',{class:'word-menu-selection',text:`„${cleanText.slice(0,220)}${cleanText.length>220?'…':''}“`}),
+      el('div',{class:'src-res-grid'},litBox,aiBox));
+    document.body.append(dlg);
+    dlg.addEventListener('close',()=>dlg.remove());
+    dlg.showModal();
+
+    // 1. Run real literature search in parallel
+    post('/literature/search',{query:cleanText.slice(0,160),page:1,sort:'relevance'},'search-literature')
+      .then(data=>{
+        const hits=(data?.hits||[]).slice(0,8);
+        const listEl=el('div',{class:'lit-results-list'});
+        if(!hits.length){
+          listEl.append(el('p',{class:'muted',text:'Keine direkten Literaturtreffer für den vollständigen Satz. Nutze „In voller Literatursuche öffnen“ mit kürzeren Fachbegriffen.'}));
+        }else{
+          for(const h of hits){
+            const card=el('article',{class:'lit-card'});
+            const tLink=h.url?el('a',{href:h.url,target:'_blank',rel:'noopener noreferrer',class:'lit-title-link',text:h.title}):el('strong',{text:h.title});
+            const meta=el('div',{class:'lit-meta-line',text:[h.authors,h.year,h.journal||h.publisher,h.quartile||''].filter(Boolean).join(' · ')});
+            const citeBtn=button('Zitieren',async()=>{
+              citeBtn.disabled=true;
+              try{
+                const saved=await post('/references/add',{type:h.type,title:h.title,authors:h.authors,year:h.year,journal:h.journal,publisher:h.publisher,doi:h.doi,url:h.url},'add-to-bib');
+                if(saved?.key){await insertKey(saved.key);citeBtn.textContent=`Zitiert (${saved.key})`;}
+              }catch(err){citeBtn.disabled=false;hint(err.message);}
+            },{class:'primary'});
+            card.append(tLink,meta,el('div',{class:'tools'},citeBtn));
+            listEl.append(card);
+          }
+        }
+        litBox.replaceChildren(el('h3',{text:`Klassische Literatursuche (${hits.length} Top-Treffer)`}),listEl);
+      })
+      .catch(err=>{
+        litBox.replaceChildren(el('h3',{text:'Klassische Literatursuche'}),el('p',{class:'muted',text:err.message||'Suche fehlgeschlagen.'}));
+      });
+
+    // 2. Run AI source search & evidence check in parallel
+    const chosenModel=$('#ai-model')?.value||'';
+    post('/authoring/generate',{
+      feature:'chat',
+      model:chosenModel,
+      useGoogleSearch:true,
+      contextMode:'selection',
+      sourceText:editor.value,
+      selection:{text:cleanText,start:range?.start||0,end:range?.end||0},
+      question:`Recherchiere passende wissenschaftliche Quellen, Standards oder Schlüsselstudien, die folgende Aussage belegen oder kritisch einordnen können. Nenne konkrete Suchbegriffe und Autor/Jahr-Anker (keine erfundenen DOIs):\n\n„${cleanText}“`,
+    },'generate-selection')
+      .then(res=>{
+        const ans=res?.answer||res?.text||res?.suggestion||'Keine KI-Antwort verfügbar.';
+        const wrap=el('div',{class:'src-ai-answer',text:ans});
+        const nodes=[el('h3',{text:`KI-Quellenrecherche${res?.model?` (${res.model})`:''}`}),wrap];
+        if(Array.isArray(res?.sources)&&res.sources.length){
+          const srcList=el('div',{class:'ws-chat-sources'},el('div',{class:'ws-chat-sources-title',text:'Verifizierte Web-Quellen (Google-Suche):'}));
+          for(const s of res.sources.slice(0,6)){
+            if(s?.uri)srcList.append(el('a',{href:s.uri,target:'_blank',rel:'noopener noreferrer',text:s.title||s.uri}));
+          }
+          nodes.push(srcList);
+        }
+        aiBox.replaceChildren(...nodes);
+      })
+      .catch(err=>{
+        aiBox.replaceChildren(
+          el('h3',{text:'KI-Quellenrecherche'}),
+          el('p',{class:'muted',text:err.message||'Kein aktives KI-Modell verbunden.'}),
+          button('KI verbinden …',()=>{dlg.close();openConnectionsHub('ai');}));
+      });
+  }
+
+  // Right-click Action 4: Find Matching Citation from local project .bib AND all connected citation managers (Zotero, Mendeley, JabRef, EndNote, Citavi)
+  async function openFindCitationDialog(sentenceText='',range=null){
+    document.getElementById('find-citation-dialog')?.remove();
+    const cleanText=String(sentenceText||'').replace(/\s+/g,' ').trim();
+    const dlg=el('dialog',{id:'find-citation-dialog',class:'find-cite-dialog','aria-labelledby':'find-cite-title'});
+    const queryIn=el('input',{type:'search',value:cleanText.slice(0,200),placeholder:'Satz, Fachbegriff, Autor oder Jahr …','aria-label':'Suchtext für passendes Zitat',style:'flex:1'});
+    const sourcesInfo=el('p',{class:'muted',role:'status',text:'Durchsuche Projekt-Bibliothek (.bib) und verbundene Zitierprogramme …'});
+    const resultsWrap=el('div',{class:'lit-results-list'});
+
+    const runMatch=async()=>{
+      const q=queryIn.value.trim();
+      resultsWrap.replaceChildren(el('p',{class:'muted',text:'Suche passende Referenzen …'}));
+      try{
+        const data=await post('/svc/citations/match',{sentence:q,includeExternal:true,limit:14});
+        const srcLabels=(data.searchedSources||[]).map(s=>`${s.label} (${s.count})`).join(' · ');
+        sourcesInfo.textContent=srcLabels?`Durchsucht: ${srcLabels}`:'Noch keine Quellen in Projekt-.bib oder Zitierprogrammen.';
+        const matches=Array.isArray(data.matches)?data.matches:[];
+        resultsWrap.replaceChildren();
+        if(!matches.length){
+          resultsWrap.append(
+            el('p',{class:'muted',text:'Keine passende Quelle in deiner Projekt-Bibliothek oder verbundenen Zitierprogrammen gefunden.'}),
+            el('div',{class:'tools'},
+              button('Zitierprogramm verbinden (Zotero, Mendeley, JabRef, EndNote, Citavi)',()=>{dlg.close();openConnectionsHub('citations');},{class:'primary'}),
+              button('Online in Literatur suchen',()=>{dlg.close();openLiterature(q.slice(0,120));})));
+          return;
+        }
+        for(const m of matches){
+          const card=el('article',{class:'lit-card'});
+          const badge=el('span',{class:'lit-db-meta',text:`${m.sourceLabel}${m.score>0?` · Relevanz ${m.score}`:''}`});
+          const head=el('div',{class:'lit-title-row'},el('strong',{text:m.title||m.key}),badge);
+          const meta=el('div',{class:'lit-meta-line',text:[m.authors,m.year,m.journal,m.key?`Schlüssel: ${m.key}`:''].filter(Boolean).join(' · ')});
+          const citeBtn=button(m.inProjectBib?`\\cite{${m.key}} einfügen`:'In .bib übernehmen & zitieren',async()=>{
+            citeBtn.disabled=true;
+            try{
+              let finalKey=m.key;
+              if(!m.inProjectBib){
+                const saved=m.bibtex
+                  ?await post('/references/bibtex',{bibtex:m.bibtex},'add-to-bib')
+                  :await post('/references/add',{title:m.title,authors:m.authors,year:m.year,journal:m.journal,doi:m.doi,url:m.url},'add-to-bib');
+                finalKey=saved?.key||saved?.keys?.[0]||finalKey;
+              }
+              const citeTex='\\cite{'+finalKey+'}';
+              const at=range?.end??(wordMode()?shared.currentSelection?.()?.end:editor.selectionEnd)??editor.value.length;
+              const lead=editor.value[at-1]&&!/[\s([{]/.test(editor.value[at-1])?' ':'';
+              await setSource(editor.value.slice(0,at)+lead+citeTex+editor.value.slice(at),at+lead.length+citeTex.length);
+              hint(`Zitat \\cite{${finalKey}} eingefügt (${m.sourceLabel}).`);
+              dlg.close();
+            }catch(err){
+              citeBtn.disabled=false;
+              hint(err.message);
+            }
+          },{class:'primary'});
+          card.append(head,meta,el('div',{class:'tools'},citeBtn));
+          resultsWrap.append(card);
+        }
+      }catch(err){
+        sourcesInfo.textContent=err.message||'Suche fehlgeschlagen.';
+      }
+    };
+
+    queryIn.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();runMatch();}});
+    dlg.append(
+      el('div',{class:'panel-head'},
+        el('h2',{id:'find-cite-title',text:'Passendes Zitat finden'}),
+        button('Zitierprogramme verwalten',()=>{dlg.close();openConnectionsHub('citations');},{class:'quiet'})),
+      el('div',{class:'panel-head'},queryIn,button('Suchen',runMatch,{class:'primary'})),
+      sourcesInfo,
+      resultsWrap,
+      el('div',{class:'actions'},button('Schließen',()=>dlg.close())));
+    document.body.append(dlg);
+    dlg.addEventListener('close',()=>dlg.remove());
+    dlg.showModal();
+    runMatch();
+  }
+
+  const wordMenu=el('div',{id:'word-menu',hidden:true,role:'menu','aria-label':'Textaktionen'});
   document.body.append(wordMenu);
-  let ollamaMenuAbort=null,menuAnchor={x:12,y:12},cachedOllamaLabel='';
+  let ollamaMenuAbort=null,menuAnchor={x:12,y:12};
   function closeWordMenu(){
     ollamaMenuAbort?.abort();
     ollamaMenuAbort=null;
@@ -2117,7 +3175,7 @@ export function installShell(ctx){
   function repositionWordMenu(){
     if(wordMenu.hidden)return;
     const rect=wordMenu.getBoundingClientRect();
-    const w=rect.width||360,h=rect.height||220;
+    const w=rect.width||300,h=rect.height||220;
     wordMenu.style.left=Math.max(8,Math.min(menuAnchor.x,window.innerWidth-w-8))+'px';
     wordMenu.style.top=Math.max(8,Math.min(menuAnchor.y,window.innerHeight-h-8))+'px';
   }
@@ -2129,88 +3187,33 @@ export function installShell(ctx){
     rightClickTarget=targetSnap;
     ollamaMenuAbort?.abort();
     ollamaMenuAbort=new AbortController();
-    const signal=ollamaMenuAbort.signal;
 
-    const modelBadge=el('span',{class:'word-menu-model',text:cachedOllamaLabel||'(.env)'});
-    const refreshBtn=button('↻ Neu',()=>openOllamaContextMenu(event,targetSnap,range),{class:'quiet word-menu-retry',title:'Neuen Ollama-Vorschlag anfordern'});
-    refreshBtn.hidden=!range;
-    const ollamaBody=el('div',{class:'word-menu-ollama-body'});
-    const ollamaBox=el('div',{class:'word-menu-ollama'},
-      el('div',{class:'word-menu-head'},el('strong',{text:'Ollama (Lokal)'}),modelBadge,refreshBtn),
-      ollamaBody);
+    const sample=(range?.text||String(getSelection()||'')).replace(/\s+/g,' ').trim();
+    const headerNode=sample.length>=3
+      ?el('div',{class:'word-menu-selection',text:'„'+(sample.length>95?sample.slice(0,92)+'…':sample)+'“'})
+      :el('p',{class:'word-menu-note',text:'Tipp: Satz oder Begriff markieren für gezielte Aktionen.'});
 
-    const classicActions=wordMode()
-      ?[
-          button('Satz überarbeiten',()=>{closeWordMenu();rewritePassage('sentence',targetSnap);}),
-          button('Absatz überarbeiten',()=>{closeWordMenu();rewritePassage('paragraph',targetSnap);}),
-          button('Mit dem gewählten Modell fragen',()=>askModel(targetSnap)),
-        ]
-      :[
-          button('Mit dem gewählten Modell fragen',()=>askModel(targetSnap)),
-        ];
+    // Focused 4-action right-click menu: Fragen stellen | Überarbeiten | Quellen recherchieren | Passendes Zitat finden
+    const actions=[
+      button('Fragen stellen',()=>{closeWordMenu();askModel(targetSnap);},{role:'menuitem',title:'Markierte Stelle im KI-Chat besprechen (Kontext: Markierte Stelle)'}),
+      button('Überarbeiten',()=>{
+        closeWordMenu();
+        if(wordMode())rewritePassage('sentence',targetSnap);
+        else $('#wording')?.click();
+      },{role:'menuitem',title:'Markierten Satz oder Absatz unter Wahrung der Fachbegriffe überarbeiten'}),
+      button('Quellen recherchieren',()=>{
+        closeWordMenu();
+        openSourceResearchDialog(sample,range);
+      },{role:'menuitem',title:'Klassische Literatursuche & KI-Quellenrecherche parallel für diese Stelle starten'}),
+      button('Passendes Zitat finden',()=>{
+        closeWordMenu();
+        openFindCitationDialog(sample,range);
+      },{role:'menuitem',title:'Passende Referenz aus Projekt-.bib, Zotero, Mendeley, JabRef, EndNote oder Citavi finden'}),
+    ];
 
-    wordMenu.replaceChildren(ollamaBox,el('hr',{class:'word-menu-sep'}),...classicActions);
+    wordMenu.replaceChildren(headerNode,el('hr',{class:'word-menu-sep'}),...actions);
     wordMenu.hidden=false;
     repositionWordMenu();
-
-    if(!range?.text||range.text.trim().length<4){
-      ollamaBody.replaceChildren(el('p',{class:'word-menu-note',text:'Bitte zuerst Text oder einen Satz markieren, damit Ollama direkte Änderungs- und Erweiterungsvorschläge erstellt.'}));
-      repositionWordMenu();
-      return;
-    }
-
-    const sample=range.text.replace(/\s+/g,' ').trim();
-    ollamaBody.replaceChildren(
-      el('div',{class:'word-menu-selection',text:'„'+(sample.length>110?sample.slice(0,107)+'…':sample)+'“'}),
-      el('p',{class:'word-menu-note',text:'Vorschläge für Änderung & Erweiterung werden geladen …'}));
-    repositionWordMenu();
-
-    get('/authoring/capabilities').then(caps=>{
-      if(signal.aborted)return;
-      const lbl=caps?.ollamaConfiguredModel||caps?.ollamaModel||'';
-      if(lbl){cachedOllamaLabel=lbl;modelBadge.textContent=lbl;}
-    }).catch(()=>{});
-
-    try{
-      const before=editor.value.slice(Math.max(0,range.start-320),range.start);
-      const after=editor.value.slice(range.end,Math.min(editor.value.length,range.end+260));
-      const res=await fetch('/authoring/ollama-context',{
-        method:'POST',
-        headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({text:range.text,before,after}),
-        signal,
-      });
-      const data=await res.json().catch(()=>({}));
-      if(signal.aborted)return;
-      if(data.model){cachedOllamaLabel=data.model;modelBadge.textContent=data.model;}
-
-      const nodes=[el('div',{class:'word-menu-selection',text:'„'+(sample.length>110?sample.slice(0,107)+'…':sample)+'“'})];
-      if(data.revision){
-        nodes.push(el('div',{class:'word-menu-suggest'},
-          el('div',{class:'word-menu-kind',text:'Textänderung'}),
-          el('div',{class:'word-menu-preview',text:data.revision}),
-          el('div',{class:'word-menu-tools'},button('Änderung übernehmen',()=>applyContextRevision(range,data.revision),{class:'primary'}))));
-      }
-      if(data.extension){
-        nodes.push(el('div',{class:'word-menu-suggest'},
-          el('div',{class:'word-menu-kind',text:'Texterweiterung'}),
-          el('div',{class:'word-menu-preview',text:data.extension}),
-          el('div',{class:'word-menu-tools'},button('Erweiterung einfügen',()=>applyContextExtension(range,data.extension),{class:'primary'}))));
-      }
-      if(!data.revision&&!data.extension){
-        nodes.push(
-          el('p',{class:'word-menu-note',text:data.message||'Kein Ollama-Vorschlag verfügbar.'}),
-          el('div',{class:'word-menu-tools'},button('KI-Einstellungen öffnen',()=>{closeWordMenu();side.show('chat');})));
-      }
-      ollamaBody.replaceChildren(...nodes);
-      repositionWordMenu();
-    }catch(err){
-      if(signal.aborted||err?.name==='AbortError')return;
-      ollamaBody.replaceChildren(
-        el('div',{class:'word-menu-selection',text:'„'+(sample.length>110?sample.slice(0,107)+'…':sample)+'“'}),
-        el('p',{class:'word-menu-note',text:'Ollama-Anfrage fehlgeschlagen: '+(err?.message||'Verbindungsfehler')}));
-      repositionWordMenu();
-    }
   }
 
   $('#word-prose')?.addEventListener('contextmenu',event=>{
@@ -2467,8 +3470,12 @@ export function installShell(ctx){
         const replyRow=el('div',{class:'note-reply-row'},answer,button('Antworten',submitReply,{title:'Antwort speichern'}));
         const tools=el('div',{class:'tools'},
           button('Als Aufgabe',()=>{
-            tasksApi.addTask(note.comment||note.quote||'Kommentar prüfen',note.quote||'',span?.[0]??null);
-            hint('Kommentar als Aufgabe übernommen.');
+            if(window.manuscriptWorkspace?.createTaskFromContext){
+              window.manuscriptWorkspace.createTaskFromContext({kind:'comment',label:note.comment||note.quote||'Kommentar prüfen',quote:note.quote||'',start:span?.[0]??null});
+            }else{
+              tasksApi.addTask(note.comment||note.quote||'Kommentar prüfen',note.quote||'',span?.[0]??null);
+              hint('Kommentar als Aufgabe übernommen.');
+            }
           },{title:'Aus diesem Kommentar eine Aufgabe erstellen'}),
           button('Kopieren',async()=>{
             const replies=(note.replies||[]).map(r=>`${r.author}: ${r.text}`).join('\n');
@@ -2624,6 +3631,7 @@ export function installShell(ctx){
   })();
   const oldChanges=$('#changes-dock');
   if(oldChanges)oldChanges.hidden=true;
+  const reviewDataRef={current:{tasks:[]}};
   tasksApi=(()=>{
     const panel=side.bodies.tasks;
     const input=el('input',{type:'text',placeholder:'Aufgabe für dieses Manuskript','aria-label':'Neue Aufgabe'});
@@ -2779,7 +3787,21 @@ export function installShell(ctx){
     input.addEventListener('keydown',event=>{if(event.key==='Enter'){event.preventDefault();add();}});
     refreshTodoist();
     paint();
-    return {addTask,all:()=>rows,load(data){if(Array.isArray(data.tasks))rows=data.tasks;paint();},paint};
+    return {
+      addTask,
+      all:()=>rows,
+      load(data){
+        if(Array.isArray(data.tasks))rows=data.tasks;
+        reviewDataRef.current.tasks=rows;
+        paint();
+        document.dispatchEvent(new CustomEvent('manuscript-review-loaded'));
+      },
+      syncRef(){
+        if(Array.isArray(reviewDataRef.current.tasks))rows=reviewDataRef.current.tasks;
+        side.badges.tasks.textContent=openCount()?String(openCount()):'';
+      },
+      paint,
+    };
   })();
   talkApi=(()=>{
     const panel=side.bodies.talk;
@@ -2806,7 +3828,21 @@ export function installShell(ctx){
     panel.append(el('p',{class:'muted',text:'Gespräch zu diesem Manuskript. Es liegt neben der Datei, deshalb sehen es Kollegen im selben Ordner.'}),log,el('div',{class:'panel-head'},input,button('Senden',send,{class:'primary'})));
     input.addEventListener('keydown',event=>{if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();send();}});
     paint();
-    return {all:()=>rows,load(data){if(Array.isArray(data.talk))rows=data.talk;paint();},paint};
+    return {
+      all:()=>Array.isArray(reviewDataRef.current?.talk)?reviewDataRef.current.talk:rows,
+      load(data){
+        if(Array.isArray(data.talk)){
+          rows=data.talk;
+          if(reviewDataRef.current)reviewDataRef.current.talk=data.talk;
+        }
+        if(window.manuscriptShell?.firebaseSync?.refreshChat){
+          window.manuscriptShell.firebaseSync.refreshChat();
+        }else{
+          paint();
+        }
+      },
+      paint,
+    };
   })();
   setInterval(async()=>{
     if(!reviewLoaded||Date.now()<talkHold)return;
@@ -2843,28 +3879,172 @@ export function installShell(ctx){
     document.body.append(dlg);dlg.showModal();pass.focus();
   }).catch(()=>{});
 
-  // ------------------------------------------------------------ status bar
+  // ------------------------------------------------------------ status bar & far-left live activity tracker
   const status=el('footer',{id:'status-bar'});
   const stateBox=$('#state');
-  const pdfChip=button('PDF',()=>dialogs.buildLog(),{title:'Build-Protokoll öffnen'});
+
+  // Live Activity Tracker (far-left slot of #status-bar)
+  const activitySpinner=el('span',{class:'activity-spinner','aria-hidden':'true'});
+  const activityLabel=el('span',{class:'activity-label',text:'Bereit'});
+  const activityTimer=el('span',{class:'activity-timer',text:''});
+  const activityBar=el('div',{id:'activity-indicator',class:'activity-indicator',role:'status','aria-live':'polite','data-busy':'false',title:'Aktive Hintergrundprozesse'},
+    activitySpinner,activityLabel,activityTimer);
+
+  const activeTasks=[];
+  let taskSeq=0;
+  let lastDoneText='';
+  let lastDoneUntil=0;
+  let stateBuildToken=null;
+
+  const describeNetworkTask=(urlStr,method='GET',actionHeader='')=>{
+    const u=String(urlStr||'');
+    const act=String(actionHeader||'').toLowerCase();
+    const m=String(method||'GET').toUpperCase();
+    if(!u.startsWith('/')&&!u.startsWith(location.origin))return '';
+    const path=u.startsWith(location.origin)?u.slice(location.origin.length):u;
+    // Never track silent background polling, saves, comments/tasks review sync, or lightweight status checks
+    if(/^\/(save\b|svc\/review\b|api\/billing|auth\/status|api\/connections|project\/styles|project\/snapshots|github\/status|cloud\/status|health\b)/.test(path))return '';
+    // Only track major user-triggered long-running operations
+    if(/\/(build|compile|render|pdf-build|project\/pdf)/.test(path)||act.includes('build'))return 'PDF wird kompiliert …';
+    if(/\/project\/plagiarism\/check/.test(path)||act.includes('plagiarism-open'))return 'Plagiatsprüfung läuft …';
+    if(/\/project\/plagiarism\/turnitin\/submit/.test(path)||act.includes('turnitin-submit'))return 'Sende an Turnitin / iThenticate …';
+    if(/\/project\/plagiarism\/turnitin\/status/.test(path))return 'Prüfe Turnitin-Bericht …';
+    if(/\/project\/preflight/.test(path)||act.includes('preflight'))return 'Pre-Flight-Prüfung läuft …';
+    if(/critique|gutachten/i.test(path+act))return 'KI-Gesamtgutachten wird erstellt …';
+    if(/\/svc\/ai-detect|ai-detect/.test(path+act))return 'KI-Erkennung läuft …';
+    if(/\/svc\/(spelling|languagetool|language\/check)/.test(path)||act==='spelling-check')return 'Schreibprüfung läuft …';
+    if(/\/svc\/(author|rewrite|rephrase|humanize|wording|language\/(?!check))/.test(path)||act.includes('rewrite')||act.includes('author')||act.includes('humanize')||act.includes('wording'))return 'KI überarbeitet Text …';
+    if(/\/svc\/translate/.test(path)||act.includes('translate'))return 'Übersetzung läuft …';
+    if(/\/svc\/(chat|assistant)/.test(path)||act.includes('chat'))return 'KI antwortet …';
+    if(/\/(literature\/search|literature\/resolve-pdf|svc\/zotero|zotero\/import)/.test(path)||act==='search-literature')return 'Literatursuche läuft …';
+    if(/\/github\/(push|sync|commit|templates|import)/.test(path)||act.includes('github-push')||act.includes('github-sync'))return 'GitHub-Abgleich läuft …';
+    if(/\/cloud\/(sync|push|pull|upload)/.test(path)||act.includes('cloud-sync'))return 'Cloud-Synchronisation läuft …';
+    if(/\/(docx|export)\b/.test(path)||act.includes('export'))return 'Dokument wird exportiert …';
+    if(/\/(templates|guidelines)\/(apply|import|sync)/.test(path)&&m==='POST')return 'Vorlage / Richtlinien werden angewendet …';
+    return '';
+  };
+
+  const renderActivity=()=>{
+    const now=Date.now();
+    const visibleTasks=activeTasks.filter(t=>t.visible);
+    if(visibleTasks.length){
+      const current=visibleTasks[visibleTasks.length-1];
+      const extra=visibleTasks.length>1?` (+${visibleTasks.length-1})`:'';
+      const elapsedSec=Math.max(0,Math.floor((now-current.startedAt)/1000));
+      activityBar.dataset.busy='true';
+      activityLabel.textContent=current.label+extra;
+      activityTimer.textContent=elapsedSec>=2?`${elapsedSec} s`:'';
+      activityBar.title=visibleTasks.map(t=>`• ${t.label}`).join('\n');
+    }else if(lastDoneText&&now<lastDoneUntil){
+      activityBar.dataset.busy='done';
+      activityLabel.textContent=lastDoneText;
+      activityTimer.textContent='';
+      activityBar.title=lastDoneText;
+    }else{
+      activityBar.dataset.busy='false';
+      activityLabel.textContent='Bereit';
+      activityTimer.textContent='';
+      activityBar.title='Zeigt nur laufende längere Aufgaben (z. B. PDF-Kompilierung, Plagiatscheck, KI-Gutachten)';
+    }
+  };
+
+  const ACTIVITY_GRACE_MS=420;
+  const activityApi={
+    start(label,id,{immediate=false}={}){
+      const token=id||`act-${++taskSeq}`;
+      const existing=activeTasks.find(t=>t.id===token);
+      if(existing){
+        existing.label=String(label||'Wird ausgeführt …');
+        if(immediate){
+          clearTimeout(existing.timer);
+          existing.visible=true;
+        }
+      }else{
+        const entry={id:token,label:String(label||'Wird ausgeführt …'),startedAt:Date.now(),visible:Boolean(immediate),timer:null};
+        if(!immediate){
+          entry.timer=setTimeout(()=>{
+            entry.visible=true;
+            renderActivity();
+          },ACTIVITY_GRACE_MS);
+        }
+        activeTasks.push(entry);
+      }
+      renderActivity();
+      return ()=>activityApi.finish(token);
+    },
+    finish(token,doneLabel){
+      const idx=activeTasks.findIndex(t=>t.id===token);
+      if(idx>=0){
+        const [removed]=activeTasks.splice(idx,1);
+        clearTimeout(removed.timer);
+        // Only show "Fertig: …" if the operation was actually visible (lasted > grace period)
+        if(removed.visible){
+          const clean=(doneLabel||removed.label).replace(/\s*…\s*$/,'').replace(/\s+läuft$/i,' abgeschlossen').replace(/\s+wird kompiliert$/i,' erstellt');
+          lastDoneText=`Fertig: ${clean}`;
+          lastDoneUntil=Date.now()+2200;
+        }
+      }
+      renderActivity();
+    },
+    async track(label,fn){
+      const done=activityApi.start(label,undefined,{immediate:true});
+      try{return await fn();}finally{done();}
+    },
+    list:()=>activeTasks.map(({id,label,startedAt,visible})=>({id,label,startedAt,visible})),
+  };
+  window.manuscriptActivity=activityApi;
+
+  // Instrument window.fetch once so PDF builds, AI calls, plagiarism, cloud & GitHub sync always show live progress
+  if(!window.__manuscriptFetchInstrumented&&typeof window.fetch==='function'){
+    window.__manuscriptFetchInstrumented=true;
+    const origFetch=window.fetch.bind(window);
+    window.fetch=(input,init)=>{
+      const url=typeof input==='string'?input:input?.url||'';
+      const method=(init?.method||input?.method||'GET').toUpperCase();
+      let actionHeader='';
+      try{
+        const h=init?.headers;
+        if(h instanceof Headers)actionHeader=h.get('X-Editor-Action')||'';
+        else if(h&&typeof h==='object')actionHeader=h['X-Editor-Action']||h['x-editor-action']||'';
+      }catch{}
+      const label=describeNetworkTask(url,method,actionHeader);
+      if(!label)return origFetch(input,init);
+      const done=activityApi.start(label);
+      return Promise.resolve(origFetch(input,init)).finally(()=>done());
+    };
+  }
+
+  const pdfChip=button('PDF',()=>dialogs.buildLog(),{id:'status-pdf-chip',title:'Build-Protokoll öffnen'});
   const autoBox=el('input',{type:'checkbox'});
   autoBox.checked=localStorage.getItem('shell-autosave')!=='0';
   autoBox.onchange=()=>localStorage.setItem('shell-autosave',autoBox.checked?'1':'0');
-  const styleChip=button('',()=>{openTab('Referenzen');$('#cite-style')?.focus();},{title:'Zitierstil ändern'});
-  const templateChip=button('',()=>openTab('Layout'),{title:'Vorlage ändern'});
-  const cloudChip=button('Cloud: aus',()=>dialogs.cloud(),{title:'Cloud-Abgleich einrichten'});
+  const langChip=el('span',{id:'status-lang-chip',text:'Englisch (GB)',title:'Sprache der Schreibprüfung'});
+  const styleChip=button('',()=>{openTab('Referenzen');$('#cite-style')?.focus();},{id:'status-style-chip',title:'Zitierstil ändern'});
+  const templateChip=button('',()=>openTab('Layout'),{id:'status-template-chip',title:'Vorlage ändern'});
+  const cloudChip=button('Cloud: aus',()=>dialogs.cloud(),{id:'status-cloud-chip',title:'Cloud-Abgleich einrichten'});
   const who=$('#github-who');
-  status.append(stateBox,pdfChip,$('.word-count'),el('span',{text:'Englisch (GB)',title:'Sprache der Schreibprüfung'}),styleChip,templateChip,cloudChip,
-    ...(who?[who]:[]),el('label',{title:'Nach kurzer Schreibpause von selbst speichern'},autoBox,' Automatisch speichern'));
+  const autoSaveLabel=el('label',{id:'status-autosave-label',title:'Nach kurzer Schreibpause von selbst speichern'},autoBox,' Automatisch speichern');
+  status.append(activityBar,stateBox,pdfChip,$('.word-count'),langChip,styleChip,templateChip,cloudChip,
+    ...(who?[who]:[]),autoSaveLabel);
   document.body.append(status);
   const paintStatus=()=>{
     const dirty=ctx.isDirty();
     saveChip.dataset.state=dirty?'dirty':'saved';
     saveChip.textContent=dirty?'Nicht gespeichert':'Gespeichert';
-    const message=stateBox.textContent||'';
+    const message=(stateBox.textContent||'').trim();
+    // Prevent duplicate "PDF aktuell" next to #status-pdf-chip
+    stateBox.hidden=!message||/^(?:pdf[:\s]+aktuell|pdf\s+erstellt|gespeichert|gespeichert\s*·\s*live-vorschau\s+aktiv)$/i.test(message);
     const pdfBad=hasLocalLatex&&/fehlgeschlagen|nicht erreichbar/i.test(message);
     const cols=detectColumns(editor.value);
     const isBuilding=/wird erstellt|wird kompiliert|aktualisiere|läuft|…/i.test(message)&&!/aktuell|aktualisiert/i.test(message);
+    if(isBuilding&&!stateBuildToken){
+      stateBuildToken='state-pdf-build';
+      activityApi.start(/pdf/i.test(message)?'PDF wird kompiliert …':message.slice(0,48),stateBuildToken);
+    }else if(!isBuilding&&stateBuildToken){
+      activityApi.finish(stateBuildToken);
+      stateBuildToken=null;
+    }
+    renderActivity();
     pdfChip.textContent=pdfBad?'PDF: Fehler':!hasLocalLatex?('PDF: '+cols+'-spaltig'):isBuilding?'PDF: wird erstellt':'PDF: aktuell';
     pdfChip.dataset.level=pdfBad?'bad':'';
     const style=$('#cite-style');
@@ -2877,7 +4057,7 @@ export function installShell(ctx){
     undoButton.disabled=!shared.canUndo;redoButton.disabled=!shared.canRedo;
     document.body.classList.toggle('mode-tex',!wordMode());document.body.classList.toggle('mode-word',wordMode());
   };
-  setInterval(paintStatus,700);paintStatus();
+  setInterval(paintStatus,500);paintStatus();
   document.addEventListener('manuscript-layout-rendered',()=>syncColumnsUi());
 
   // ------------------------------------------------------------ Word-mode Autofill / Ausfüllhilfe
@@ -3329,26 +4509,85 @@ export function installShell(ctx){
     dlg.addEventListener('close',()=>dlg.remove());
     dlg.showModal();
   }
-  // ------------------------------------------------------------ Lesemodus (Distraction-Free Editable Focus Mode)
+  // ------------------------------------------------------------ Lesemodus (Stylish Distraction-Free Mode + Full Top-Header Hover Reveal)
   let readingModeActive=false;
-  const readingTopTitle=el('span',{class:'rt-title',text:''});
-  const readingModeToggleLabel=el('button',{type:'button',text:'LaTeX / Word',title:'Zwischen Word- und LaTeX-Ansicht wechseln'});
-  readingModeToggleLabel.onclick=()=>{
-    const other=document.querySelector('.editor-mode button:not([aria-pressed="true"])');
-    other?.click();
-    syncReadingChrome();
+  let readingFocusRuler=false;
+  let readingHeaderHover=false;
+  let readingHeaderHideTimer=null;
+
+  // Sleek top reading progress hairline + invisible hover zone that glides in the full real <header>
+  const readingProgressFill=el('div',{class:'reading-progress-fill'});
+  const readingProgressBar=el('div',{id:'reading-progress-bar','aria-hidden':'true'},readingProgressFill);
+  const readingHoverZone=el('div',{id:'reading-hover-zone',title:'Maus nach oben bewegen, um Menüleiste & Werkzeuge einzublenden'});
+  document.body.prepend(readingProgressBar,readingHoverZone);
+
+  const showReadingHeader=()=>{
+    if(!readingModeActive)return;
+    clearTimeout(readingHeaderHideTimer);
+    readingHeaderHover=true;
+    document.body.classList.add('reading-header-open');
   };
-  const readingTopBar=el('div',{id:'reading-top-bar',role:'toolbar','aria-label':'Lesemodus-Werkzeuge'},
-    readingTopTitle,
-    button('↶',()=>shared.undo(),{title:'Rückgängig'}),
-    button('↷',()=>shared.redo(),{title:'Wiederholen'}),
-    button('F',()=>document.querySelector('[data-word-style="bold"]')?.click(),{title:'Fett (Word-Ansicht)'}),
-    button('K',()=>document.querySelector('[data-word-style="italic"]')?.click(),{title:'Kursiv (Word-Ansicht)'}),
-    button('−',()=>setZoom(zoom-.1),{title:'Verkleinern'}),
-    button('+',()=>setZoom(zoom+.1),{title:'Vergrößern'}),
-    button('Speichern',()=>ctx.save(),{title:'Speichern (Strg+S)'}),
-    readingModeToggleLabel,
-    button('Lesemodus beenden',()=>toggleReadingMode(false),{class:'primary',title:'Zur normalen Ansicht zurückkehren (Esc)'}));
+  const scheduleHideReadingHeader=()=>{
+    clearTimeout(readingHeaderHideTimer);
+    readingHeaderHideTimer=setTimeout(()=>{
+      if(!readingModeActive)return;
+      if(activeRibbonMenu||header.matches(':hover')||readingHoverZone.matches(':hover'))return;
+      readingHeaderHover=false;
+      document.body.classList.remove('reading-header-open');
+    },260);
+  };
+  readingHoverZone.addEventListener('mouseenter',showReadingHeader);
+  header.addEventListener('mouseenter',showReadingHeader);
+  header.addEventListener('focusin',showReadingHeader);
+  readingHoverZone.addEventListener('mouseleave',scheduleHideReadingHeader);
+  header.addEventListener('mouseleave',scheduleHideReadingHeader);
+
+  // Reading progress tracking
+  const updateReadingProgress=()=>{
+    if(!readingModeActive)return;
+    const pane=document.querySelector('main > .source-pane');
+    if(!pane)return;
+    const max=Math.max(1,pane.scrollHeight-pane.clientHeight);
+    const pct=Math.max(0,Math.min(100,(pane.scrollTop/max)*100));
+    readingProgressFill.style.width=`${pct.toFixed(1)}%`;
+  };
+  document.querySelector('main > .source-pane')?.addEventListener('scroll',updateReadingProgress,{passive:true});
+
+  // Unobtrusive Design & Brightness popover tucked cleanly inside the existing right reading mini-bar
+  const readingThemeBtns=[
+    {id:'petrol-standard',label:'Petrol',title:'Petrol-Standard'},
+    {id:'warm-paper',label:'Warm',title:'Warmes Papier'},
+    {id:'night',label:'Nacht',title:'Nachtmodus (dunkles Manuskript, helle Schrift)'},
+    {id:'hc-light',label:'HK Hell',title:'Hoher Kontrast · Hell (WCAG 2.2 AA)'},
+    {id:'hc-dark',label:'HK Dunkel',title:'Hoher Kontrast · Dunkel (WCAG 2.2 AA)'},
+  ].map(opt=>button(opt.label,()=>{
+    window.manuscriptAppearance?.update?.({theme:opt.id,darkKeepWhitePaper:false});
+    syncReadingChrome();
+  },{class:'rt-theme-btn','data-rt-theme':opt.id,title:opt.title}));
+
+  const readingBrightSlider=el('input',{
+    type:'range',min:70,max:115,step:5,value:100,
+    class:'rt-bright-slider',
+    'aria-label':'Helligkeit im Lesemodus',
+    oninput:()=>{
+      const val=Number(readingBrightSlider.value)||100;
+      readingBrightVal.textContent=`${val}%`;
+      window.manuscriptAppearance?.update?.({brightness:val});
+    },
+  });
+  const readingBrightVal=el('span',{class:'rt-bright-val',text:'100%'});
+  const readingDesignPopover=el('div',{id:'reading-design-popover',hidden:true,role:'dialog','aria-label':'Darstellung im Lesemodus'},
+    el('div',{class:'rdp-title',text:'Lesemodus · Darstellung'}),
+    el('div',{class:'rdp-themes'},...readingThemeBtns),
+    el('div',{class:'rdp-bright'},el('span',{text:'Helligkeit'}),readingBrightSlider,readingBrightVal),
+    el('div',{class:'rdp-foot'},
+      button('Alle Optionen …',()=>{readingDesignPopover.hidden=true;window.manuscriptAppearance?.openDarstellung?.()||window.manuscriptAppearance?.open?.('design');},{class:'quiet'})));
+  document.body.append(readingDesignPopover);
+  document.addEventListener('pointerdown',e=>{
+    if(!readingDesignPopover.hidden&&!readingDesignPopover.contains(e.target)&&!e.target.closest?.('#rm-design-btn')){
+      readingDesignPopover.hidden=true;
+    }
+  });
 
   const miniButtons={};
   const toggleSideInReading=tabName=>{
@@ -3359,30 +4598,54 @@ export function installShell(ctx){
     }
     syncReadingChrome();
   };
-  miniButtons.notes=button('',()=>toggleSideInReading('notes'),{title:'Kommentare öffnen/schließen'});
-  miniButtons.notes.append(el('span',{class:'rm-ico',text:'💬'}),el('span',{text:'Komm.'}));
-  miniButtons.chat=button('',()=>toggleSideInReading('chat'),{title:'KI-Chat öffnen/schließen'});
-  miniButtons.chat.append(el('span',{class:'rm-ico',text:'✦'}),el('span',{text:'Chat'}));
-  miniButtons.review=button('',()=>toggleSideInReading('review'),{title:'Schreibprüfung öffnen/schließen'});
-  miniButtons.review.append(el('span',{class:'rm-ico',text:'✓'}),el('span',{text:'Prüfung'}));
-  const miniNewNote=button('',()=>$('#note-selection')?.click(),{title:'Markierten Text kommentieren'});
-  miniNewNote.append(el('span',{class:'rm-ico',text:'＋'}),el('span',{text:'Neu'}));
+  miniButtons.notes=button('',()=>toggleSideInReading('notes'),{title:'Kommentare öffnen/schließen','aria-label':'Kommentare'});
+  miniButtons.notes.append(el('span',{class:'rm-ico',text:'💬','aria-hidden':'true'}),el('span',{text:'Komm.'}));
+  miniButtons.chat=button('',()=>toggleSideInReading('chat'),{title:'KI-Chat öffnen/schließen','aria-label':'KI-Chat'});
+  miniButtons.chat.append(el('span',{class:'rm-ico',text:'✦','aria-hidden':'true'}),el('span',{text:'Chat'}));
+  miniButtons.review=button('',()=>toggleSideInReading('review'),{title:'Schreibprüfung öffnen/schließen','aria-label':'Schreibprüfung'});
+  miniButtons.review.append(el('span',{class:'rm-ico',text:'✓','aria-hidden':'true'}),el('span',{text:'Prüfung'}));
+  const miniFocusBtn=button('',()=>{
+    readingFocusRuler=!readingFocusRuler;
+    document.body.classList.toggle('reading-focus-soft',readingFocusRuler);
+    miniFocusBtn.setAttribute('aria-pressed',String(readingFocusRuler));
+  },{id:'rm-focus-btn',title:'Sanften Absatz-Fokus ein-/ausschalten','aria-label':'Absatz-Fokus','aria-pressed':'false'});
+  miniFocusBtn.append(el('span',{class:'rm-ico',text:'◎','aria-hidden':'true'}),el('span',{text:'Fokus'}));
+  const miniDesignBtn=button('',()=>{
+    readingDesignPopover.hidden=!readingDesignPopover.hidden;
+  },{id:'rm-design-btn',title:'Darstellung & Helligkeit im Lesemodus anpassen','aria-label':'Darstellung & Helligkeit'});
+  miniDesignBtn.append(el('span',{class:'rm-ico',text:'◐','aria-hidden':'true'}),el('span',{text:'Ansicht'}));
+  const miniExitBtn=button('',()=>toggleReadingMode(false),{id:'rm-exit-btn',title:'Lesemodus beenden (Esc)','aria-label':'Lesemodus beenden'});
+  miniExitBtn.append(el('span',{class:'rm-ico',text:'✕','aria-hidden':'true'}),el('span',{text:'Beenden'}));
+
   const readingMiniBar=el('aside',{id:'reading-mini-bar','aria-label':'Schnellleiste im Lesemodus'},
-    miniButtons.notes,miniButtons.chat,miniButtons.review,miniNewNote);
-  document.body.prepend(readingTopBar);
+    miniButtons.notes,miniButtons.chat,miniButtons.review,miniFocusBtn,miniDesignBtn,miniExitBtn);
   document.body.append(readingMiniBar);
 
   function syncReadingChrome(){
     document.body.classList.toggle('reading-mode',readingModeActive);
+    if(!readingModeActive){
+      document.body.classList.remove('reading-header-open','reading-focus-soft');
+      readingDesignPopover.hidden=true;
+    }else{
+      updateReadingProgress();
+    }
     $('#reading-mode-btn')?.setAttribute('aria-pressed',String(readingModeActive));
     $('#title-reading-btn')?.setAttribute('aria-pressed',String(readingModeActive));
-    readingTopTitle.textContent=$('#filename')?.textContent||'Manuskript';
-    readingModeToggleLabel.textContent=wordMode()?'Zu LaTeX wechseln':'Zu Word wechseln';
     const cur=side.current;
     for(const [k,btn] of Object.entries(miniButtons)){
       btn.setAttribute('aria-pressed',String(Boolean(cur&&cur===k)));
     }
+    const ap=window.manuscriptAppearance?.get?.();
+    if(ap){
+      for(const tb of readingThemeBtns){
+        tb.setAttribute('aria-pressed',String(ap.theme===tb.dataset.rtTheme));
+      }
+      const bVal=Math.max(70,Math.min(115,Number(ap.brightness)||100));
+      readingBrightSlider.value=String(bVal);
+      readingBrightVal.textContent=`${bVal}%`;
+    }
   }
+  document.addEventListener('manuscript-appearance-changed',()=>syncReadingChrome());
   function toggleReadingMode(force){
     readingModeActive=typeof force==='boolean'?force:!readingModeActive;
     if(readingModeActive){
@@ -3399,7 +4662,7 @@ export function installShell(ctx){
     }
   });
 
-  // ------------------------------------------------------------ General Multi-Engine Web Research Window
+  // ------------------------------------------------------------ General Multi-Engine Web Research Window (Keyless + Google AI Mode)
   let lastWebQuery='';
   async function openWebResearch(prefill=''){
     document.getElementById('web-research-dialog')?.remove();
@@ -3408,8 +4671,8 @@ export function installShell(ctx){
     const dlg=el('dialog',{id:'web-research-dialog'});
     const qInput=el('input',{type:'search',value:initialQ,placeholder:'Im Internet recherchieren (z. B. Begriff, Norm, Statistik, Methode …)',style:'flex:1;min-width:220px'});
     const langSel=el('select',{'aria-label':'Sprache'});
-    langSel.append(new Option('Deutsch','de'),new Option('English','en'));
-    const engState={google:true,duckduckgo:true,wikipedia:true};
+    langSel.append(new Option('Deutsch','de'),new Option('English','en'),new Option('Français','fr'),new Option('Español','es'));
+    const engState={duckduckgo:true,wikipedia:true,google:true};
     const mkEng=(id,label)=>{
       const cb=el('input',{type:'checkbox'});
       cb.checked=engState[id];
@@ -3417,34 +4680,43 @@ export function installShell(ctx){
       return el('label',{},cb,' '+label);
     };
     const engBar=el('div',{class:'web-engines-bar'},
-      el('strong',{text:'Live-Suchmaschinen:'}),
-      mkEng('google','Google (Live)'),
+      el('strong',{text:'Quellen (ohne API-Schlüssel):'}),
       mkEng('duckduckgo','DuckDuckGo'),
       mkEng('wikipedia','Wikipedia'),
+      mkEng('google','KI-Synthese (kostenlos)'),
       el('span',{style:'margin-left:auto'}),
       langSel);
+    const aiModeLink=el('a',{
+      class:'web-google-ai-btn',
+      href:`https://www.google.com/search?udm=50&q=${encodeURIComponent(initialQ||'wissenschaftliche Methode')}`,
+      target:'_blank',
+      rel:'noopener noreferrer',
+      text:'✦ Im Google KI-Modus öffnen ↗',
+      title:'Öffnet die normale Google-Suche direkt im Google KI-Modus (udm=50) ohne API-Schlüssel',
+    });
     const quickLinks=el('div',{class:'web-quick-links'});
-    const statusLine=el('p',{class:'muted',role:'status',text:'Suchbegriff eingeben oder Suchmaschine direkt öffnen.'});
+    const statusLine=el('p',{class:'muted',role:'status','aria-live':'polite',text:'Suchbegriff eingeben – kostenlose Live-Treffer im Editor plus 1-Klick-Start im Google KI-Modus (ohne API-Schlüssel).'});
     const summaryBox=el('div',{class:'web-summary-card',hidden:true});
     const resultsList=el('div',{class:'web-results-list'});
 
     const paintQuick=(q)=>{
       const term=String(q||'').trim();
-      if(!term){quickLinks.replaceChildren();return;}
-      const enc=encodeURIComponent(term);
+      const enc=encodeURIComponent(term||'wissenschaftliche Recherche');
+      aiModeLink.href=`https://www.google.com/search?udm=50&q=${enc}`;
+      if(!term){quickLinks.replaceChildren(aiModeLink);return;}
       const engines=[
         ['Google',`https://www.google.com/search?q=${enc}`],
         ['Bing',`https://www.bing.com/search?q=${enc}`],
         ['DuckDuckGo',`https://duckduckgo.com/?q=${enc}`],
         ['Brave',`https://search.brave.com/search?q=${enc}`],
         ['Ecosia',`https://www.ecosia.org/search?q=${enc}`],
-        ['Startpage',`https://www.startpage.com/sp/search?query=${enc}`],
         ['Wikipedia',`https://${langSel.value}.wikipedia.org/w/index.php?search=${enc}`],
-        ['Google Scholar',`https://scholar.google.com/scholar?q=${enc}`],
       ];
       quickLinks.replaceChildren(
-        el('span',{class:'muted',text:'Direkt öffnen:'}),
-        ...engines.map(([lbl,href])=>el('a',{href,target:'_blank',rel:'noopener noreferrer',text:lbl}))
+        aiModeLink,
+        el('span',{class:'muted',text:'Weitere:'}),
+        ...engines.map(([lbl,href])=>el('a',{href,target:'_blank',rel:'noopener noreferrer',text:lbl})),
+        button('Wissenschaftliche Literatur →',()=>{dlg.close();openLiterature(term);},{class:'quiet',style:'margin-left:auto;font-size:11.5px'})
       );
     };
 
@@ -3454,22 +4726,22 @@ export function installShell(ctx){
       lastWebQuery=q;
       paintQuick(q);
       const activeEngines=Object.entries(engState).filter(([,v])=>v).map(([k])=>k);
-      if(!activeEngines.length){statusLine.textContent='Bitte mindestens eine Suchmaschine auswählen.';return;}
-      statusLine.textContent='Suche läuft über '+activeEngines.join(', ')+' …';
-      summaryBox.hidden=true;summaryBox.textContent='';
+      if(!activeEngines.length){statusLine.textContent='Bitte mindestens eine Quelle auswählen.';return;}
+      statusLine.textContent='Suche läuft (ohne API-Schlüssel) …';
+      summaryBox.hidden=true;summaryBox.replaceChildren();
       resultsList.replaceChildren();
       try{
         const data=await post('/svc/web-search',{query:q,engines:activeEngines,language:langSel.value},'web-search');
-        const notes=[];
-        if(data.engineStatus?.google?.note&&!data.engineStatus.google.ok)notes.push(data.engineStatus.google.note);
-        statusLine.textContent=(data.results?.length||0)+' Treffer gefunden.'+(notes.length?' Hinweis: '+notes.join(' '):'');
+        statusLine.textContent=`${data.results?.length||0} Live-Treffer gefunden. Für den vollen KI-Dialog direkt „Im Google KI-Modus öffnen“ klicken.`;
         if(data.summary){
-          summaryBox.textContent=data.summary;
+          summaryBox.replaceChildren(
+            el('div',{style:'font-weight:700;font-size:11.5px;margin-bottom:4px;color:var(--accent)',text:'✦ KI-Kurzantwort aus Live-Quellen'}),
+            el('div',{text:data.summary}));
           summaryBox.hidden=false;
         }
         const hits=Array.isArray(data.results)?data.results:[];
         if(!hits.length){
-          resultsList.append(el('p',{class:'muted',text:'Keine direkten Live-Treffer – nutze die Direktlinks oben (Google, Bing, DuckDuckGo, Brave, Ecosia, Wikipedia).'}));
+          resultsList.append(el('p',{class:'muted',text:'Keine direkten Live-Treffer – nutze oben „Im Google KI-Modus öffnen“ oder die weiteren Direktlinks.'}));
           return;
         }
         for(const hit of hits){
@@ -3520,7 +4792,7 @@ export function installShell(ctx){
     if(initialQ.length>=3)runSearch();
   }
 
-  // ------------------------------------------------------------ AI-Detection Checker (Highlights + Confidence)
+  // ------------------------------------------------------------ Dual-Lens IdeaLens + ProseLens AI Detector
   function clearAiHighlights(){
     CSS.highlights?.delete('shell-ai-high');
     CSS.highlights?.delete('shell-ai-med');
@@ -3539,6 +4811,12 @@ export function installShell(ctx){
     if(medRanges.length)CSS.highlights.set('shell-ai-med',new Highlight(...medRanges));
   }
   async function openAiDetector(){
+    if(window.manuscriptEditorial?.openIdeaLensModal){
+      return window.manuscriptEditorial.openIdeaLensModal();
+    }
+    hint('IdeaLens KI-Detektor wird initialisiert …');
+  }
+  async function _legacyOpenAiDetectorUnused(){
     side.show('review');
     const reviewPanel=side.panels?.review||$('#side');
     let box=document.getElementById('ai-detect-box');
@@ -3885,25 +5163,32 @@ export function installShell(ctx){
 
   async function openConnectionsHub(initialTab='ai'){
     document.getElementById('connections-dialog')?.remove();
-    connHubState.activeTab=initialTab==='apps'?'apps':initialTab==='cloud'?'cloud':'ai';
+    connHubState.activeTab=['ai','citations','apps','cloud'].includes(initialTab)?initialTab:'ai';
     const dlg=el('dialog',{id:'connections-dialog'});
     const aiTabBtn=button('KI-Modelle',()=>{connHubState.activeTab='ai';paintTabs();},{role:'tab'});
+    const citTabBtn=button('Zitierprogramme',()=>{connHubState.activeTab='citations';paintTabs();},{role:'tab'});
     const appsTabBtn=button('Apps & Dienste',()=>{connHubState.activeTab='apps';paintTabs();},{role:'tab'});
     const cloudTabBtn=button('Cloud-Anbieter',()=>{connHubState.activeTab='cloud';paintTabs();},{role:'tab'});
-    const tabsBar=el('div',{class:'conn-tabs',role:'tablist'},aiTabBtn,appsTabBtn,cloudTabBtn);
+    const tabsBar=el('div',{class:'conn-tabs',role:'tablist'},aiTabBtn,citTabBtn,appsTabBtn,cloudTabBtn);
     const bodyWrap=el('div',{class:'conn-scroll'});
 
     const paintTabs=()=>{
       aiTabBtn.setAttribute('aria-selected',String(connHubState.activeTab==='ai'));
+      citTabBtn.setAttribute('aria-selected',String(connHubState.activeTab==='citations'));
       appsTabBtn.setAttribute('aria-selected',String(connHubState.activeTab==='apps'));
       cloudTabBtn.setAttribute('aria-selected',String(connHubState.activeTab==='cloud'));
       renderBody();
     };
 
     let snapshot=null;
+    let citationManagersList=[];
     const loadSnapshot=async()=>{
-      snapshot=await refreshConnectionsBadge();
-      if(!snapshot)snapshot={ai:{},apps:{},cloud:{},appUrl:window.location.origin};
+      const [snap,cm]=await Promise.all([
+        refreshConnectionsBadge(),
+        get('/svc/citation-managers').catch(()=>({managers:[]})),
+      ]);
+      snapshot=snap||{ai:{},apps:{},cloud:{},appUrl:window.location.origin};
+      citationManagersList=Array.isArray(cm?.managers)?cm.managers:[];
     };
 
     const runLiveTest=async(provider,msgBox)=>{
@@ -4072,12 +5357,12 @@ export function installShell(ctx){
             title:'OpenAI (ChatGPT API)',
             badgeText:ai.openai?.connected?'Verbunden':'Nicht verbunden',
             badgeKind:ai.openai?.connected?'on':'off',
-            desc:'Direkte Verbindung zu GPT-Modellen. OpenAI bietet keinen Dritt-App-OAuth-Login – nutze hier einen OpenAI API-Schlüssel oder oben den 1-Klick-Login via OpenRouter.',
+            desc:'Direkte Verbindung zu GPT-Modellen. Wichtig: Nutze den echten Secret Key („sk-...“ / „sk-proj-...“, wird beim Erstellen einmalig angezeigt) — NICHT die OpenAI Tracking-ID („key_...“). Alternativ oben den 1-Klick-Login via OpenRouter nutzen.',
             connected:Boolean(ai.openai?.connected),
             testId:'openai',
             disconnectKeys:['openai'],
-            apiFoldLabel:ai.openai?.connected?'Schlüssel ändern':'Mit OpenAI API-Schlüssel verbinden',
-            apiFields:[{key:'openai',label:'OpenAI API-Schlüssel',placeholder:'sk-...',type:'password',required:true}],
+            apiFoldLabel:ai.openai?.connected?'Schlüssel ändern':'Mit OpenAI Secret Key verbinden',
+            apiFields:[{key:'openai',label:'OpenAI Secret Key (beginnt mit sk-...)',placeholder:'sk-proj-... (nicht key_...)',type:'password',required:true}],
           }),
           makeCard({
             title:'Claude (Anthropic)',
@@ -4156,25 +5441,172 @@ export function installShell(ctx){
                 {key:'llm_model',label:'Modellname',placeholder:'z. B. mistral-small-latest',type:'text',value:ai.custom?.model||'',required:true},
                 {key:'llm_api_key',label:'API-Schlüssel (optional)',placeholder:'Optionaler Schlüssel',type:'password'},
               ],
+            }),
+            makeCard({
+              title:'IdeaLens LoRA GPU-Endpoint (optional)',
+              badgeText:ai.idealensLora?.connected?'Verbunden':'Optional (GPU-Server)',
+              badgeKind:ai.idealensLora?.connected?'on':'off',
+              desc:'Optionaler eigener GPU-Inference-Endpoint (z. B. Modal, RunPod, HuggingFace Inference oder Instituts-GPU) für das IdeaLens-LoRA-Modell auf Qwen3-4B. Ohne GPU läuft Dual-Lens IdeaLens + ProseLens sofort lokal.',
+              connected:Boolean(ai.idealensLora?.connected),
+              disconnectKeys:['idealens_lora_url','idealens_lora_key'],
+              apiFoldLabel:'IdeaLens LoRA Endpoint verbinden',
+              apiFields:[
+                {key:'idealens_lora_url',label:'Endpoint-URL (POST JSON)',placeholder:'https://dein-gpu-endpoint/predict',type:'url',value:ai.idealensLora?.url||'',required:true},
+                {key:'idealens_lora_key',label:'Bearer-Token (optional)',placeholder:'Optionaler API-Schlüssel',type:'password'},
+              ],
             })
           ));
         bodyWrap.replaceChildren(mainGrid,moreFold);
+      }else if(connHubState.activeTab==='citations'){
+        const apps=snapshot.apps||{};
+        const makeImportBlock=(mgrId,mgrLabel,acceptExts)=>{
+          const wrap=el('div',{class:'conn-api-fields'});
+          const msg=el('p',{class:'conn-test-msg',hidden:true});
+          const fileIn=el('input',{type:'file',accept:acceptExts,'aria-label':`${mgrLabel} Bibliothek hochladen`});
+          const pasteArea=el('textarea',{rows:3,placeholder:`Oder ${mgrLabel}-Export (${acceptExts}) hier einfügen …`,'aria-label':`${mgrLabel} Export einfügen`});
+          const doImport=async(content,label)=>{
+            try{
+              const res=await post('/svc/citation-managers/import',{manager:mgrId,format:'auto',content,label});
+              msg.className='conn-test-msg ok';
+              msg.textContent=`${res.imported} Einträge importiert (Gesamt: ${res.total}).`;
+              msg.hidden=false;
+              await loadSnapshot();
+              renderBody();
+              hint(`${mgrLabel}: ${res.imported} Quellen importiert.`);
+            }catch(err){
+              msg.className='conn-test-msg err';
+              msg.textContent=err.message;
+              msg.hidden=false;
+            }
+          };
+          fileIn.onchange=async()=>{
+            const f=fileIn.files?.[0];
+            if(!f)return;
+            const txt=await f.text();
+            await doImport(txt,f.name);
+          };
+          wrap.append(
+            el('label',{style:'font-size:11.5px',text:`Datei hochladen (${acceptExts}):`},fileIn),
+            pasteArea,
+            el('div',{class:'conn-actions'},
+              button('Importieren',()=>{if(pasteArea.value.trim())doImport(pasteArea.value,`${mgrLabel} Text`);},{class:'primary'})),
+            msg);
+          return wrap;
+        };
+
+        const cmById=Object.fromEntries(citationManagersList.map(m=>[m.id,m]));
+        const makeCmCard=(id,title,desc,acceptExts,extraCardProps={})=>{
+          const info=cmById[id]||{count:0,connected:false,apiConnected:false};
+          const card=makeCard({
+            title,
+            badgeText:info.count>0?`${info.count} Quellen aktiv`:info.apiConnected?'API verbunden':'Nicht verbunden',
+            badgeKind:(info.count>0||info.apiConnected)?'on':'off',
+            desc,
+            connected:Boolean(info.connected||info.apiConnected),
+            extraActions:[
+              ...(info.apiConnected&&(id==='zotero'||id==='mendeley')?[button('Bibliothek jetzt synchronisieren',async()=>{
+                try{
+                  const res=await post('/svc/citation-managers/sync',{manager:id});
+                  await loadSnapshot();
+                  renderBody();
+                  hint(`${title}: ${res.synced} Einträge synchronisiert.`);
+                }catch(err){hint(err.message);}
+              },{class:'primary'})]:[]),
+              ...(info.count>0?[button('Import leeren',async()=>{
+                await fetch(`/svc/citation-managers/${id}`,{method:'DELETE'});
+                await loadSnapshot();
+                renderBody();
+                hint(`${title}-Import geleert.`);
+              },{class:'quiet'})]:[]),
+            ],
+            ...extraCardProps,
+          });
+          const impFold=el('details',{class:'conn-api-fold',open:info.count===0&&!extraCardProps.apiFields?.length},
+            el('summary',{text:`Bibliothek aus ${title} importieren (${acceptExts})`}),
+            makeImportBlock(id,title,acceptExts));
+          card.append(impFold);
+          return card;
+        };
+
+        const connectLocalZoteroBtn=button('Lokales Zotero / Better BibTeX verbinden (1-Klick)',async()=>{
+          connectLocalZoteroBtn.disabled=true;
+          connectLocalZoteroBtn.textContent='Prüfe lokales Zotero (Port 23119) …';
+          try{
+            const localUrls=[
+              'http://127.0.0.1:23119/better-bibtex/export/library?/1/library.bibtex',
+              'http://localhost:23119/better-bibtex/export/library?/1/library.bibtex',
+            ];
+            let bibText='';
+            for(const u of localUrls){
+              try{
+                const resp=await fetch(u,{mode:'cors'});
+                if(resp.ok){
+                  const txt=await resp.text();
+                  if(txt&&txt.includes('@')){bibText=txt;break;}
+                }
+              }catch{}
+            }
+            if(!bibText){
+              hint('Kein laufendes lokales Zotero mit Better BibTeX gefunden. Alternativ unten einfach deine .bib/.ris-Datei mit 1 Klick wählen – ganz ohne API-Schlüssel.');
+              return;
+            }
+            const res=await post('/svc/citation-managers/import',{manager:'zotero',format:'bibtex',content:bibText,label:'Lokales Zotero (Better BibTeX)'});
+            await loadSnapshot();
+            renderBody();
+            hint(`Lokales Zotero verbunden: ${res.imported} Quellen direkt übernommen!`);
+          }catch(err){
+            hint('Lokales Zotero nicht erreichbar – nutze einfach den 1-Klick-.bib/.ris-Import unten.');
+          }finally{
+            connectLocalZoteroBtn.disabled=false;
+            connectLocalZoteroBtn.textContent='Lokales Zotero / Better BibTeX verbinden (1-Klick)';
+          }
+        },{class:'primary',title:'Liest deine laufende Zotero-Desktop-Bibliothek direkt über Better BibTeX (Port 23119) – ohne User-ID und ohne API-Key'});
+
+        const citGrid=el('div',{class:'conn-grid'},
+          makeCmCard('zotero','Zotero','1-Klick-Verbindung mit lokalem Zotero (Better BibTeX) oder direkter .bib/.ris-Dateiimport – ganz ohne User-ID oder Private Key. Optionale Zotero Web API bleibt zusätzlich unten verfügbar.','.bib,.ris',{
+            featured:true,
+            testId:'zotero',
+            disconnectKeys:['zotero_key','zotero_user'],
+            extraActions:[connectLocalZoteroBtn],
+            apiFoldOpen:false,
+            apiFoldLabel:apps.zotero?.connected?'Optional: Zotero Web API ändern':'Optional: Zotero Cloud Web API (User-ID & Key)',
+            apiFields:[
+              {key:'zotero_user',label:'Zotero User-ID (optional)',placeholder:'Numerische User-ID (z. B. 1234567)',type:'text',value:apps.zotero?.userId||'',required:true},
+              {key:'zotero_key',label:'Zotero API-Schlüssel (optional)',placeholder:'Zotero Private Key',type:'password',required:true},
+            ],
+          }),
+          makeCmCard('mendeley','Mendeley','Synchronisiere deine Mendeley-Bibliothek über ein Mendeley Access-Token oder importiere deinen Mendeley-.bib/.ris-Export.','.bib,.ris',{
+            testId:'mendeley',
+            disconnectKeys:['mendeley_token'],
+            apiFoldLabel:apps.mendeley?.connected?'Mendeley Access-Token ändern':'Mit Mendeley Access-Token verbinden',
+            apiFields:[
+              {key:'mendeley_token',label:'Mendeley Access-Token',placeholder:'Mendeley OAuth/Bearer Access-Token',type:'password',required:true},
+            ],
+          }),
+          makeCmCard('jabref','JabRef','Importiere deine bestehende JabRef-.bib-Datenbank (auch mehrere tausend Einträge). Wird automatisch beim Zitat-Finder durchsucht.','.bib'),
+          makeCmCard('endnote','EndNote','Importiere Referenzen direkt aus EndNote (.ris, .enw, EndNote XML oder .bib).','.ris,.enw,.xml,.bib'),
+          makeCmCard('citavi','Citavi','Importiere dein Citavi-Projekt per BibTeX- oder RIS-Export für 1-Klick-Zitate im Editor.','.bib,.ris')
+        );
+        bodyWrap.replaceChildren(
+          el('p',{class:'muted',style:'margin:0 0 10px;font-size:12px',text:'Alle hier verbundenen Zitierprogramme werden beim Rechtsklick → „Passendes Zitat finden“ automatisch gemeinsam mit deiner Projekt-.bib durchsucht.'}),
+          citGrid);
       }else if(connHubState.activeTab==='apps'){
         const apps=snapshot.apps||{};
+        const ghCbDev=apps.github?.callbackUrl||`${window.location.origin}/auth/callback/github`;
         const appsGrid=el('div',{class:'conn-grid'},
           makeCard({
             title:'GitHub',
-            badgeText:apps.github?.connected?`Verbunden (${apps.github.account||'Aktiv'})`:apps.github?.oauthReady?'OAuth bereit':'OAuth einrichten',
+            badgeText:apps.github?.connected?`Verbunden (${apps.github.account||'Aktiv'})`:apps.github?.oauthReady?'OAuth gespeichert · Bereit':'Sofort per Token (PAT)',
             badgeKind:apps.github?.connected?'on':apps.github?.oauthReady?'oauth':'off',
             featured:!apps.github?.connected,
-            desc:'Synchronisiert Manuskripte, Branches und Abbildungen direkt mit deinem GitHub-Repository. Nach einmaligem Hinterlegen von Client-ID & Secret öffnet sich das GitHub-Anmeldefenster direkt per 1-Klick.',
+            desc:'Standard: Sofort-Anmeldung mit einem GitHub Personal Access Token (kein Developer-App-Setup nötig, bleibt dauerhaft verschlüsselt gespeichert). Optional funktioniert GitHub OAuth parallel (gespeicherte Client-ID & Secret bleiben erhalten).',
             oauthProvider:'github',
             oauthReady:Boolean(apps.github?.oauthReady),
             oauthLabel:'Mit GitHub anmelden (OAuth)',
-            callbackUrl:apps.github?.callbackUrl||'',
-            oauthFoldOpen:!apps.github?.connected&&!apps.github?.oauthReady,
+            callbackUrl:ghCbDev,
+            oauthFoldOpen:false,
             oauthSetup:{
-              summary:'Mit GitHub OAuth verbinden (Client-ID & Secret aus deiner GitHub OAuth App)',
+              summary:'Optional: GitHub OAuth einrichten (Client-ID & Secret einmalig speichern)',
               idKey:'github_client_id',
               secretKey:'github_client_secret',
               idPlaceholder:'GitHub Client-ID (z. B. Ov23li...)',
@@ -4182,21 +5614,24 @@ export function installShell(ctx){
               consoleUrl:'https://github.com/settings/developers',
               consoleLabel:'GitHub Developer Settings öffnen',
             },
-            tokenLink:{url:'https://github.com/settings/tokens/new?scopes=repo,read:user&description=Manuskript-Editor',label:'GitHub Personal Access Token in 1 Klick erstellen'},
-            apiFoldOpen:false,
+            tokenLink:{url:'https://github.com/settings/tokens/new?scopes=repo,read:user&description=4writing-Editor',label:'GitHub Personal Access Token in 1 Klick erstellen'},
+            apiFoldOpen:!apps.github?.connected,
             connected:Boolean(apps.github?.connected),
             extraActions:apps.github?.connected?[
               button('Auf GitHub pushen',()=>{dlg.close();$('#open-github')?.click();},{class:'primary'}),
               button('Vorlagen (.zip) laden',()=>{dlg.close();dialogs.importGitHubTemplates?.();}),
             ]:[],
+            extraNote:apps.github?.oauthReady
+              ?`OAuth Client-ID & Secret sind dauerhaft gespeichert. Callback-URL: ${ghCbDev}`
+              :`Tipp: Für den einfachsten dauerhaften Login direkt unten das Personal Access Token einfügen.`,
             testId:'github',
             disconnectKeys:['github'],
-            apiFoldLabel:'Alternativ: Mit Personal Access Token & Repository verbinden',
+            apiFoldLabel:'Empfohlen: Mit Personal Access Token (PAT) verbinden',
             apiFields:[
-              {key:'github_token',label:'GitHub Token (PAT)',placeholder:'ghp_...',type:'password',required:true,customSave:async(inps)=>{
+              {key:'github_token',label:'GitHub Token (PAT)',placeholder:'ghp_... oder github_pat_...',type:'password',required:true,customSave:async(inps)=>{
                 await post('/github/connect',{token:inps.github_token.value.trim(),repository:inps.github_repo.value.trim()});
               }},
-              {key:'github_repo',label:'Repository (owner/repo)',placeholder:'z. B. name/mein-paper',type:'text',value:apps.github?.repository||'',customSave:async()=>{}},
+              {key:'github_repo',label:'Repository (owner/repo, optional)',placeholder:'z. B. name/mein-paper',type:'text',value:apps.github?.repository||'',customSave:async()=>{}},
             ],
           }),
           makeCard({
@@ -4236,42 +5671,69 @@ export function installShell(ctx){
             apiFields:[{key:'slack',label:'Slack Webhook-URL',placeholder:'https://hooks.slack.com/services/...',type:'url',required:true}],
           }),
           makeCard({
-            title:'Zotero',
-            badgeText:apps.zotero?.connected?`Verbunden (ID ${apps.zotero.userId})`:'Nicht verbunden',
-            badgeKind:apps.zotero?.connected?'on':'off',
-            desc:'Importiert Referenzen aus deiner Zotero-Bibliothek und überträgt Literaturtreffer per 1-Klick nach Zotero.',
-            connected:Boolean(apps.zotero?.connected),
-            testId:'zotero',
-            disconnectKeys:['zotero_key','zotero_user'],
-            apiFoldLabel:apps.zotero?.connected?'Zotero-Daten ändern':'Mit Zotero User-ID & API-Schlüssel verbinden',
+            title:'Turnitin / iThenticate (Core API)',
+            badgeText:apps.turnitin?.connected?'Verbunden':'Uni-/Verlagslizenz',
+            badgeKind:apps.turnitin?.connected?'on':'off',
+            desc:'Optionaler Anschluss für den offiziellen Turnitin- bzw. iThenticate-v2-Ähnlichkeitsbericht (erfordert Institutions- oder Verlags-API-Zugang; ohne Lizenz steht im Plagiatscheck automatisch die freie Open-Science-Prüfung bereit).',
+            connected:Boolean(apps.turnitin?.connected),
+            extraActions:apps.turnitin?.connected?[
+              button('Plagiatscheck öffnen',()=>{dlg.close();window.manuscriptWorkspace?.openPlagiarismModal?.();},{class:'primary'}),
+            ]:[],
+            testId:'turnitin',
+            disconnectKeys:['turnitin_url','turnitin_key','turnitin_integration_name'],
+            apiFoldLabel:apps.turnitin?.connected?'Turnitin-Zugangsdaten ändern':'Mit Turnitin / iThenticate Tenant-URL & API-Key verbinden',
             apiFields:[
-              {key:'zotero_user',label:'Zotero User-ID',placeholder:'Numerische User-ID (z. B. 1234567)',type:'text',value:apps.zotero?.userId||'',required:true},
-              {key:'zotero_key',label:'Zotero API-Schlüssel',placeholder:'Zotero Private Key',type:'password',required:true},
+              {key:'turnitin_url',label:'Tenant-URL (*.turnitin.com / *.ithenticate.com)',placeholder:'https://deine-uni.turnitin.com',type:'url',value:apps.turnitin?.tenantUrl||'',required:true},
+              {key:'turnitin_key',label:'Turnitin / iThenticate API-Key',placeholder:'Bearer API-Key aus dem Admin-Portal',type:'password',required:true},
+              {key:'turnitin_integration_name',label:'Integrationsname (optional)',placeholder:'Manuskript-Editor',type:'text',value:apps.turnitin?.integrationName||'Manuskript-Editor'},
             ],
           })
         );
-        const litFold=el('details',{class:'conn-more-fold'},
-          el('summary',{text:'Optionale Literatur-Datenbank-Schlüssel (OpenAlex, Scopus)'}),
+        const litFold=el('details',{class:'conn-more-fold',open:true},
+          el('summary',{text:'Literatur- & Verlags-Datenbanken (10 kostenlose aktiv + optionale Verlags-APIs)'}),
           el('div',{class:'conn-grid'},
             makeCard({
-              title:'OpenAlex API-Schlüssel (optional)',
-              badgeText:apps.openalex?.connected?'Gespeichert':'Standard (ohne Key)',
-              badgeKind:apps.openalex?.connected?'on':'off',
-              desc:'OpenAlex funktioniert bereits ohne Schlüssel; ein eigener Schlüssel erhöht das Tageskontingent.',
-              connected:Boolean(apps.openalex?.connected),
+              title:'OpenAlex (+ 9 weitere freie Datenbanken)',
+              badgeText:apps.openalex?.hasKey?'Kostenlos aktiv (+ Key)':'Kostenlos aktiv (ohne Key)',
+              badgeKind:'on',
+              desc:'OpenAlex, Crossref, Semantic Scholar, DBLP, Europe PMC, DOAJ, arXiv, HAL, DOAB eBooks & Open Library sind dauerhaft 100 % kostenlos ohne API-Schlüssel aktiv. Ein kostenloser OpenAlex-Key erhöht optional nur das Tageslimit.',
+              connected:Boolean(apps.openalex?.hasKey),
               disconnectKeys:['openalex'],
-              apiFoldLabel:'Schlüssel hinterlegen',
-              apiFields:[{key:'openalex',label:'OpenAlex API-Schlüssel',placeholder:'Optionaler OpenAlex Key',type:'password',required:true}],
+              apiFoldLabel:'Optional: eigenen OpenAlex-Key hinterlegen',
+              apiFields:[{key:'openalex',label:'OpenAlex API-Schlüssel (optional)',placeholder:'Optionaler kostenloser OpenAlex Key',type:'password',required:true}],
             }),
             makeCard({
-              title:'Elsevier Scopus (optional)',
-              badgeText:apps.scopus?.connected?'Verbunden':'Nicht verbunden',
+              title:'Elsevier: Scopus & ScienceDirect',
+              badgeText:apps.scopus?.connected?'Verbunden':'Optional (Institutions-Key)',
               badgeKind:apps.scopus?.connected?'on':'off',
-              desc:'Schaltet zusätzliche Scopus-Treffer in der Literatursuche frei.',
+              desc:'Elsevier bietet keinen öffentlichen OAuth-Login für Dritt-Apps, sondern einen kostenlosen API-Key über dev.elsevier.com (optional + Insttoken deiner Uni). Ein Schlüssel schaltet sowohl Scopus als auch ScienceDirect frei.',
               connected:Boolean(apps.scopus?.connected),
-              disconnectKeys:['scopus'],
-              apiFoldLabel:'Scopus API-Schlüssel hinterlegen',
-              apiFields:[{key:'scopus',label:'Scopus API-Schlüssel',placeholder:'Elsevier Scopus Key',type:'password',required:true}],
+              disconnectKeys:['scopus','elsevier_insttoken'],
+              apiFoldLabel:'Elsevier API-Key (& optional Insttoken) hinterlegen',
+              apiFields:[
+                {key:'scopus',label:'Elsevier API-Key (Scopus & ScienceDirect)',placeholder:'X-ELS-APIKey von dev.elsevier.com',type:'password',required:true},
+                {key:'elsevier_insttoken',label:'Elsevier Insttoken (optional)',placeholder:'Optionaler X-ELS-Insttoken deiner Universität',type:'password'},
+              ],
+            }),
+            makeCard({
+              title:'Springer Nature (Journals & eBooks)',
+              badgeText:apps.springer?.connected?'Verbunden':'Optional (API-Key)',
+              badgeKind:apps.springer?.connected?'on':'off',
+              desc:'Direkte Meta-API für SpringerLink-Artikel, Nature-Journals und Springer eBooks (kostenloser API-Key auf dev.springernature.com). Springer-Metadaten erscheinen zudem bereits kostenlos über Crossref & OpenAlex.',
+              connected:Boolean(apps.springer?.connected),
+              disconnectKeys:['springer'],
+              apiFoldLabel:'Springer Nature API-Key hinterlegen',
+              apiFields:[{key:'springer',label:'Springer Nature API-Key',placeholder:'API-Key von dev.springernature.com',type:'password',required:true}],
+            }),
+            makeCard({
+              title:'IEEE Xplore (optional)',
+              badgeText:apps.ieee?.connected?'Verbunden':'Optional (API-Key)',
+              badgeKind:apps.ieee?.connected?'on':'off',
+              desc:'Direkte IEEE Xplore API für Konferenzen, Transactions & Standards (developer.ieee.org). IEEE-Treffer sind zudem bereits kostenlos über Crossref, OpenAlex, DBLP & Semantic Scholar durchsuchbar.',
+              connected:Boolean(apps.ieee?.connected),
+              disconnectKeys:['ieee'],
+              apiFoldLabel:'IEEE Xplore API-Key hinterlegen',
+              apiFields:[{key:'ieee',label:'IEEE Xplore API-Key',placeholder:'API-Key von developer.ieee.org',type:'password',required:true}],
             })
           ));
         bodyWrap.replaceChildren(appsGrid,litFold);
@@ -4344,7 +5806,7 @@ export function installShell(ctx){
             extraActions:[button('OneDrive-Ordner verknüpfen',()=>{dlg.close();dialogs.cloud();},{class:'quiet'})],
             connected:Boolean(cloud.onedrive?.connected),
             testId:'onedrive',
-            disconnectKeys:['onedrive'],
+            disconnectKeys:['onedrive','onedrive_refresh_token','onedrive_expires_at'],
             apiFoldLabel:'Alternativ: Mit OneDrive Access-Token verbinden',
             apiFields:[{key:'onedrive',label:'OneDrive Access-Token',placeholder:'Microsoft Graph Access-Token',type:'password',required:true}],
           }),
@@ -4369,7 +5831,7 @@ export function installShell(ctx){
             extraActions:[button('Dropbox-Ordner verknüpfen',()=>{dlg.close();dialogs.cloud();},{class:'quiet'})],
             connected:Boolean(cloud.dropbox?.connected),
             testId:'dropbox',
-            disconnectKeys:['dropbox'],
+            disconnectKeys:['dropbox','dropbox_refresh_token','dropbox_expires_at'],
             apiFoldLabel:'Alternativ: Mit Dropbox Access-Token verbinden',
             apiFields:[{key:'dropbox',label:'Dropbox Access-Token',placeholder:'sl.u....',type:'password',required:true}],
           }),
@@ -4429,7 +5891,99 @@ export function installShell(ctx){
   setTimeout(()=>{refreshModelsEverywhere();},1000);
 
   dialogs.ready();
-  window.manuscriptShell={...api,dialogs,side,find,openTab,toggleReadingMode,openWebResearch,openAiDetector,openConnectionsHub,openOrInsertFloatList,openOrInsertBibliography,setZoom,setPdfZoom,refreshModelsEverywhere};   // handle for tests and for the browser console
+  const wrappedQueueReview=()=>{
+    tasksApi.syncRef?.();
+    queueReview();
+  };
+  const workspace=initWorkspaceSuite({
+    editor,
+    get,
+    post,
+    hint,
+    setSource,
+    reveal,
+    side,
+    dialogs,
+    openConnectionsHub,
+    reviewDataRef,
+    queueReview:wrappedQueueReview,
+  });
+  const firebaseSync=initFirebaseTeamSync({
+    projectId:ctx.projectId||'default-project',
+    editor,
+    get,
+    post,
+    hint,
+    setSource,
+    reveal,
+    side,
+    reviewDataRef,
+    queueReview:wrappedQueueReview,
+  });
+  const reviewMode=initReviewMode({
+    editor,
+    get,
+    post,
+    hint,
+    setSource,
+    reveal,
+    firebaseSync,
+  });
+  const getLiveSelection=()=>{
+    if(wordMode()){
+      const sel=shared.currentSelection?.();
+      if(sel&&sel.end>sel.start){
+        return {text:editor.value.slice(sel.start,sel.end),start:sel.start,end:sel.end};
+      }
+      const txt=String(window.getSelection?.()||'').trim();
+      if(txt.length>=2){
+        const idx=editor.value.indexOf(txt.slice(0,40));
+        return {text:txt,start:idx>=0?idx:0,end:idx>=0?idx+txt.length:0};
+      }
+      return null;
+    }
+    if(editor.selectionEnd>editor.selectionStart){
+      return {text:editor.value.slice(editor.selectionStart,editor.selectionEnd),start:editor.selectionStart,end:editor.selectionEnd};
+    }
+    return null;
+  };
+  const jumpToOffset=(offset=0)=>{
+    const off=Math.max(0,Math.min(editor.value.length,Number(offset)||0));
+    if(wordMode()&&shared.revealOffset){
+      shared.revealOffset(off);
+      return;
+    }
+    reveal(off,Math.min(editor.value.length,off+80));
+  };
+
+  const editorial=installEditorialSuite({
+    el,button,get,post,editor,setSource,hint,wordMode,shared,openConnectionsHub,
+  });
+  document.addEventListener('manuscript-add-task',(ev)=>{
+    const d=ev?.detail;
+    if(!d||!d.title)return;
+    const list=Array.isArray(reviewDataRef.current?.tasks)?reviewDataRef.current.tasks:[];
+    list.unshift({
+      id:'rev2-'+Date.now().toString(36)+Math.random().toString(36).slice(2,5),
+      title:String(d.title).slice(0,180),
+      note:String(d.note||'').slice(0,600),
+      done:false,
+      created:new Date().toISOString(),
+    });
+    reviewDataRef.current.tasks=list;
+    tasksApi.load?.(list);
+    wrappedQueueReview();
+  });
+
+  window.manuscriptOpenLiteratureWithQuery=(q)=>openLiterature(q);
+  window.manuscriptEditorial=editorial;
+  window.manuscriptWorkspace=workspace;
+  window.manuscriptShell={
+    ...api,dialogs,side,find,openTab,toggleReadingMode,openWebResearch,openAiDetector,openConnectionsHub,
+    openOrInsertFloatList,openOrInsertBibliography,openAccessibleHtmlPreview,openSourceResearchDialog,openFindCitationDialog,
+    getLiveSelection,jumpToOffset,setZoom,setPdfZoom,refreshModelsEverywhere,workspace,firebaseSync,reviewMode,editorial,
+  };
+  initI18n().catch(()=>{});
   document.dispatchEvent(new CustomEvent('shell-ready'));
   return api;
 }

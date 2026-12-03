@@ -677,8 +677,13 @@ export function installDialogs(api){
     try{
       const data=await get('/svc/templates');
       templates=data.templates||[];
+      const activeId=data.activeTemplateId||lastTemplate||'';
+      if(activeId)lastTemplate=activeId;
       if(select){
         populateTemplateSelect(select,templates,true);
+        if(activeId&&[...select.options].some(o=>o.value===activeId)){
+          select.value=activeId;
+        }
         select.title='Wähle aus allen wissenschaftlichen Verlagsvorlagen (Elsevier, IEEE, Springer Nature, Nature, ACM, MDPI, Wiley, APS, ACS, …) oder importiere eigene .zip/.tex/.cls-Vorlagen.';
       }
       const reset=$('#template-reset');
@@ -709,9 +714,11 @@ export function installDialogs(api){
           const applied=await post('/svc/template-apply',{text:editor.value,template:done.id});
           view.close();
           await setSource(applied.text,0);
+          lastTemplate=done.id;
           await loadTemplates();
-          const select=$('#word-page-layout');if(select)select.value='';
-          document.dispatchEvent(new CustomEvent('manuscript-template',{detail:{template:'',columns:applied.columns||1,applied:true}}));
+          const select=$('#word-page-layout');
+          if(select&&[...select.options].some(o=>o.value===done.id))select.value=done.id;
+          document.dispatchEvent(new CustomEvent('manuscript-template',{detail:{template:done.id,title:applied.label||done.label,columns:applied.columns||1,applied:true}}));
           document.dispatchEvent(new CustomEvent('manuscript-live-preview-refresh'));
           const reset=$('#template-reset');if(reset)reset.hidden=false;
           hint('Vorlage übernommen'+(applied.copied?.length?', kopiert: '+applied.copied.join(', '):'')+'.');

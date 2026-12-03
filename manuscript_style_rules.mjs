@@ -442,7 +442,28 @@ export function findHardSentences(prose) {
   return alerts;
 }
 
-const ISSUE_TYPE_PRIORITY = { spelling: 3, grammar: 2, style: 1 };
+export const CLARITY_RULES = [
+  // Academic clarity: vague hedging, filler words, weak passive chains, German fillers
+  [/\b(?:very|extremely|really|quite)\s+(?:important|interesting|good|bad|big|small|high|low|many|few)\b/gi, (_m, adj) => adj, 'Klarheit: Vages Verstärkungswort im Wissenschaftstext streichen und präzisieren.'],
+  [/\b(?:a\s+lot\s+of|lots\s+of|plenty\s+of)\b/gi, 'numerous', 'Klarheit: Umgangssprachliche Mengenangabe durch präzisen Fachausdruck ersetzen.'],
+  [/\b(?:kind\s+of|sort\s+of)\b/gi, '', 'Klarheit: Vage Abschwächung streichen.'],
+  [/\b(?:basically|actually|obviously|clearly|undoubtedly|evidently),?\s+/gi, '', 'Klarheit: Subjektive Fülladverbien vermeiden – Belege sprechen lassen.'],
+  [/\b(?:in\s+general|generally\s+speaking),?\s+/gi, '', 'Klarheit: Pauschalisierende Einleitung straffen.'],
+  [/\b(?:it\s+is\s+interesting\s+to\s+note\s+that|it\s+is\s+worth\s+pointing\s+out\s+that)\s+/gi, '', 'Klarheit: Direkten Satzbeginn wählen statt Meta-Floskel.'],
+  [/\b(?:thing|things|stuff)\b/gi, 'aspect', 'Klarheit: Unspezifisches Nomen konkret benennen.'],
+  [/\b(?:sozusagen|gewissermaßen|irgendwie|eigentlich|bekanntlich|offensichtlich|selbstverständlich|natürlich),?\s+/gi, '', 'Klarheit: Umgangssprachliches oder subjektives Füllwort im Fachtext vermeiden.'],
+  [/\b(?:sehr\s+viel|sehr\s+viele|extrem\s+hoch|extrem\s+niedrig)\b/gi, (m) => (/viele/i.test(m) ? 'zahlreiche' : /hoch/i.test(m) ? 'ausgeprägt hoch' : /niedrig/i.test(m) ? 'sehr gering' : 'erheblich'), 'Klarheit: Präziser und quantifizierbar formulieren.'],
+  [/\b(?:es\s+lässt\s+sich\s+feststellen,?\s+dass|man\s+kann\s+sagen,?\s+dass)\s+/gi, '', 'Klarheit: Unpersönliche Füllkonstruktion streichen und Kernaussage direkt starten.'],
+];
+
+export const CONSISTENCY_RULES = [
+  // Mixed figure/table notation or raw unresolved placeholders
+  [/\b(?:TODO|TBD|FIXME|XXX|CITE\s*HERE|INSERT\s+REF|REF\s*\?\?)\b/g, '', 'Konsistenz: Offener Platzhalter vor Einreichung auflösen.'],
+  [/\b(?:Figure|Fig\.)\s+S(\d+)\b/g, (m) => m, 'Konsistenz (SI): Prüfen, ob diese Supplementary-Abbildung im SI-Dokument definiert ist.'],
+  [/\b(?:Table|Tab\.)\s+S(\d+)\b/g, (m) => m, 'Konsistenz (SI): Prüfen, ob diese Supplementary-Tabelle im SI-Dokument definiert ist.'],
+];
+
+const ISSUE_TYPE_PRIORITY = { spelling: 5, grammar: 4, consistency: 3, clarity: 2, style: 1 };
 
 export function deduplicateIssues(rawIssues = []) {
   const cleaned = [];
@@ -466,7 +487,7 @@ export function deduplicateIssues(rawIssues = []) {
   }
 
   // Sort by highest priority first so overlapping duplicates always keep the best actionable fix:
-  // 1) spelling > grammar > style, 2) word/phrase fix > sentence-level hint, 3) has replacements, 4) narrower span
+  // 1) spelling > grammar > consistency > clarity > style, 2) word/phrase fix > sentence-level hint, 3) has replacements, 4) narrower span
   const ranked = cleaned.slice().sort((a, b) => {
     const pa = ISSUE_TYPE_PRIORITY[a.type] || 1;
     const pb = ISSUE_TYPE_PRIORITY[b.type] || 1;
@@ -510,11 +531,77 @@ export function deduplicateIssues(rawIssues = []) {
   return kept.sort((a, b) => a.start - b.start || a.end - b.end);
 }
 
+export function findConsistencyIssuesInSource(original = '') {
+  const src = String(original || '');
+  const found = [];
+  const labels = new Set();
+  for (const m of src.matchAll(/\\label\{([^}]+)\}/g)) labels.add(m[1].trim());
+  for (const m of src.matchAll(/\\(?:ref|eqref|autoref|cref|Cref)\{([^}]+)\}/g)) {
+    const lbl = m[1].trim();
+    if (lbl && !labels.has(lbl)) {
+      found.push({
+        start: m.index,
+        end: m.index + m[0].length,
+        type: 'consistency',
+        sentenceLevel: true,
+        message: `Querverweis auf „${lbl}“ ohne passendes Ziel-Label im Hauptmanuskript (ggf. im SI prüfen).`,
+        replacements: [],
+      });
+    }
+  }
+  // Check mixed Fig. / Figure or Tab. / Table notation when both appear in the same document
+  const figShort = [...src.matchAll(/\bFig\.\s*(?:~|\s)*\\ref\{/g)];
+  const figLong = [...src.matchAll(/\bFigure\s*(?:~|\s)*\\ref\{/g)];
+  if (figShort.length > 0 && figLong.length > 0) {
+    const minority = figShort.length < figLong.length ? figShort : figLong;
+    const preferred = figShort.length < figLong.length ? 'Figure' : 'Fig.';
+    for (const m of minority.slice(0, 6)) {
+      const tokenLen = m[0].startsWith('Figure') ? 6 : 4;
+      found.push({
+        start: m.index,
+        end: m.index + tokenLen,
+        type: 'consistency',
+        message: `Uneinheitliche Abbildungs-Bezeichnung: Im Manuskript überwiegt „${preferred}“.`,
+        replacements: [preferred],
+      });
+    }
+  }
+  // Check mixed UK / US English spelling pairs in the same manuscript
+  const UK_US_PAIRS = [
+    [/\b(?:analyse|analysed|analysing)\b/gi, /\b(?:analyze|analyzed|analyzing)\b/gi, 'analyse/analyze'],
+    [/\b(?:optimise|optimised|optimising|optimisation)\b/gi, /\b(?:optimize|optimized|optimizing|optimization)\b/gi, 'optimise/optimize'],
+    [/\b(?:colour|colours|coloured)\b/gi, /\b(?:color|colors|colored)\b/gi, 'colour/color'],
+    [/\b(?:behaviour|behaviours|behavioural)\b/gi, /\b(?:behavior|behaviors|behavioral)\b/gi, 'behaviour/behavior'],
+    [/\b(?:modelling|modelled)\b/gi, /\b(?:modeling|modeled)\b/gi, 'modelling/modeling'],
+    [/\b(?:centre|centres)\b/gi, /\b(?:center|centers)\b/gi, 'centre/center'],
+  ];
+  for (const [ukRe, usRe, label] of UK_US_PAIRS) {
+    const ukHits = [...src.matchAll(ukRe)];
+    const usHits = [...src.matchAll(usRe)];
+    if (ukHits.length > 0 && usHits.length > 0) {
+      const minority = ukHits.length < usHits.length ? ukHits : usHits;
+      const targetStyle = ukHits.length < usHits.length ? 'US-Englisch' : 'UK-Englisch';
+      for (const m of minority.slice(0, 4)) {
+        found.push({
+          start: m.index,
+          end: m.index + m[0].length,
+          type: 'consistency',
+          message: `Konsistenz (UK/US-Schreibweise): Mischform „${label}“ erkannt – einheitlich auf ${targetStyle} angleichen.`,
+          replacements: [],
+        });
+      }
+    }
+  }
+  return found;
+}
+
 export function applyRuleSet(prose, original = prose, existingIssues = []) {
   const issues = deduplicateIssues(existingIssues);
   for (const [type, rules] of [
     ['spelling', CLEAR_TYPOS],
     ['grammar', GRAMMAR_RULES],
+    ['consistency', CONSISTENCY_RULES],
+    ['clarity', CLARITY_RULES],
     ['style', STYLE_RULES],
   ]) {
     for (const [pattern, replacement, message] of rules) {
@@ -522,7 +609,11 @@ export function applyRuleSet(prose, original = prose, existingIssues = []) {
         const start = hit.index;
         const end = start + hit[0].length;
         if (original.slice(start, end) !== hit[0]) continue;
-        if (type === 'style' && issues.some((issue) => issue.type !== 'style' && issue.start < end && issue.end > start)) {
+        if ((type === 'style' || type === 'clarity') && issues.some((issue) => (issue.type === 'spelling' || issue.type === 'grammar' || issue.type === 'consistency') && issue.start < end && issue.end > start)) {
+          continue;
+        }
+        if (type === 'consistency' && /Supplementary/.test(message)) {
+          issues.push({ start, end, type, sentenceLevel: true, message, replacements: [] });
           continue;
         }
         for (let i = issues.length - 1; i >= 0; i--) {
@@ -535,15 +626,22 @@ export function applyRuleSet(prose, original = prose, existingIssues = []) {
         if (!text && upper && /[a-z]/.test(next)) {
           issues.push({ start, end: end + 1, type, message, replacements: [next.toUpperCase()] });
         } else {
-          issues.push({ start, end, type, message, replacements: [text] });
+          issues.push({ start, end, type, message, replacements: text === hit[0] ? [] : [text] });
         }
       }
+    }
+  }
+  for (const cIssue of findConsistencyIssuesInSource(original)) {
+    if (!issues.some((i) => i.start < cIssue.end && i.end > cIssue.start)) {
+      issues.push(cIssue);
     }
   }
   const sentenceAlerts = [...findLongSentences(prose), ...findHardSentences(prose)];
   for (const alert of sentenceAlerts) {
     if (!issues.some((i) => i.start < alert.end && i.end > alert.start)) {
-      issues.push(alert);
+      // Passive / nominalization / convoluted sentences belong to Clarity; long sentences keep style for readability
+      const mapped = /Passiv|nominalisiert|Verschachtelt/i.test(alert.message) ? { ...alert, type: 'clarity' } : alert;
+      issues.push(mapped);
     }
   }
   return deduplicateIssues(issues);

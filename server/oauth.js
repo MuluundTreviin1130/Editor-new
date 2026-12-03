@@ -3,6 +3,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { getSecret, saveSecret, getCloudInfo } from './services.js';
 import { getGitHubStatus } from './integrations.js';
+import { testTurnitinConnection, isTurnitinConfigured } from './plagiarism.js';
 import { validateServiceUrl } from './security.js';
 import { ROOT, projectKey } from './projects.js';
 
@@ -10,6 +11,10 @@ const STATE_TTL_MS = 10 * 60 * 1000;
 const pendingStates = new Map();
 
 export const OPENROUTER_MODELS = [
+  { id: 'openrouter:free', apiModel: 'openrouter/free', label: 'OpenRouter Free (Auto · kostenlos)' },
+  { id: 'openrouter:llama-free', apiModel: 'meta-llama/llama-3.3-70b-instruct:free', label: 'Llama 3.3 70B Free (OpenRouter)' },
+  { id: 'openrouter:gemma-free', apiModel: 'google/gemma-3-27b-it:free', label: 'Gemma 3 27B Free (OpenRouter)' },
+  { id: 'openrouter:auto', apiModel: 'openrouter/auto', label: 'Auto-Router (OpenRouter)' },
   { id: 'openrouter:gpt-4o-mini', apiModel: 'openai/gpt-4o-mini', label: 'GPT-4o mini (OpenRouter)' },
   { id: 'openrouter:gpt-4o', apiModel: 'openai/gpt-4o', label: 'GPT-4o (OpenRouter)' },
   { id: 'openrouter:claude', apiModel: 'anthropic/claude-3.7-sonnet', label: 'Claude 3.7 Sonnet (OpenRouter)' },
@@ -331,6 +336,12 @@ export async function handleOAuthCallback(provider, query = {}) {
         throw new Error(data?.error_description || data?.error || 'GitHub-Tokenaustausch fehlgeschlagen.');
       }
       saveSecret('github', data.access_token);
+      try {
+        const { recordGitHubOAuthConnected } = await import('./integrations.js');
+        await recordGitHubOAuthConnected(data.access_token);
+      } catch {
+        // non-blocking metadata hydration
+      }
       return {
         status: 200,
         html: popupResultHtml({ ok: true, provider: 'github', message: 'GitHub wurde erfolgreich verbunden.' }),
@@ -404,6 +415,10 @@ export async function handleOAuthCallback(provider, query = {}) {
         throw new Error(data?.error_description || data?.error || 'Dropbox-Tokenaustausch fehlgeschlagen.');
       }
       saveSecret('dropbox', data.access_token);
+      if (data.refresh_token) saveSecret('dropbox_refresh_token', data.refresh_token);
+      if (data.expires_in) {
+        saveSecret('dropbox_expires_at', String(Date.now() + Number(data.expires_in) * 1000));
+      }
       return {
         status: 200,
         html: popupResultHtml({ ok: true, provider: 'dropbox', message: 'Dropbox wurde erfolgreich verbunden.' }),
@@ -430,6 +445,10 @@ export async function handleOAuthCallback(provider, query = {}) {
         throw new Error(data?.error_description || data?.error || 'OneDrive-Tokenaustausch fehlgeschlagen.');
       }
       saveSecret('onedrive', data.access_token);
+      if (data.refresh_token) saveSecret('onedrive_refresh_token', data.refresh_token);
+      if (data.expires_in) {
+        saveSecret('onedrive_expires_at', String(Date.now() + Number(data.expires_in) * 1000));
+      }
       return {
         status: 200,
         html: popupResultHtml({ ok: true, provider: 'onedrive', message: 'Microsoft OneDrive wurde erfolgreich verbunden.' }),
@@ -443,6 +462,66 @@ export async function handleOAuthCallback(provider, query = {}) {
       html: popupResultHtml({ ok: false, provider: id, message: err?.message || 'OAuth-Anmeldung fehlgeschlagen.' }),
     };
   }
+}
+
+export async function ensureFreshCloudToken(provider, { forceRefresh = false } = {}) {
+  const id = String(provider || '').toLowerCase().trim();
+  if (id !== 'dropbox' && id !== 'onedrive') return getSecret(id);
+  const current = getSecret(id);
+  const refresh = getSecret(`${id}_refresh_token`);
+  const expiresAt = Number(getSecret(`${id}_expires_at`) || 0);
+  const needsRefresh = forceRefresh || !current || (expiresAt > 0 && Date.now() >= expiresAt - 120_000);
+  if (!needsRefresh) return current;
+  if (!refresh) return current;
+
+  const { clientId, clientSecret } = getOAuthClientCreds(id);
+  if (!clientId || !clientSecret) return current;
+
+  try {
+    if (id === 'dropbox') {
+      const body = new URLSearchParams({
+        grant_type: 'refresh_token',
+        refresh_token: refresh,
+        client_id: clientId,
+        client_secret: clientSecret,
+      });
+      const res = await fetch('https://api.dropboxapi.com/oauth2/token', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
+        body: body.toString(),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data?.access_token) {
+        saveSecret('dropbox', data.access_token);
+        if (data.refresh_token) saveSecret('dropbox_refresh_token', data.refresh_token);
+        if (data.expires_in) saveSecret('dropbox_expires_at', String(Date.now() + Number(data.expires_in) * 1000));
+        return data.access_token;
+      }
+    } else if (id === 'onedrive') {
+      const body = new URLSearchParams({
+        grant_type: 'refresh_token',
+        refresh_token: refresh,
+        client_id: clientId,
+        client_secret: clientSecret,
+        scope: 'Files.ReadWrite User.Read offline_access',
+      });
+      const res = await fetch('https://login.microsoftonline.com/common/oauth2/v2.0/token', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
+        body: body.toString(),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data?.access_token) {
+        saveSecret('onedrive', data.access_token);
+        if (data.refresh_token) saveSecret('onedrive_refresh_token', data.refresh_token);
+        if (data.expires_in) saveSecret('onedrive_expires_at', String(Date.now() + Number(data.expires_in) * 1000));
+        return data.access_token;
+      }
+    }
+  } catch {
+    // keep existing token as fallback if refresh fails transiently
+  }
+  return current;
 }
 
 export async function testProviderConnection(provider) {
@@ -467,8 +546,46 @@ export async function testProviderConnection(provider) {
       });
       if (!res.ok) return { ok: false, message: `OpenRouter meldet HTTP ${res.status} – Schlüssel bitte prüfen.` };
       const data = await res.json().catch(() => ({}));
-      const label = data?.data?.label ? ` (${data.data.label})` : '';
-      return { ok: true, latencyMs: Date.now() - started, message: `OpenRouter aktiv${label} · alle Modelle bereit.` };
+      const info = data?.data || {};
+      const label = info.label ? ` (${info.label})` : '';
+      const isFreeTier = Boolean(info.is_free_tier);
+      const limitRemaining = typeof info.limit_remaining === 'number' ? info.limit_remaining : null;
+      let paidReady = !isFreeTier && (limitRemaining === null || limitRemaining > 0.001);
+      // Also check credits endpoint when available for accurate balance reporting
+      let creditBalance = null;
+      try {
+        const credRes = await timedFetch('https://openrouter.ai/api/v1/credits', {
+          headers: { Authorization: `Bearer ${key}`, Accept: 'application/json' },
+        }, 4500);
+        if (credRes.ok) {
+          const credJson = await credRes.json().catch(() => ({}));
+          const total = Number(credJson?.data?.total_credits ?? 0);
+          const used = Number(credJson?.data?.total_usage ?? 0);
+          if (Number.isFinite(total) && Number.isFinite(used)) {
+            creditBalance = Math.max(0, total - used);
+            paidReady = creditBalance > 0.001;
+          }
+        }
+      } catch {
+        // optional credits check
+      }
+      if (!paidReady) {
+        return {
+          ok: true,
+          paidReady: false,
+          freeReady: true,
+          latencyMs: Date.now() - started,
+          message: `OpenRouter verbunden${label} · Free-Modelle aktiv (Guthaben: 0 $ – für kostenpflichtige Modelle wie GPT-4o/Claude bitte unter openrouter.ai/credits Guthaben aufladen).`,
+        };
+      }
+      const balStr = creditBalance !== null ? ` · Guthaben: $${creditBalance.toFixed(2)}` : '';
+      return {
+        ok: true,
+        paidReady: true,
+        freeReady: true,
+        latencyMs: Date.now() - started,
+        message: `OpenRouter aktiv${label}${balStr} · Free- und Bezahlmodelle bereit.`,
+      };
     }
 
     if (id === 'gemini') {
@@ -482,11 +599,52 @@ export async function testProviderConnection(provider) {
     if (id === 'openai') {
       const key = getSecret('openai');
       if (!key) return { ok: false, message: 'Kein OpenAI-API-Schlüssel hinterlegt.' };
-      const res = await timedFetch('https://api.openai.com/v1/models', {
-        headers: { Authorization: `Bearer ${key}` },
-      });
-      if (!res.ok) return { ok: false, message: `OpenAI meldet HTTP ${res.status} – bitte Schlüssel prüfen.` };
-      return { ok: true, latencyMs: Date.now() - started, message: 'OpenAI API verbunden und aktiv.' };
+      const testModel = process.env.MANUSCRIPT_OPENAI_MODEL || 'gpt-4o-mini';
+      // Perform a real minimal inference check so zero-quota keys (insufficient_quota) are caught immediately
+      const body = {
+        model: testModel,
+        messages: [{ role: 'user', content: 'OK' }],
+        max_tokens: 4,
+      };
+      const res = await timedFetch('https://api.openai.com/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${key}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(body),
+      }, 12000);
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        const errCode = String(data?.error?.code || '');
+        const errMsg = String(data?.error?.message || '');
+        if (res.status === 401 || /invalid_api_key|incorrect api key/i.test(errCode + errMsg)) {
+          return { ok: false, latencyMs: Date.now() - started, message: 'OpenAI API-Schlüssel ist ungültig oder widerrufen (HTTP 401). Bitte neuen Secret Key (sk-proj-...) erstellen.' };
+        }
+        if (res.status === 429 && (/insufficient_quota|exceeded your current quota|billing/i.test(errCode + errMsg))) {
+          return {
+            ok: false,
+            keyValid: true,
+            quotaExhausted: true,
+            latencyMs: Date.now() - started,
+            message: 'OpenAI-Schlüssel ist gültig, aber das API-Prepaid-Guthaben ist erschöpft (insufficient_quota). Ein ChatGPT-Plus-Abo deckt die API nicht ab – bitte unter platform.openai.com/settings/organization/billing Guthaben aufladen oder im Chat „OpenRouter Free“ wählen.',
+          };
+        }
+        if (res.status === 404 || /model_not_found|does not have access/i.test(errCode + errMsg)) {
+          return {
+            ok: false,
+            keyValid: true,
+            latencyMs: Date.now() - started,
+            message: `OpenAI-Schlüssel gültig, aber kein Zugriff auf Modell „${testModel}“ (${errMsg || `HTTP ${res.status}`}). Bitte im OpenAI-Projekt unter Limits/Models prüfen.`,
+          };
+        }
+        return {
+          ok: false,
+          latencyMs: Date.now() - started,
+          message: `OpenAI Antwort-Test fehlgeschlagen (HTTP ${res.status}): ${errMsg || 'Bitte Schlüssel und Abrechnung prüfen.'}`,
+        };
+      }
+      return { ok: true, latencyMs: Date.now() - started, message: `OpenAI API verbunden & antwortet einwandfrei (${testModel}).` };
     }
 
     if (id === 'claude' || id === 'anthropic') {
@@ -583,12 +741,19 @@ export async function testProviderConnection(provider) {
     }
 
     if (id === 'dropbox') {
-      const tok = getSecret('dropbox');
+      let tok = await ensureFreshCloudToken('dropbox');
       if (!tok) return { ok: false, message: 'Dropbox ist nicht verbunden.' };
-      const res = await timedFetch('https://api.dropboxapi.com/2/users/get_current_account', {
+      let res = await timedFetch('https://api.dropboxapi.com/2/users/get_current_account', {
         method: 'POST',
         headers: { Authorization: `Bearer ${tok}` },
       });
+      if (res.status === 401 && getSecret('dropbox_refresh_token')) {
+        tok = await ensureFreshCloudToken('dropbox', { forceRefresh: true });
+        res = await timedFetch('https://api.dropboxapi.com/2/users/get_current_account', {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${tok}` },
+        });
+      }
       if (!res.ok) return { ok: false, message: `Dropbox meldet HTTP ${res.status} – Token bitte prüfen.` };
       const data = await res.json().catch(() => ({}));
       const who = data?.email || data?.name?.display_name || '';
@@ -596,11 +761,17 @@ export async function testProviderConnection(provider) {
     }
 
     if (id === 'onedrive') {
-      const tok = getSecret('onedrive');
+      let tok = await ensureFreshCloudToken('onedrive');
       if (!tok) return { ok: false, message: 'Microsoft OneDrive ist nicht verbunden.' };
-      const res = await timedFetch('https://graph.microsoft.com/v1.0/me', {
+      let res = await timedFetch('https://graph.microsoft.com/v1.0/me', {
         headers: { Authorization: `Bearer ${tok}` },
       });
+      if (res.status === 401 && getSecret('onedrive_refresh_token')) {
+        tok = await ensureFreshCloudToken('onedrive', { forceRefresh: true });
+        res = await timedFetch('https://graph.microsoft.com/v1.0/me', {
+          headers: { Authorization: `Bearer ${tok}` },
+        });
+      }
       if (!res.ok) return { ok: false, message: `OneDrive meldet HTTP ${res.status} – Token bitte prüfen.` };
       const data = await res.json().catch(() => ({}));
       const who = data?.userPrincipalName || data?.displayName || '';
@@ -624,6 +795,22 @@ export async function testProviderConnection(provider) {
       return { ok: true, latencyMs: Date.now() - started, message: `Nextcloud / WebDAV erreichbar (${user}).` };
     }
 
+    if (id === 'turnitin' || id === 'ithenticate') {
+      return await testTurnitinConnection();
+    }
+
+    if (id === 'mendeley') {
+      const tok = getSecret('mendeley_token');
+      if (!tok) return { ok: false, message: 'Kein Mendeley Access-Token hinterlegt.' };
+      const res = await timedFetch('https://api.mendeley.com/profiles/me', {
+        headers: { Authorization: `Bearer ${tok}`, Accept: 'application/vnd.mendeley-profiles.1+json' },
+      });
+      if (!res.ok) return { ok: false, message: `Mendeley meldet HTTP ${res.status} – Access-Token bitte prüfen oder erneuern.` };
+      const prof = await res.json().catch(() => ({}));
+      const who = [prof.first_name, prof.last_name].filter(Boolean).join(' ') || prof.display_name || '';
+      return { ok: true, latencyMs: Date.now() - started, message: `Mendeley verbunden${who ? ` (${who})` : ''}.` };
+    }
+
     return { ok: false, message: 'Unbekannter Dienst.' };
   } catch (err) {
     return {
@@ -640,8 +827,8 @@ export async function buildConnectionsSummary(sourcePath, caps, origin = '') {
   const gdriveConfigured = fs.existsSync(path.join(ROOT, 'firebase-applet-config.json'));
   const cloudInfo = sourcePath ? getCloudInfo(projectKey(sourcePath)) : { target: null };
   const nextcloudConnected = Boolean(getSecret('nextcloud_url') && getSecret('nextcloud_user') && getSecret('nextcloud_password'));
-  const dropboxConnected = Boolean(getSecret('dropbox'));
-  const onedriveConnected = Boolean(getSecret('onedrive'));
+  const dropboxConnected = Boolean(getSecret('dropbox') || getSecret('dropbox_refresh_token'));
+  const onedriveConnected = Boolean(getSecret('onedrive') || getSecret('onedrive_refresh_token'));
   const folderConnected = Boolean(cloudInfo?.target?.folder);
 
   return {
@@ -673,6 +860,10 @@ export async function buildConnectionsSummary(sourcePath, caps, origin = '') {
         baseUrl: getSecret('llm_base_url') || '',
         model: getSecret('llm_model') || '',
       },
+      idealensLora: {
+        connected: Boolean(getSecret('idealens_lora_url') || process.env.IDEALENS_LORA_URL),
+        url: getSecret('idealens_lora_url') || process.env.IDEALENS_LORA_URL || '',
+      },
     },
     apps: {
       github: {
@@ -680,6 +871,8 @@ export async function buildConnectionsSummary(sourcePath, caps, origin = '') {
         account: gh.account || '',
         repository: gh.repository || '',
         oauthReady: Boolean(getOAuthClientCreds('github').clientId && getOAuthClientCreds('github').clientSecret),
+        hasClientId: Boolean(getOAuthClientCreds('github').clientId),
+        hasClientSecret: Boolean(getOAuthClientCreds('github').clientSecret),
         callbackUrl: callbackUrlFor('github', origin),
       },
       todoist: {
@@ -696,8 +889,29 @@ export async function buildConnectionsSummary(sourcePath, caps, origin = '') {
         connected: Boolean(getSecret('zotero_user') && getSecret('zotero_key')),
         userId: getSecret('zotero_user') || '',
       },
-      openalex: { connected: Boolean(getSecret('openalex')) },
-      scopus: { connected: Boolean(getSecret('scopus')) },
+      mendeley: {
+        connected: Boolean(getSecret('mendeley_token')),
+      },
+      openalex: {
+        connected: true,
+        free: true,
+        hasKey: Boolean(getSecret('openalex')),
+      },
+      scopus: {
+        connected: Boolean(getSecret('scopus')),
+        hasInstToken: Boolean(getSecret('elsevier_insttoken')),
+      },
+      springer: {
+        connected: Boolean(getSecret('springer')),
+      },
+      ieee: {
+        connected: Boolean(getSecret('ieee')),
+      },
+      turnitin: {
+        connected: isTurnitinConfigured(),
+        tenantUrl: getSecret('turnitin_url') || '',
+        integrationName: getSecret('turnitin_integration_name') || 'Manuskript-Editor',
+      },
     },
     cloud: {
       gdrive: {
@@ -740,6 +954,7 @@ export async function buildConnectionsSummary(sourcePath, caps, origin = '') {
       Boolean(getSecret('todoist')),
       Boolean(getSecret('slack')),
       Boolean(getSecret('zotero_user') && getSecret('zotero_key')),
+      isTurnitinConfigured(),
     ].filter(Boolean).length,
     connectedCloudCount: [onedriveConnected, dropboxConnected, nextcloudConnected, folderConnected].filter(Boolean).length,
   };

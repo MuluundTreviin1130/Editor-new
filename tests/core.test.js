@@ -33,8 +33,26 @@ import {
   loadDotEnv,
   getSecret,
   saveSecret,
+  reloadEncryptedSecretsForTest,
   parseArxivAtom,
+  PUBLISHER_FILTERS,
+  classifyJournalQuartile,
+  compileAdvancedLiteratureQuery,
 } from '../server/services.js';
+import {
+  resolveManuscriptContext,
+  parseManuscriptStructure,
+  latexMathToMathML,
+  buildAccessibleManuscriptHtml,
+} from '../server/context_engine.js';
+import {
+  parseRisEntries,
+  parseEnwEntries,
+  parseEndnoteXmlEntries,
+  importCitationManagerLibrary,
+  clearCitationManagerLibrary,
+  findMatchingCitations,
+} from '../server/citation_managers.js';
 import { analyzeAiLikelihoodLocal, humanizePassageLocal } from '../server/ai_detector.js';
 import {
   protectLatexTokens,
@@ -45,23 +63,74 @@ import {
   suggestOllamaContext,
   generateAuthoring,
   suggestContextSynonyms,
+  callOpenAiCompatible,
+  runPaperCritiqueAi,
+  answerHelpGuideQuestion,
 } from '../server/language.js';
 import {
   buildOAuthStart,
   handleOAuthCallback,
   resolvePublicAppUrl,
   buildConnectionsSummary,
+  ensureFreshCloudToken,
+  OPENROUTER_MODELS,
 } from '../server/oauth.js';
+import {
+  runOpenSciencePlagiarismCheck,
+  validateTurnitinTenantUrl,
+  testTurnitinConnection,
+  submitManuscriptToTurnitin,
+  getTurnitinSimilarityStatus,
+} from '../server/plagiarism.js';
+
+// Isolate tests from the user's real .manuscript-secrets.enc vault
+const TEST_SECRETS_VAULT = path.join(os.tmpdir(), `manuskript-test-secrets-${process.pid}.enc`);
+process.env.MANUSCRIPT_SECRETS_FILE = TEST_SECRETS_VAULT;
+reloadEncryptedSecretsForTest();
+process.on('exit', () => {
+  try {
+    if (fs.existsSync(TEST_SECRETS_VAULT)) fs.unlinkSync(TEST_SECRETS_VAULT);
+  } catch {}
+});
 import {
   TEMPLATES,
   detectDocumentColumns,
   setDocumentColumns,
   listDocumentFloats,
   setFloatSpan,
+  updateFloatSize,
+  applyTemplate,
+  detectActiveTemplateId,
   listTemplates,
   importTemplateBundle,
   createProjectFromTemplate,
 } from '../server/templates.js';
+import {
+  DEFAULT_ACADEMIC_STYLES,
+  listProjectStyles,
+  saveProjectStyle,
+  deleteProjectStyle,
+  buildProjectStylesCss,
+} from '../server/styles.js';
+import {
+  createSnapshot,
+  listSnapshots,
+  getSnapshotById,
+  runPreFlightCheck,
+} from '../server/snapshots.js';
+import {
+  PRICING_PLANS,
+  CREDIT_PACKS,
+  getBillingState,
+  setBillingPlan,
+  addCreditPack,
+  setMonthlyBudgetCap,
+  recordAiUsage,
+} from '../server/billing.js';
+import {
+  parseQuickTaskInput,
+  computeWordDiff,
+} from '../manuscript_workspace.mjs';
 import {
   applyRuleSet,
   deduplicateIssues,
@@ -93,6 +162,46 @@ import {
   PROJECTS_ROOT,
   ROOT,
 } from '../server/projects.js';
+import {
+  SUPPORTED_LANGUAGES,
+  getLanguagePack,
+} from '../server/locales.js';
+import {
+  importJournalGuidelinesZip,
+  listJournalGuidelines,
+  resolveJournalGuideline,
+  GUIDELINES_DIR,
+} from '../server/journal_guidelines.js';
+import {
+  runFullPreFlightReport,
+  runDoubleBlindCheck,
+  runDeterministicCodebaseAudit,
+} from '../server/preflight.js';
+import {
+  parseReviewerEmailLocal,
+  computeManuscriptDiff,
+  buildResponseLetterTex,
+  buildResponseLetterDocx,
+  buildTrackedChangesHtml,
+} from '../server/peer_review.js';
+import { getGitHubStatus } from '../server/integrations.js';
+import {
+  OFFICIAL_JOURNAL_PROFILES,
+  AI_DECLARATION_PRESETS,
+  evaluateOfficialProfile,
+} from '../server/official_guidelines_catalog.js';
+import { runManuscriptQualityAudit } from '../server/manuscript_qa.js';
+import {
+  buildSubmissionKit,
+  filterConflictedReviewers,
+  simulateReviewer2Local,
+  analyzeRebuttalToneLocal,
+} from '../server/submission_kit.js';
+import {
+  CLARITY_RULES,
+  CONSISTENCY_RULES,
+  findConsistencyIssuesInSource,
+} from '../manuscript_style_rules.mjs';
 
 test('security: assertPathWithin prevents directory traversal', () => {
   const base = '/tmp/sandbox/proj';
@@ -211,17 +320,20 @@ test('references: parseBibEntriesText and importRawBibtex import and deduplicate
   fs.rmSync(tmpDir, { recursive: true, force: true });
 });
 
-test('services: buildLiteratureLinks generates Google Scholar, Patents, Books, and OpenAlex URLs', () => {
+test('services: buildLiteratureLinks generates Google Scholar, publisher, eBook, and OpenAlex URLs without Patents', () => {
   const links = buildLiteratureLinks('district heating storage');
-  assert.equal(links.length, 4);
-  assert.equal(links[0].label, 'Google Scholar');
-  assert.match(links[0].url, /scholar\.google\.com\/scholar\?q=district%20heating%20storage/);
-  assert.equal(links[1].label, 'Google Patents');
-  assert.match(links[1].url, /patents\.google\.com\/\?q=district%20heating%20storage/);
-  assert.equal(links[2].label, 'Google Books');
-  assert.match(links[2].url, /google\.com\/search\?tbm=bks&q=district%20heating%20storage/);
-  assert.equal(links[3].label, 'OpenAlex Web');
-  assert.match(links[3].url, /openalex\.org\/works\?search=district%20heating%20storage/);
+  const byId = Object.fromEntries(links.map((l) => [l.id, l]));
+  assert.equal(links.length, 8);
+  assert.equal(byId.patents, undefined);
+  assert.equal(byId.scholar.label, 'Google Scholar');
+  assert.match(byId.scholar.url, /scholar\.google\.com\/scholar\?q=district%20heating%20storage/);
+  assert.match(byId.ieee_web.url, /ieeexplore\.ieee\.org/);
+  assert.match(byId.sciencedirect_web.url, /sciencedirect\.com/);
+  assert.match(byId.springer_web.url, /link\.springer\.com/);
+  assert.match(byId.wiley_web.url, /onlinelibrary\.wiley\.com/);
+  assert.match(byId.doab_web.url, /doabooks\.org/);
+  assert.match(byId.books.url, /google\.com\/search\?tbm=bks&q=district%20heating%20storage/);
+  assert.match(byId.openalex_web.url, /openalex\.org\/works\?search=district%20heating%20storage/);
 });
 
 test('language: protectLatexTokens, restoreLatexTokens, and chunkForTranslation preserve LaTeX anchors', () => {
@@ -855,12 +967,13 @@ test('ai_detector: flags cliché-heavy uniform text with calibrated confidence a
   assert.ok(aiLike.slice(p.start, p.end).length >= 20);
 });
 
-test('services: buildWebEngineLinks provides major search engines with encoded queries', () => {
+test('services: buildWebEngineLinks provides major web search engines and omits Google Scholar (literature-only)', () => {
   const links = buildWebEngineLinks('district heating vienna', 'de');
   const ids = links.map((l) => l.id);
-  for (const id of ['google', 'duckduckgo', 'bing', 'brave', 'ecosia', 'startpage', 'wikipedia', 'scholar']) {
+  for (const id of ['google', 'duckduckgo', 'bing', 'brave', 'ecosia', 'startpage', 'wikipedia']) {
     assert.ok(ids.includes(id), `Expected search engine link for ${id}`);
   }
+  assert.ok(!ids.includes('scholar'), 'Google Scholar must stay exclusively in Literature Search, not Webrecherche');
   const google = links.find((l) => l.id === 'google');
   assert.match(google.url, /^https:\/\/www\.google\.com\/search\?q=district%20heating%20vienna/);
 });
@@ -1283,6 +1396,1109 @@ ${para.repeat(6)}
     await closePdfBrowser();
   }
 });
+
+test('services: AES-256-GCM encrypted secret persistence survives reload', () => {
+  const key = 'github_client_id';
+  const prev = getSecret(key);
+  try {
+    saveSecret(key, 'ghs_super_secret_token_42');
+    assert.equal(getSecret(key), 'ghs_super_secret_token_42');
+    reloadEncryptedSecretsForTest();
+    assert.equal(getSecret(key), 'ghs_super_secret_token_42');
+  } finally {
+    saveSecret(key, prev || '');
+    reloadEncryptedSecretsForTest();
+  }
+});
+
+test('oauth & language: OpenRouter includes free/auto models and guards HTTP-200 error payloads', async () => {
+  assert.ok(OPENROUTER_MODELS.some((m) => m.id === 'openrouter:free'));
+  assert.ok(OPENROUTER_MODELS.some((m) => m.id === 'openrouter:auto'));
+
+  const prevEnv = {
+    LLM_BASE_URL: process.env.LLM_BASE_URL,
+    LLM_MODEL: process.env.LLM_MODEL,
+    LLM_API_KEY: process.env.LLM_API_KEY,
+  };
+  const server = http.createServer((req, res) => {
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ error: { code: 402, message: 'Insufficient credits on OpenRouter' } }));
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address();
+  try {
+    process.env.LLM_BASE_URL = `http://127.0.0.1:${port}/v1`;
+    process.env.LLM_MODEL = 'mock-or';
+    process.env.LLM_API_KEY = 'test-key';
+    await assert.rejects(
+      () => generateAuthoring({ feature: 'chat', model: 'custom', text: 'Hallo' }),
+      /Insufficient credits|Guthaben/i
+    );
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+    for (const [k, v] of Object.entries(prevEnv)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  }
+});
+
+test('templates: applyTemplate persists active template ID and updateFloatSize updates figures & tables for PDF', () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'manuscript-tpl-persist-'));
+  try {
+    const texPath = path.join(tmpDir, 'main.tex');
+    const baseSrc = '\\documentclass[preprint]{elsarticle}\n\\begin{document}\n\\section{Intro}\nText.\n\\end{document}\n';
+    fs.writeFileSync(texPath, baseSrc, 'utf8');
+
+    const applied = applyTemplate(texPath, baseSrc, 'ieee-journal');
+    assert.match(applied.text, /% manuscript-template-id:\s*ieee-journal/);
+    assert.equal(detectActiveTemplateId(texPath, applied.text), 'ieee-journal');
+    const listed = listTemplates(texPath, applied.text);
+    assert.equal(listed.activeTemplateId, 'ieee-journal');
+
+    const floatDoc = [
+      '\\documentclass[twocolumn]{IEEEtran}',
+      '\\begin{document}',
+      '\\begin{figure}[t]',
+      '\\includegraphics[width=0.90\\linewidth]{plot.png}',
+      '\\caption{Plot}',
+      '\\end{figure}',
+      '\\begin{table}[t]',
+      '\\caption{Metrics}',
+      '\\begin{tabular}{ll}A & B\\\\\\end{tabular}',
+      '\\end{table}',
+      '\\end{document}',
+    ].join('\n');
+
+    const figSized = updateFloatSize(floatDoc, { kind: 'figure', number: 1, width: 65, height: 6.5 });
+    assert.equal(figSized.changed, true);
+    assert.match(figSized.text, /width=0\.65\\linewidth/);
+    assert.match(figSized.text, /height=6\.5cm/);
+
+    const tabSized = updateFloatSize(figSized.text, { kind: 'table', number: 1, width: 80, fontSize: 'footnotesize', arraystretch: 1.25 });
+    assert.equal(tabSized.changed, true);
+    assert.match(tabSized.text, /\\footnotesize/);
+    assert.match(tabSized.text, /\\renewcommand\{\\arraystretch\}\{1\.25\}/);
+    assert.match(tabSized.text, /width=80/);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('styles & projection: 12+ academic Formatvorlagen CRUD, CSS generation, and word-p style metadata', () => {
+  assert.ok(DEFAULT_ACADEMIC_STYLES.length >= 12);
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'manuscript-styles-'));
+  try {
+    const texPath = path.join(tmpDir, 'main.tex');
+    fs.writeFileSync(texPath, '\\documentclass{article}\n\\begin{document}\nHi\n\\end{document}\n', 'utf8');
+
+    const initial = listProjectStyles(texPath);
+    assert.equal(initial.length, DEFAULT_ACADEMIC_STYLES.length);
+
+    const savedRes = saveProjectStyle(texPath, {
+      id: 'eigen-box',
+      name: 'Hervorhebung Box',
+      fontFamily: 'sans',
+      fontSizePt: 10.5,
+      bold: true,
+      border: 'box',
+      shading: '#eef6f4',
+    });
+    assert.ok(savedRes.styles.some((s) => s.id === 'eigen-box'));
+    const css = buildProjectStylesCss(savedRes.styles, '#word-prose');
+    assert.match(css, /data-word-style="eigen-box"/);
+    assert.match(css, /10\.5pt/);
+
+    const afterDel = deleteProjectStyle(texPath, 'eigen-box');
+    assert.ok(!afterDel.styles.some((s) => s.id === 'eigen-box'));
+
+    const styledDoc = '\\documentclass{article}\n\\begin{document}\n% word-p: align=justify, style=abstract\nSummary text here.\n\\end{document}\n';
+    const blocks = browserBlocks(styledDoc, {});
+    const prose = blocks.find((b) => b.kind === 'prose');
+    assert.equal(prose?.wordStyle, 'abstract');
+    assert.equal(prose?.align, 'justify');
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('snapshots & preflight: local snapshots deduplicate and pre-flight flags missing cites, broken refs & TODOs', () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'manuscript-snaps-'));
+  try {
+    const texPath = path.join(tmpDir, 'main.tex');
+    const v1 = '\\documentclass{article}\n\\begin{document}\n\\section{Intro}\nText v1.\n\\end{document}\n';
+    fs.writeFileSync(texPath, v1, 'utf8');
+
+    const s1 = createSnapshot(texPath, v1, { label: 'Initial', reason: 'auto' });
+    const s1Dup = createSnapshot(texPath, v1, { label: 'Duplicate', reason: 'auto' });
+    assert.equal(s1.created, true);
+    assert.equal(s1Dup.created, false);
+    assert.equal(s1.snapshot.id, s1Dup.snapshot.id);
+    const s2 = createSnapshot(texPath, v1 + '\n% more text\n', { label: 'Updated', reason: 'auto' });
+    assert.notEqual(s1.snapshot.id, s2.snapshot.id);
+    const listed = listSnapshots(texPath);
+    assert.equal(listed.length, 2);
+    assert.equal(getSnapshotById(texPath, s1.snapshot.id)?.text, v1);
+
+    const messyDoc = [
+      '\\documentclass{article}',
+      '\\begin{document}',
+      '\\begin{abstract}Short abstract.\\end{abstract}',
+      '\\section{Intro}',
+      'See \\cite{missingKey2026} and Figure~\\ref{fig:ghost}. TODO: finish results.',
+      '\\begin{figure}[t]\\includegraphics{chart.png}\\label{fig:orphan}\\end{figure}',
+      '\\end{document}',
+    ].join('\n');
+    const pf = runPreFlightCheck(messyDoc, ['known2025'], []);
+    assert.ok(pf.issues.some((i) => i.id.startsWith('cite-')));
+    assert.ok(pf.issues.some((i) => i.id.startsWith('ref-')));
+    assert.ok(pf.issues.some((i) => i.id.startsWith('cap-')));
+    assert.ok(pf.issues.some((i) => i.id.startsWith('unref-')));
+    assert.ok(pf.issues.some((i) => i.id.startsWith('todo-')));
+    assert.ok(pf.readinessScore < 100);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('billing: supports 4 plans incl. Pay-as-you-go, non-expiring credit packs, budget cap, and BYOK=0 credits', () => {
+  assert.equal(PRICING_PLANS.length, 4);
+  assert.ok(PRICING_PLANS.some((p) => p.id === 'payg' && p.priceMonthly === 0 && p.managedAiIncluded));
+  assert.ok(CREDIT_PACKS.length >= 3);
+
+  const prevState = getBillingState();
+  try {
+    setBillingPlan('payg', 'monthly');
+    const afterPack = addCreditPack('pack-500');
+    assert.ok(afterPack.packCreditsBalance >= 500);
+    setMonthlyBudgetCap(150);
+    assert.equal(getBillingState().monthlyCapCredits, 150);
+
+    const beforeByok = getBillingState().totalCredits;
+    const byokRes = recordAiUsage({ actionType: 'chat_standard', model: 'openai', byok: true });
+    assert.equal(byokRes.credits, 0);
+    assert.equal(getBillingState().totalCredits, beforeByok);
+
+    const managedRes = recordAiUsage({ actionType: 'chat_search', model: 'gemini', byok: false });
+    assert.equal(managedRes.credits, 4);
+    assert.equal(getBillingState().totalCredits, beforeByok - 4);
+  } finally {
+    setBillingPlan(prevState.planId, prevState.billingCycle || 'monthly');
+  }
+});
+
+test('workspace helpers: parseQuickTaskInput and computeWordDiff parse Todoist tokens and word diffs cleanly', () => {
+  const parsed = parseQuickTaskInput('Abb. 3 prüfen @Anna morgen !1 #Einreichung');
+  assert.equal(parsed.text, 'Abb. 3 prüfen');
+  assert.equal(parsed.assignee, 'Anna');
+  assert.equal(parsed.priority, 1);
+  assert.equal(parsed.milestone, 'submission');
+  assert.match(parsed.dueDate, /^\d{4}-\d{2}-\d{2}$/);
+
+  const diff = computeWordDiff('Das alte Modell liefert gute Werte.', 'Das neue Modell liefert sehr gute Werte.');
+  assert.ok(diff.some((p) => p.type === 'del' && p.text === 'alte'));
+  assert.ok(diff.some((p) => p.type === 'ins' && p.text === 'neue'));
+  assert.ok(diff.some((p) => p.type === 'ins' && p.text === 'sehr'));
+});
+
+test('locales: supports 41 world languages including European, Asian, African, Americas, and RTL languages', () => {
+  assert.equal(SUPPORTED_LANGUAGES.length, 41);
+  for (const rtlCode of ['ar', 'he', 'fa']) {
+    const pack = getLanguagePack(rtlCode);
+    assert.equal(pack.dir, 'rtl', `${rtlCode} must declare dir=rtl`);
+    assert.ok(pack.strings.tab_review && pack.strings.btn_preflight);
+  }
+  const zh = getLanguagePack('zh-CN');
+  assert.equal(zh.dir, 'ltr');
+  assert.equal(zh.strings.mode_peer_review, '同行评审');
+  const ja = getLanguagePack('ja');
+  assert.equal(ja.strings.btn_preflight, '投稿前チェック');
+  const ko = getLanguagePack('ko');
+  assert.equal(ko.strings.tab_review, '검토');
+});
+
+test('journal_guidelines: imports publisher/journal ZIP archive and resolves matching journal checklist', async () => {
+  const zip = new JSZip();
+  zip.file(
+    'Elsevier/Applied Energy/checklist.md',
+    '# Applied Energy Author Checklist\n- Include Highlights (3-5 bullet points, max 85 chars)\n- Graphical abstract recommended\n- CRediT authorship contribution statement required\n- Word limit: max 8000 words\n'
+  );
+  zip.file(
+    'IEEE/IEEE Transactions on Power Systems/guidelines.json',
+    JSON.stringify({
+      publisher: 'IEEE',
+      journal: 'IEEE Transactions on Power Systems',
+      checklist: ['Use IEEEtran two-column format', 'Include IEEE Keywords', 'Abstract max 250 words'],
+      limits: { abstractMaxWords: 250, maxPages: 10 },
+    })
+  );
+  const buf = await zip.generateAsync({ type: 'nodebuffer' });
+  const imported = await importJournalGuidelinesZip({ buffer: buf, filename: 'test-publisher-kit.zip' });
+  assert.equal(imported.ok, true);
+  assert.ok(imported.importedCount >= 2);
+
+  try {
+    const listed = listJournalGuidelines();
+    assert.ok(listed.journals.some((j) => j.imported && /Applied Energy/i.test(j.journal)));
+    const resolved = resolveJournalGuideline({
+      publisher: 'Elsevier',
+      templateId: 'Applied Energy',
+      docclassName: 'elsarticle',
+    });
+    assert.ok(resolved);
+    assert.match(resolved.journal, /Applied Energy/i);
+    assert.ok(resolved.checklist.length >= 3);
+  } finally {
+    // Clean up test-imported journal profiles
+    const idxPath = path.join(GUIDELINES_DIR, 'index.json');
+    if (fs.existsSync(idxPath)) {
+      const idx = JSON.parse(fs.readFileSync(idxPath, 'utf8'));
+      const testIds = new Set((imported.journals || []).map((j) => j.id));
+      for (const id of testIds) {
+        const tf = path.join(GUIDELINES_DIR, `${id}.txt`);
+        if (fs.existsSync(tf)) fs.rmSync(tf, { force: true });
+      }
+      idx.journals = (idx.journals || []).filter((x) => !testIds.has(x.id));
+      fs.writeFileSync(idxPath, JSON.stringify(idx, null, 2), 'utf8');
+    }
+  }
+});
+
+test('preflight: 7-pillar report, double-blind check, and deterministic codebase/results audit detect discrepancies', () => {
+  const tex = [
+    '\\documentclass{elsarticle}',
+    '\\journal{Applied Energy}',
+    '\\author{Jane Doe}',
+    '\\affiliation{TU Wien}',
+    '\\begin{document}',
+    '\\begin{abstract}',
+    'Our system reduces peak load by 24.5% across 1200 households (p = 0.012).',
+    '\\end{abstract}',
+    '\\section{Introduction}',
+    'In our previous work (Doe et al., 2024), we published code at https://github.com/janedoe/energy-model.',
+    '\\section{Results}',
+    'Total cost reduction reached 31.8% with RMSE = 0.421.',
+    '\\section{Data Availability}',
+    'Code is available upon request.',
+    '\\end{document}',
+  ].join('\n');
+
+  const blind = runDoubleBlindCheck(tex);
+  assert.ok(blind.errors >= 1, 'Expected author/affiliation leak in Double-Blind check');
+  assert.ok(blind.warnings >= 1, 'Expected self-citation/GitHub URL leak in Double-Blind check');
+
+  const full = runFullPreFlightReport({
+    sourceText: tex,
+    reviewData: {
+      notes: [{ id: 'n1', quote: 'Check peak load', text: 'Verify 24.5%', resolved: false }],
+      tasks: [{ id: 't1', text: 'Update Table 2', done: false }],
+      changes: [],
+    },
+  });
+  assert.equal(full.pillars.teamGate.openNotesCount, 1);
+  assert.equal(full.pillars.teamGate.openTasksCount, 1);
+  assert.ok(full.pillars.mandatory.sections.length >= 4);
+
+  const audit = runDeterministicCodebaseAudit(tex, [
+    {
+      path: 'results/summary.json',
+      content: JSON.stringify({ peak_load_reduction_pct: 24.5, total_cost_reduction_pct: 28.1, rmse: 0.421 }),
+    },
+  ]);
+  assert.ok(audit.matches >= 2, 'Expected 24.5 and 0.421 to match codebase results');
+  assert.ok(audit.findings.some((f) => f.status === 'unverified' && String(f.repoValue).includes('28.1')));
+});
+
+test('peer_review: parses reviewer emails, computes tracked-changes diff, and exports .tex, .docx, and HTML', async () => {
+  const email = `Decision: Major Revision
+
+Editor Comments:
+1. Please shorten the abstract to under 200 words and verify all table units.
+
+Reviewer #1:
+Major Comment 1: The sensitivity analysis for winter peak prices is missing. Please add a scenario.
+Minor Comment 2: Fix typo in Section 3 regarding district heating efficiency.
+
+Reviewer #2:
+1. Clarify the objective function constraints in Equation 2.`;
+
+  const items = parseReviewerEmailLocal(email);
+  assert.ok(items.length >= 4, `Expected at least 4 parsed reviewer items, got ${items.length}`);
+  assert.ok(items.some((i) => i.code.startsWith('E')));
+  assert.ok(items.some((i) => i.code.startsWith('R1.') && i.severity === 'major'));
+  assert.ok(items.some((i) => i.code.startsWith('R2.')));
+
+  const oldText = '\\section{Results}\nPeak load dropped by 18% in winter.\n\nOld conclusion.';
+  const newText = '\\section{Results}\nPeak load dropped by 24% in winter after storage expansion.\n\nOld conclusion.';
+  const diff = computeManuscriptDiff(oldText, newText);
+  assert.equal(diff.changedParagraphs, 1);
+  assert.ok(diff.addedWords >= 3);
+  assert.ok(diff.removedWords >= 1);
+
+  const round = {
+    label: 'Runde 1 – Major Revision',
+    items: items.map((it) => ({ ...it, response: 'Thank you for this helpful comment. We updated Section 4 accordingly.', status: 'answered' })),
+  };
+  const texOut = buildResponseLetterTex(round, { manuscriptTitle: 'Urban Multi-Energy Storage' });
+  assert.match(texOut, /\\documentclass/);
+  assert.match(texOut, /Point-by-Point Response to Reviewers/);
+
+  const docxBuf = await buildResponseLetterDocx(round, { manuscriptTitle: 'Urban Multi-Energy Storage' });
+  assert.ok(Buffer.isBuffer(docxBuf) && docxBuf.length > 1000);
+  const zip = await JSZip.loadAsync(docxBuf);
+  assert.ok(zip.file('word/document.xml'));
+
+  const htmlDiff = buildTrackedChangesHtml(round, oldText, newText, { manuscriptTitle: 'Urban Multi-Energy Storage' });
+  assert.match(htmlDiff, /<ins\b/);
+  assert.match(htmlDiff, /<del\b/);
+});
+
+test('services: encrypted secrets survive GEMINI_API_KEY rotation and merge concurrent writes without clobbering', () => {
+  const prevGemini = process.env.GEMINI_API_KEY;
+  try {
+    delete process.env.GEMINI_API_KEY;
+    saveSecret('openrouter', 'sk-or-v1-stable-test-key');
+    saveSecret('github', 'ghp_stable_test_token');
+
+    // Simulate environment change (e.g., GEMINI_API_KEY injected later on restart)
+    process.env.GEMINI_API_KEY = 'AIzaSimulatedChangedEnvKey12345';
+    reloadEncryptedSecretsForTest();
+
+    assert.equal(getSecret('openrouter'), 'sk-or-v1-stable-test-key');
+    assert.equal(getSecret('github'), 'ghp_stable_test_token');
+
+    // Disconnecting one provider must NOT wipe other saved providers
+    saveSecret('github', '');
+    reloadEncryptedSecretsForTest();
+    assert.equal(getSecret('github'), '');
+    assert.equal(getSecret('openrouter'), 'sk-or-v1-stable-test-key');
+  } finally {
+    saveSecret('openrouter', '');
+    saveSecret('github', '');
+    if (prevGemini === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = prevGemini;
+  }
+});
+
+test('language: callOpenAiCompatible retries without response_format when provider rejects json_object', async () => {
+  const seenBodies = [];
+  const server = http.createServer((req, res) => {
+    let raw = '';
+    req.on('data', (c) => { raw += c; });
+    req.on('end', () => {
+      const body = JSON.parse(raw || '{}');
+      seenBodies.push(body);
+      if (body.response_format) {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: { message: 'response_format json_object is not supported by this model' } }));
+        return;
+      }
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({
+        model: 'mock/free-model',
+        choices: [{ message: { content: '```json\n{"concise":"Shorter sentence.","plain":"Clearer sentence.","academic":"Scholarly sentence."}\n```' } }],
+        usage: { total_tokens: 42 },
+      }));
+    });
+  });
+
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address();
+  try {
+    const out = await callOpenAiCompatible({
+      url: `http://127.0.0.1:${port}/v1/chat/completions`,
+      apiKey: 'test-key',
+      model: 'mock/free-model',
+      system: 'Return JSON only.',
+      prompt: 'Rewrite sentence.',
+      jsonMode: true,
+    });
+    assert.equal(seenBodies.length, 2, 'Expected initial json_object request + automatic retry without response_format');
+    assert.ok(seenBodies[0].response_format, 'First attempt should include response_format');
+    assert.equal(seenBodies[1].response_format, undefined, 'Retry attempt should omit response_format');
+    const parsed = extractJson(out.text);
+    assert.equal(parsed.concise, 'Shorter sentence.');
+    assert.equal(parsed.academic, 'Scholarly sentence.');
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+test('language: runPaperCritiqueAi and style rewrite work via OpenAI-compatible provider without GEMINI_API_KEY', async () => {
+  const prevGemini = process.env.GEMINI_API_KEY;
+  delete process.env.GEMINI_API_KEY;
+
+  const server = http.createServer((req, res) => {
+    let raw = '';
+    req.on('data', (c) => { raw += c; });
+    req.on('end', () => {
+      const body = JSON.parse(raw || '{}');
+      const sys = body.messages?.[0]?.content || '';
+      if (sys.includes('overallDecision')) {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({
+          model: 'mock-reviewer-v1',
+          choices: [{
+            message: {
+              content: JSON.stringify({
+                overallDecision: 'minor_revision',
+                executiveSummary: 'Solides Manuskript mit klarer Methodik und kleinem Verbesserungsbedarf.',
+                dimensions: {
+                  writingStyle: { score: 8, verdict: 'Präziser akademischer Stil.', improvements: ['Lange Schachtelsätze kürzen.'] },
+                  structure: { score: 9, verdict: 'Klare IMRaD-Struktur.', improvements: [] },
+                  goldenThread: { score: 8, verdict: 'Roter Faden nachvollziehbar.', improvements: ['Hypothesen in der Diskussion spiegeln.'] },
+                  literature: { score: 7, verdict: 'Aktuelle Quellen vorhanden.', improvements: ['Neuere Vergleichsstudien ergänzen.'] },
+                  methodology: { score: 8, verdict: 'Reproduzierbar beschrieben.', improvements: [] },
+                },
+                strengths: ['Transparente Evaluation'],
+                findings: [{ dimension: 'writingStyle', severity: 'minor', title: 'Satzlänge', detail: 'Satz teilen.', quote: 'The thermal energy system' }],
+                likelyReviewerObjections: ['Sensitivitätsanalyse der Parameter ergänzen.'],
+              }),
+            },
+          }],
+        }));
+        return;
+      }
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({
+        model: 'mock-style-v1',
+        choices: [{
+          message: {
+            content: JSON.stringify({
+              concise: 'The system reduces peak load by 18% \\cite{smith2024}.',
+              plain: 'This method cuts peak demand by 18% \\cite{smith2024}.',
+              academic: 'The proposed framework achieves an 18% peak-load reduction \\cite{smith2024}.',
+            }),
+          },
+        }],
+      }));
+    });
+  });
+
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address();
+  try {
+    saveSecret('llm_base_url', `http://127.0.0.1:${port}/v1`);
+    saveSecret('llm_model', 'mock-reviewer-v1');
+    saveSecret('llm_api_key', 'mock-key');
+
+    const critique = await runPaperCritiqueAi({
+      manuscriptText: '\\section{Introduction}\nThe thermal energy system improves district heating flexibility significantly over baseline operations across 24 urban clusters.',
+      bibKeys: ['smith2024'],
+      journalName: 'Applied Energy',
+      language: 'de',
+      model: 'custom',
+    });
+    assert.equal(critique.overallDecision, 'minor_revision');
+    assert.equal(critique.dimensions.writingStyle.score, 8);
+    assert.equal(critique.dimensions.goldenThread.score, 8);
+    assert.equal(critique.findings.length, 1);
+
+    const styleOut = await generateAuthoring({
+      feature: 'style',
+      model: 'custom',
+      text: 'The thermal energy system reduces peak load by 18% \\cite{smith2024} across all tested winter scenarios.',
+    });
+    assert.match(styleOut.concise, /18%/);
+    assert.match(styleOut.academic, /\\cite\{smith2024\}/);
+  } finally {
+    saveSecret('llm_base_url', '');
+    saveSecret('llm_model', '');
+    saveSecret('llm_api_key', '');
+    if (prevGemini !== undefined) process.env.GEMINI_API_KEY = prevGemini;
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+test('oauth: ensureFreshCloudToken returns stored access token when not expired', async () => {
+  try {
+    saveSecret('dropbox', 'sl.valid-token-123');
+    saveSecret('dropbox_expires_at', String(Date.now() + 3_600_000));
+    const tok = await ensureFreshCloudToken('dropbox');
+    assert.equal(tok, 'sl.valid-token-123');
+  } finally {
+    saveSecret('dropbox', '');
+    saveSecret('dropbox_expires_at', '');
+  }
+});
+
+test('plagiarism: Open-Science check detects verbatim literature matches, uncited status, and self-plagiarism', async () => {
+  const manuscript = [
+    '\\begin{document}',
+    '\\section{Introduction}',
+    'Distributed thermal energy storage systems substantially reduce winter peak electricity demand across European district heating networks.',
+    '\\section{Methods}',
+    'We evaluate a multi-objective optimization framework combining seasonal borehole storage with heat pump dispatch under hourly tariff constraints.',
+    '\\section{Discussion}',
+    'Distributed thermal energy storage systems substantially reduce winter peak electricity demand across European district heating networks.',
+    '\\end{document}',
+  ].join('\n\n');
+
+  const priorDraft =
+    'We evaluate a multi-objective optimization framework combining seasonal borehole storage with heat pump dispatch under hourly tariff constraints in urban districts.';
+
+  const mockFetch = async (url) => {
+    const s = String(url);
+    if (s.includes('api.openalex.org')) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          results: [
+            {
+              id: 'https://openalex.org/W123456',
+              doi: 'https://doi.org/10.1016/j.apenergy.2024.0001',
+              display_name: 'Thermal storage flexibility in European district heating',
+              publication_year: 2024,
+              authorships: [{ author: { display_name: 'A. Mueller' } }],
+              abstract_inverted_index: {
+                Distributed: [0],
+                thermal: [1],
+                energy: [2],
+                storage: [3],
+                systems: [4],
+                substantially: [5],
+                reduce: [6],
+                winter: [7],
+                peak: [8],
+                electricity: [9],
+                demand: [10],
+                across: [11],
+                European: [12],
+                district: [13],
+                heating: [14],
+                networks: [15],
+              },
+            },
+          ],
+        }),
+      };
+    }
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({ resultList: { result: [] }, message: { items: [] } }),
+      text: async () => '<feed></feed>',
+    };
+  };
+
+  const report = await runOpenSciencePlagiarismCheck({
+    sourceText: manuscript,
+    referenceText: priorDraft,
+    checkOpenScience: true,
+    checkSelfOverlap: true,
+    fetchImpl: mockFetch,
+  });
+
+  assert.equal(report.engine, 'open-science');
+  assert.ok(report.overallSimilarityPercent > 0, 'Expected non-zero overall similarity');
+  assert.ok(report.externalSimilarityPercent > 0, 'Expected external literature overlap');
+  assert.ok(report.selfSimilarityPercent > 0, 'Expected prior-draft self-plagiarism overlap');
+  assert.ok(report.uncitedMatchesCount >= 1, 'Expected uncited literature match warning');
+  assert.ok(report.matches.some((m) => m.sourceType === 'literature' && m.doi === '10.1016/j.apenergy.2024.0001'));
+  assert.ok(report.matches.some((m) => m.sourceType === 'self_draft'));
+  assert.ok(!report.matches.some((m) => m.sourceType === 'internal_repeat'), 'Same-manuscript repetitions must not be flagged as plagiarism');
+
+  // Repeating identical sentences inside the SAME manuscript alone must return 0% similarity
+  const sameDocOnly = await runOpenSciencePlagiarismCheck({
+    sourceText: [
+      '\\begin{document}',
+      'Our experimental protocol evaluates decentralized thermal storage units under realistic winter load profiles across five European districts.',
+      'In the discussion section we reiterate our main experimental findings clearly for the reader.',
+      'Our experimental protocol evaluates decentralized thermal storage units under realistic winter load profiles across five European districts.',
+      '\\end{document}',
+    ].join('\n\n'),
+    referenceText: '',
+    checkOpenScience: false,
+    checkSelfOverlap: true,
+  });
+  assert.equal(sameDocOnly.matches.length, 0);
+  assert.equal(sameDocOnly.overallSimilarityPercent, 0);
+});
+
+test('plagiarism: Turnitin Core API validates official tenant domains and completes submit + status flow', async () => {
+  assert.equal(validateTurnitinTenantUrl('https://tu-wien.turnitin.com/api/v1'), 'https://tu-wien.turnitin.com');
+  assert.equal(validateTurnitinTenantUrl('https://publisher.ithenticate.com/api'), 'https://publisher.ithenticate.com');
+  assert.throws(() => validateTurnitinTenantUrl('https://evil.example.org/api'), /offizielle Domain/i);
+  assert.throws(() => validateTurnitinTenantUrl('http://127.0.0.1:8080'), /https:\/\//i);
+  assert.throws(() => saveSecret('turnitin_url', 'https://not-turnitin.example.com'), /turnitin\.com/i);
+
+  const calls = [];
+  const mockFetch = async (url, opts = {}) => {
+    calls.push({ url: String(url), method: opts.method || 'GET' });
+    if (String(url).endsWith('/api/v1/features-enabled')) {
+      return { ok: true, status: 200, json: async () => ({ similarity: { enabled: true } }) };
+    }
+    if (String(url).endsWith('/api/v1/submissions') && opts.method === 'POST') {
+      return { ok: true, status: 201, json: async () => ({ id: 'sub-987654' }) };
+    }
+    if (String(url).endsWith('/api/v1/submissions/sub-987654/original') && opts.method === 'PUT') {
+      return { ok: true, status: 200, text: async () => '' };
+    }
+    if (String(url).endsWith('/api/v1/submissions/sub-987654/similarity') && opts.method === 'PUT') {
+      return { ok: true, status: 202, text: async () => '' };
+    }
+    if (String(url).endsWith('/api/v1/submissions/sub-987654/similarity')) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          status: 'COMPLETE',
+          overall_match_percentage: 14,
+          internet_match_percentage: 6,
+          publication_match_percentage: 11,
+          submitted_works_match_percentage: 2,
+          top_matches: [{ name: 'Applied Energy (2024)', percentage: 8, matched_word_count_total: 120, source_type: 'PUBLICATION' }],
+        }),
+      };
+    }
+    if (String(url).endsWith('/api/v1/submissions/sub-987654/viewer-url')) {
+      return { ok: true, status: 200, json: async () => ({ viewer_url: 'https://tu-wien.turnitin.com/viewer/sub-987654' }) };
+    }
+    return { ok: false, status: 404, text: async () => 'not found' };
+  };
+
+  try {
+    saveSecret('turnitin_url', 'https://tu-wien.turnitin.com');
+    saveSecret('turnitin_key', 'tca-secret-token-xyz');
+
+    const conn = await testTurnitinConnection({ fetchImpl: mockFetch });
+    assert.equal(conn.ok, true);
+
+    const submitted = await submitManuscriptToTurnitin({
+      sourceText: '\\begin{document}This scientific manuscript investigates renewable thermal storage systems and hourly optimization across European cities in rigorous detail.\\end{document}',
+      title: 'Thermal Storage Study',
+      addToIndex: false,
+      fetchImpl: mockFetch,
+    });
+    assert.equal(submitted.submissionId, 'sub-987654');
+    assert.equal(submitted.addToIndex, false);
+
+    const status = await getTurnitinSimilarityStatus({ submissionId: 'sub-987654', fetchImpl: mockFetch });
+    assert.equal(status.ready, true);
+    assert.equal(status.overallMatchPercentage, 14);
+    assert.equal(status.viewerUrl, 'https://tu-wien.turnitin.com/viewer/sub-987654');
+    assert.equal(status.topMatches.length, 1);
+  } finally {
+    saveSecret('turnitin_url', '');
+    saveSecret('turnitin_key', '');
+  }
+});
+
+test('services: OpenAI saveSecret rejects Tracking IDs (key_...) and masked previews (sk-...XXXX)', () => {
+  assert.throws(
+    () => saveSecret('openai', 'key_qoZqf1idsmR172rs'),
+    /Tracking-ID|sk-/i
+  );
+  assert.throws(
+    () => saveSecret('openai', 'sk-...XXMA'),
+    /gekürzte Vorschau|vollständig/i
+  );
+  try {
+    saveSecret('openai', 'sk-proj-testValidKeyValue1234567890');
+    assert.equal(getSecret('openai'), 'sk-proj-testValidKeyValue1234567890');
+  } finally {
+    saveSecret('openai', '');
+  }
+});
+
+test('services: buildLiteratureLinks omits Patents and includes IEEE, ScienceDirect, Springer, Wiley & DOAB eBooks', () => {
+  const links = buildLiteratureLinks('thermal energy storage');
+  const byId = Object.fromEntries(links.map((l) => [l.id, l.url]));
+  assert.equal(byId.patents, undefined, 'Patents link must be removed');
+  assert.ok(!links.some((l) => /patent/i.test(`${l.id} ${l.label} ${l.url}`)), 'No patent portals should appear');
+  assert.match(byId.ieee_web || '', /ieeexplore\.ieee\.org/);
+  assert.match(byId.sciencedirect_web || '', /sciencedirect\.com/);
+  assert.match(byId.springer_web || '', /link\.springer\.com/);
+  assert.match(byId.wiley_web || '', /onlinelibrary\.wiley\.com/);
+  assert.match(byId.doab_web || '', /doabooks\.org/);
+  assert.match(byId.openalex_web || '', /openalex\.org/);
+});
+
+test('styles: buildProjectStylesCss binds neutral inks & light shadings to theme CSS variables for Dark Mode readability', () => {
+  const css = buildProjectStylesCss(DEFAULT_ACADEMIC_STYLES);
+  assert.match(css, /color:var\(--doc-ink,/, 'Neutral dark ink must bind to --doc-ink');
+  assert.match(css, /color:var\(--doc-muted,/, 'Neutral muted ink must bind to --doc-muted');
+  assert.match(css, /background-color:var\(--doc-shading,/, 'Neutral light shading must bind to --doc-shading');
+});
+
+test('integrations: getGitHubStatus keeps connected state across transient network failures and only disconnects on 401', async () => {
+  const origFetch = globalThis.fetch;
+  try {
+    saveSecret('github', 'ghp_testPersistentTokenValue1234567890');
+
+    // Transient network failure must NOT drop the connected state
+    globalThis.fetch = async () => {
+      throw new Error('fetch failed: ECONNRESET');
+    };
+    const transient = await getGitHubStatus(null);
+    assert.equal(transient.connected, true);
+    assert.equal(transient.logged_in, true);
+    assert.equal(transient.degraded, true);
+
+    // Explicit HTTP 401 (revoked/invalid token) must disconnect
+    globalThis.fetch = async () => ({
+      ok: false,
+      status: 401,
+      json: async () => ({ message: 'Bad credentials' }),
+    });
+    const revoked = await getGitHubStatus(null);
+    assert.equal(revoked.connected, false);
+    assert.equal(revoked.logged_in, false);
+  } finally {
+    globalThis.fetch = origFetch;
+    saveSecret('github', '');
+  }
+});
+
+test('context_engine: covers all 7 manuscript context cases including cross-project, Map-Reduce, live edits, and opt-in privacy', () => {
+  const shortDoc = [
+    '\\documentclass{article}',
+    '\\title{Urban District Heating}',
+    '\\begin{document}',
+    '\\section{Introduction}',
+    'First paragraph explains the live unsaved heat pump coupling hypothesis.',
+    '\\section{Methods}',
+    'Second section defines the hourly MILP dispatch model.',
+    '\\end{document}',
+  ].join('\n');
+
+  // 1. Short manuscript -> full text with section/paragraph anchors
+  const ctxFull = resolveManuscriptContext({
+    mode: 'full',
+    sourceText: shortDoc,
+    projectId: 'projA',
+    projectName: 'District Heating',
+  });
+  assert.equal(ctxFull.mode, 'full');
+  assert.match(ctxFull.contextText, /\[S1\.P1\]/);
+  assert.match(ctxFull.contextText, /\[S2\.P1\]/);
+  assert.ok(ctxFull.anchors.length >= 2);
+
+  // 2. Selected passage with surrounding paragraph
+  const selStart = shortDoc.indexOf('live unsaved');
+  const selText = 'live unsaved heat pump coupling hypothesis';
+  const ctxSel = resolveManuscriptContext({
+    mode: 'selection',
+    sourceText: shortDoc,
+    selection: { text: selText, start: selStart, end: selStart + selText.length },
+    projectId: 'projA',
+    projectName: 'District Heating',
+  });
+  assert.equal(ctxSel.mode, 'selection');
+  assert.match(ctxSel.contextText, /live unsaved heat pump coupling hypothesis/);
+
+  // 3. Chat-only sends zero manuscript context
+  const ctxNone = resolveManuscriptContext({
+    mode: 'chat_only',
+    sourceText: shortDoc,
+    projectId: 'projA',
+  });
+  assert.equal(ctxNone.contextText, '');
+  assert.equal(ctxNone.anchors.length, 0);
+
+  // 4. Cross-project context includes additional projects with [P2:S1.P1] anchors
+  const secondDoc = '\\section{Results}\nCross-project thermal storage saved 18 percent peak load.';
+  const ctxCross = resolveManuscriptContext({
+    mode: 'cross_project',
+    sourceText: shortDoc,
+    projectId: 'projA',
+    projectName: 'District Heating',
+    extraProjects: [{ id: 'projB', name: 'Storage Study', sourceText: secondDoc }],
+  });
+  assert.equal(ctxCross.mode, 'cross_project');
+  assert.match(ctxCross.contextText, /\[P2:S1\.P1\]/);
+  assert.match(ctxCross.contextText, /Cross-project thermal storage/);
+  assert.ok(ctxCross.anchors.some((a) => a.projectId === 'projB'));
+
+  // 5. Large manuscript triggers Map-Reduce chunking when exceeding budget
+  const bigSections = Array.from({ length: 18 }, (_, i) =>
+    `\\section{Chapter ${i + 1}}\n` + `Detailed technical observation number ${i + 1} `.repeat(120)
+  ).join('\n\n');
+  const ctxBig = resolveManuscriptContext({
+    mode: 'full',
+    sourceText: bigSections,
+    budgetOverride: 3500,
+    projectId: 'projBig',
+  });
+  assert.equal(ctxBig.requiresMapReduce, true);
+  assert.ok(ctxBig.chunks.length >= 2);
+
+  // 6. Opt-in privacy: comments & attachments omitted by default, included only when opted in
+  const ctxPrivDefault = resolveManuscriptContext({
+    mode: 'full',
+    sourceText: shortDoc,
+    commentsText: 'Reviewer: Private internal note',
+    attachmentsText: 'Confidential appendix table',
+  });
+  assert.doesNotMatch(ctxPrivDefault.contextText, /Private internal note/);
+  assert.doesNotMatch(ctxPrivDefault.contextText, /Confidential appendix table/);
+
+  const ctxPrivOptIn = resolveManuscriptContext({
+    mode: 'full',
+    sourceText: shortDoc,
+    includeComments: true,
+    includeAttachments: true,
+    commentsText: 'Reviewer: Private internal note',
+    attachmentsText: 'Confidential appendix table',
+  });
+  assert.match(ctxPrivOptIn.contextText, /Private internal note/);
+  assert.match(ctxPrivOptIn.contextText, /Confidential appendix table/);
+});
+
+test('services: direct publisher filters, Q1-Q4 quartile classifier, and 3-tab advanced literature query compiler', () => {
+  assert.equal(PUBLISHER_FILTERS.ieee.openAlexHost, 'P4310319808');
+  assert.equal(PUBLISHER_FILTERS.ieee.crossrefPrefix, '10.1109');
+  assert.equal(PUBLISHER_FILTERS.sciencedirect.crossrefPrefix, '10.1016');
+  assert.equal(PUBLISHER_FILTERS.springer.crossrefPrefix, '10.1007');
+  assert.equal(PUBLISHER_FILTERS.wiley.crossrefPrefix, '10.1002');
+
+  assert.equal(classifyJournalQuartile({ meanCitedness2yr: 6.4, hIndex: 120 }).quartile, 'Q1');
+  assert.equal(classifyJournalQuartile({ meanCitedness2yr: 2.5, hIndex: 45 }).quartile, 'Q2');
+  assert.equal(classifyJournalQuartile({ meanCitedness2yr: 1.1, hIndex: 18 }).quartile, 'Q3');
+  assert.equal(classifyJournalQuartile({ meanCitedness2yr: 0.2, hIndex: 4 }).quartile, 'Q4');
+
+  const compiledRows = compileAdvancedLiteratureQuery('', {
+    advancedMode: 'advanced',
+    clauses: [
+      { op: 'AND', term: 'energy transition', field: 'title' },
+      { op: 'AND', term: 'Müller', field: 'author' },
+    ],
+  });
+  assert.match(compiledRows.effectiveQuery, /energy transition/);
+  assert.ok(compiledRows.fieldConstraints.some((fc) => fc.field === 'author' && fc.term === 'müller'));
+
+  const compiledCmd = compileAdvancedLiteratureQuery('', {
+    advancedMode: 'command',
+    commandQuery: '"Document Title":"heat pump" AND "Author":Smith',
+  });
+  assert.match(compiledCmd.effectiveQuery, /heat pump/);
+
+  const compiledCite = compileAdvancedLiteratureQuery('', {
+    advancedMode: 'citation',
+    citation: { doi: '10.1109/TPWRS.2024.123456', pubTitle: 'IEEE Trans Power Systems', year: 2024 },
+  });
+  assert.equal(compiledCite.citationDoi, '10.1109/TPWRS.2024.123456');
+  assert.equal(compiledCite.citationYear, 2024);
+});
+
+test('citation_managers: parses RIS, EndNote ENW, EndNote XML and matches relevant citations across libraries', async () => {
+  const ris = [
+    'TY  - JOUR',
+    'TI  - Grid flexibility from urban heat pumps',
+    'AU  - Weber, Anna',
+    'AU  - Novak, Lukas',
+    'PY  - 2024',
+    'JO  - Applied Energy',
+    'DO  - 10.1016/j.apenergy.2024.122001',
+    'ER  -',
+  ].join('\n');
+  const risItems = parseRisEntries(ris, 'citavi');
+  assert.equal(risItems.length, 1);
+  assert.equal(String(risItems[0].year), '2024');
+  assert.equal(risItems[0].doi, '10.1016/j.apenergy.2024.122001');
+
+  const enw = '%0 Journal Article\n%T Thermal Storage Dispatch in IEEE Microgrids\n%A Chen, Wei\n%D 2023\n%J IEEE Transactions on Smart Grid\n';
+  const enwItems = parseEnwEntries(enw, 'endnote');
+  assert.equal(enwItems.length, 1);
+  assert.equal(String(enwItems[0].year), '2023');
+
+  const xml = '<xml><records><record><titles><title>District Heating Decarbonization</title></titles><contributors><authors><author>Keller, Jonas</author></authors></contributors><dates><year>2025</year></dates></record></records></xml>';
+  const xmlItems = parseEndnoteXmlEntries(xml, 'endnote');
+  assert.equal(xmlItems.length, 1);
+  assert.equal(String(xmlItems[0].year), '2025');
+
+  try {
+    importCitationManagerLibrary({ manager: 'citavi', format: 'ris', content: ris, label: 'Test Citavi' });
+    const result = await findMatchingCitations({
+      sentence: 'urban heat pumps provide grid flexibility in applied energy systems',
+      sourcePath: '',
+      includeExternal: true,
+      limit: 5,
+    });
+    assert.ok(result.matches.length >= 1);
+    assert.match(result.matches[0].title, /Grid flexibility from urban heat pumps/);
+  } finally {
+    clearCitationManagerLibrary('citavi');
+  }
+});
+
+test('context_engine & wcag: MathML conversion, accessible HTML export, help guide offline answers, and theme contrast >= 4.5:1', async () => {
+  const mml = latexMathToMathML('\\frac{Q_{in}}{T_0} + \\alpha^2');
+  assert.match(mml, /<math/);
+  assert.match(mml, /<mfrac>/);
+  assert.match(mml, /<msup>/);
+
+  const htmlRes = buildAccessibleManuscriptHtml(
+    '\\section{Einleitung}\nFormel $E = m c^2$ im Fließtext.',
+    { title: 'Barrierefreies Manuskript', language: 'de' }
+  );
+  assert.match(htmlRes.html, /lang="de"/);
+  assert.match(htmlRes.html, /<article/);
+  assert.match(htmlRes.html, /<math/);
+
+  const helpRes = await answerHelpGuideQuestion({ question: 'Wie verbinde ich Zotero oder JabRef?' });
+  assert.match(helpRes.answer, /Zitierprogramme/i);
+
+  const relLum = (hex) => {
+    const c = hex.replace('#', '');
+    const [r, g, b] = [0, 2, 4].map((i) => {
+      const s = parseInt(c.slice(i, i + 2), 16) / 255;
+      return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+    });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const ratio = (a, b) => {
+    const l1 = Math.max(relLum(a), relLum(b));
+    const l2 = Math.min(relLum(a), relLum(b));
+    return (l1 + 0.05) / (l2 + 0.05);
+  };
+  const palettes = [
+    { name: 'petrol-standard', bg: '#ffffff', ink: '#1f2d2e', muted: '#4b615d', accent: '#16665b', accentInk: '#ffffff' },
+    { name: 'night', bg: '#1c2027', ink: '#e8e5dd', muted: '#a8b2bf', accent: '#1f7a69', accentInk: '#ffffff' },
+    { name: 'warm-paper', bg: '#faf6ec', ink: '#2b241d', muted: '#5c4e41', accent: '#8c4a27', accentInk: '#ffffff' },
+    { name: 'hc-light', bg: '#ffffff', ink: '#0a0f10', muted: '#1f3431', accent: '#0c594f', accentInk: '#ffffff' },
+    { name: 'hc-dark', bg: '#0d1213', ink: '#ffffff', muted: '#d4e4e1', accent: '#39d5be', accentInk: '#04110f' },
+  ];
+  for (const p of palettes) {
+    assert.ok(ratio(p.ink, p.bg) >= 7.0, `${p.name} ink/bg contrast must be >= 7:1, got ${ratio(p.ink, p.bg).toFixed(2)}`);
+    assert.ok(ratio(p.muted, p.bg) >= 4.5, `${p.name} muted/bg contrast must be >= 4.5:1, got ${ratio(p.muted, p.bg).toFixed(2)}`);
+    assert.ok(ratio(p.accent, p.accentInk) >= 4.5 || ratio(p.accent, p.bg) >= 4.5, `${p.name} accent contrast must be >= 4.5:1`);
+  }
+});
+
+test('official guidelines catalog: all 28 profiles have valid URLs and honest 4-stage evaluation', () => {
+  assert.equal(OFFICIAL_JOURNAL_PROFILES.length, 28, 'Catalog must contain all 28 official profiles (26 catalog + 2 local)');
+  for (const p of OFFICIAL_JOURNAL_PROFILES) {
+    assert.ok(p.id && p.name && p.category, `Profile missing metadata: ${p.id}`);
+    assert.ok(Array.isArray(p.sources) && p.sources.length >= 1, `${p.id} must have official source URLs`);
+    for (const s of p.sources) {
+      assert.match(s.url, /^https:\/\//, `${p.id} source URL must be HTTPS: ${s.url}`);
+    }
+    assert.ok(Array.isArray(p.rules) && p.rules.length >= 2, `${p.id} must define rules`);
+  }
+  const sampleLatex = `
+\\documentclass{article}
+\\title{Grid Storage Optimization}
+\\begin{document}
+\\begin{abstract}Short abstract text here.\\end{abstract}
+\\section{Introduction} We analyze battery storage.
+\\end{document}
+`;
+  const evalPlos = evaluateOfficialProfile('plos-one', { latex: sampleLatex, bibKeys: [] });
+  assert.equal(evalPlos.profile.id, 'plos-one');
+  assert.ok(evalPlos.summary.manualPending >= 1, 'PLOS ONE must keep manual verifications distinct from automated checks');
+  assert.ok(Array.isArray(AI_DECLARATION_PRESETS) && AI_DECLARATION_PRESETS.length >= 8);
+});
+
+test('scientific QA suite: audits refs, abbreviations, claims, numeric consistency, and red-thread matrix', () => {
+  const latex = `
+\\documentclass{article}
+\\begin{document}
+\\section{Introduction}
+We ask how MILP improves district heating dispatch. Several studies prove that renewable penetration exceeds 45\\% across cities.
+Our work compares MPC and BESS in urban networks without defining BESS first.
+\\section{Methodology}
+We formulate a mixed-integer linear program and validate it on hourly load profiles. See Figure~\\ref{fig:missing_one} and Supplementary Table S1.
+\\section{Results}
+Our model achieves a 42\\% reduction in emissions across all scenarios \\cite{unknown2025}.
+\\section{Conclusion}
+In conclusion, the optimization reduces emissions significantly.
+\\end{document}
+`;
+  const qa = runManuscriptQualityAudit({ latex, bibText: '@article{known2024, title={Known}, year={2024}}', siLatex: '' });
+  assert.ok(qa.citations.missingBibKeys.some((m) => m.key === 'unknown2025'));
+  assert.ok(qa.citations.brokenRefs.some((r) => r.label === 'fig:missing_one'));
+  assert.ok(qa.citations.brokenSiMentions.length >= 1);
+  assert.ok(qa.abbreviations.undefinedAbbrs.some((u) => u.abbr === 'BESS'));
+  assert.ok(qa.abbreviations.latexNomenclature.includes('Nomenclature') || qa.abbreviations.latexNomenclature.includes('BESS'));
+  assert.ok(qa.claims.length >= 1);
+  assert.ok(qa.redThread.items.length >= 1);
+});
+
+test('dual-lens IdeaLens + ProseLens AI detector preserves legacy keys and adds IdeaLens discourse outline', () => {
+  const sample = `
+\\section{Introduction}
+Furthermore, it is important to note that in recent years, multi-energy systems play a crucial role in modern urban infrastructure. Moreover, it is worth noting that comprehensive optimization frameworks offer significant potential for decarbonization.
+
+\\section{Results}
+Additionally, our comprehensive methodology demonstrates a significant improvement of 14.2\\% in peak shaving performance compared to baseline dispatch. Notably, these findings underscore the transformative importance of sector coupling.
+`;
+  const res = analyzeAiLikelihoodLocal(sample, { fprThreshold: 1, format: 'academic' });
+  assert.ok(typeof res.overallConfidence === 'number');
+  assert.ok(Array.isArray(res.flagged));
+  assert.ok(Array.isArray(res.allPassages));
+  assert.ok(res.verdict);
+  assert.ok(res.ideaLens && typeof res.ideaLens.score === 'number');
+  assert.ok(res.proseLens && typeof res.proseLens.score === 'number');
+  assert.ok(res.quadrant && res.quadrant.code && res.quadrant.title);
+  assert.ok(Array.isArray(res.ideaLens.outline) && res.ideaLens.outline.length >= 1);
+});
+
+test('submission kit, conflict-filtered reviewers, Reviewer #2 simulator, and Rebuttal Tone Check', () => {
+  const latex = `
+\\title{Sector Coupling in Urban District Heating}
+\\author{Anna Mueller and Max Mustermann}
+\\begin{document}
+\\begin{abstract}We evaluate coupled thermal and electrical storage.\\end{abstract}
+\\section{Introduction} Motivation for coupled storage.
+\\section{Results} Cost decreases by 12\\%.
+\\end{document}
+`;
+  const kit = buildSubmissionKit({ latex, profileId: 'plos-one', siLatex: '\\section{Extra}' });
+  assert.ok(kit.coverLetter.includes('PLOS ONE'));
+  assert.ok(Array.isArray(kit.highlights) && kit.highlights.length >= 3);
+  assert.ok(Boolean(kit.titlePageText));
+  assert.ok(Boolean(kit.figurePackage));
+
+  const filtered = filterConflictedReviewers(
+    [
+      { name: 'Anna Mueller', institution: 'TU Wien', hIndex: 25 },
+      { name: 'Dr. Clara Schmidt', institution: 'ETH Zurich', hIndex: 31 },
+    ],
+    ['Anna Mueller']
+  );
+  assert.equal(filtered.length, 1);
+  assert.equal(filtered[0].name, 'Dr. Clara Schmidt');
+
+  const r2 = simulateReviewer2Local(latex, { name: 'IEEE Journals & Transactions' });
+  assert.ok(r2.totalComments >= 4);
+  assert.ok(r2.personas.length === 3);
+
+  const tone = analyzeRebuttalToneLocal('As we already stated, the reviewer misunderstood our method and obviously missed Section 2.');
+  assert.ok(tone.score < 80);
+  assert.ok(tone.issues.length >= 2);
+  assert.ok(tone.suggestion && tone.suggestion !== 'As we already stated, the reviewer misunderstood our method and obviously missed Section 2.');
+});
+
+test('i18n: 5 neutral UN regions with flags, native names, no Naher Osten, no French in Amerika', () => {
+  const regions = [...new Set(SUPPORTED_LANGUAGES.map((l) => l.region))];
+  assert.deepEqual(regions, ['Europa', 'Amerika', 'Asien', 'Westasien & Nordafrika', 'Afrika']);
+  assert.ok(!regions.some((r) => /Naher Osten|Ost- & Mitteleuropa/i.test(r)));
+  const amerikaCodes = SUPPORTED_LANGUAGES.filter((l) => l.region === 'Amerika').map((l) => l.code);
+  assert.ok(!amerikaCodes.includes('fr') && !amerikaCodes.includes('fr-CA'));
+  for (const l of SUPPORTED_LANGUAGES) {
+    assert.ok(l.flag && l.flag.length >= 2, `${l.code} must have flag emoji`);
+    assert.ok(l.name && l.name.length >= 2, `${l.code} must have native name`);
+  }
+  const enPack = getLanguagePack('en-US');
+  assert.equal(enPack.flag, '🇺🇸');
+  assert.equal(enPack.phrases['Schreibprüfung'], 'Writing Review');
+});
+
+test('5-category writing rules: clarity & consistency rules produce dedicated categories', () => {
+  const clarityText = 'This is basically a very important thing with obviously high impact.';
+  const clarityHits = applyRuleSet(clarityText, clarityText, []);
+  assert.ok(clarityHits.some((h) => h.type === 'clarity'));
+  const consText = 'See Figure S1 for details and TODO check this number.';
+  const consHits = applyRuleSet(consText, consText, []);
+  assert.ok(consHits.some((h) => h.type === 'consistency'));
+  const mixed = findConsistencyIssuesInSource('We analyse colour behavior and analyze color efficiency in the same paper.');
+  assert.ok(mixed.some((h) => h.type === 'consistency'));
+});
+
+
+
 
 
 

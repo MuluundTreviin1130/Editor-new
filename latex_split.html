@@ -156,6 +156,13 @@ canvas {display:block;width:100%;height:100%}
 ::highlight(manuscript-spelling){background:#ac233118;text-decoration:underline wavy #ac2331}
 ::highlight(manuscript-grammar){background:#1759a818;text-decoration:underline #1759a8}
 ::highlight(manuscript-style){background:#92601818;text-decoration:underline dashed #926018}
+::highlight(manuscript-clarity){background:#6d28d918;text-decoration:underline dotted #6d28d9}
+::highlight(manuscript-consistency){background:#0f766e18;text-decoration:underline double #0f766e}
+::highlight(manuscript-active-spelling){background:rgba(172,35,49,.26);color:inherit}
+::highlight(manuscript-active-grammar){background:rgba(23,89,168,.24);color:inherit}
+::highlight(manuscript-active-style){background:rgba(146,96,24,.25);color:inherit}
+::highlight(manuscript-active-clarity){background:rgba(109,40,217,.24);color:inherit}
+::highlight(manuscript-active-consistency){background:rgba(15,118,110,.24);color:inherit}
 #word-prose [contenteditable]:focus {outline:1px solid #9bb9b2;border-radius:2px}
 #word-prose [contenteditable]:empty {display:inline-block;min-width:1ch;min-height:1em}
 #word-prose .word-editable {cursor:text}
@@ -290,7 +297,7 @@ body.hide-eq-numbers .eq-number{display:none}
 #review-dock{position:fixed;z-index:6;right:12px;bottom:12px;width:min(320px,90vw);max-height:42vh;overflow:auto;padding:8px;background:#fff;border:1px solid #bfcac8;border-radius:8px;box-shadow:0 6px 20px #24363733}
 #review-dock[hidden]{display:none}
 #review-dock button{display:block;width:100%;text-align:left;margin-top:4px;background:#fff;color:#243637;border:1px solid #d5e0dc}
-#review-dock .spelling{border-left:4px solid #ac2331}#review-dock .grammar{border-left:4px solid #1759a8}#review-dock .style{border-left:4px solid #926018}
+#review-dock .spelling{border-left:4px solid #ac2331}#review-dock .grammar{border-left:4px solid #1759a8}#review-dock .style{border-left:4px solid #926018}#review-dock .clarity{border-left:4px solid #6d28d9}#review-dock .consistency{border-left:4px solid #0f766e}
 #review-dock .reply-bar{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px}
 #review-dock .reply-bar button{width:auto;margin:0;background:#eef4f2}
 #note-bar{display:flex;justify-content:space-between;align-items:center;cursor:move;gap:8px}
@@ -332,6 +339,7 @@ body.mode-tex .source-pane.show-outline #source{padding-left:calc(var(--outline,
 #closed-view {padding:8vh 8vw}
 body.closed :is(main,.editor-tools,.word-count,.editor-mode,header>button,header>span,header>#authoring-tools) {display:none!important}
 </style>
+<nav class="skip-links" aria-label="Sprungnavigation"><a href="#source" class="skip-link" id="skip-to-editor">Zum Manuskript springen</a><a href="#tab-row" class="skip-link">Zur Navigation springen</a><a href="#pages" class="skip-link">Zur Vorschau springen</a></nav>
 <aside id="project-rail" aria-label="Manuskripte"><div class="rail-head"><strong>Manuskripte</strong><button type="button" id="rail-toggle" aria-label="Manuskriptleiste einklappen">⟨</button></div><div id="project-list"></div><button type="button" id="project-add">Weiteres öffnen</button><button type="button" id="team-invite">Team einladen</button></aside><div id="rail-size" title="Breite der Manuskriptleiste ziehen"></div>
 <header><div class="document"><strong id="filename">Manuskript</strong><span id="filepath"></span></div><div class="word-count" aria-label="Wortzahl" title="Überschriften und Abbildungsbeschriftungen zählen mit. Tabellen, Formeln, Literaturverzeichnis und Supplement zählen nicht mit."><span id="abstract-count-label">Abstract <output id="abstract-count" aria-labelledby="abstract-count-label">–</output></span><details><summary id="main-count-label">Haupttext <output id="main-count" aria-labelledby="main-count-label">–</output></summary><div id="section-counts" aria-label="Wortzahl nach Abschnitten"></div></details></div><div class="editor-tools"><button id="spelling" aria-pressed="false" disabled>Schreibprüfung</button><button id="wording" title="Markierten Satz oder Absatz für eine ausführlichere Prüfung an den Chat übergeben">Mit Chat prüfen</button></div><span id="state" role="status"></span><button id="fix" aria-pressed="false" title="PDF-Stelle zum Kommentieren festhalten">PDF fixieren</button><button id="jump" title="PDF-Stelle anklicken und im TeX anzeigen" disabled>Zur TeX-Stelle</button><button id="update" disabled>PDF aktualisieren</button></header>
 <main><div class="source-pane"><textarea aria-label="LaTeX-Quelltext" aria-autocomplete="list" aria-controls="completions" id="source" lang="en-GB" disabled spellcheck="false"></textarea><canvas id="review-marks" aria-hidden="true"></canvas>
@@ -534,13 +542,29 @@ body.closed :is(main,.editor-tools,.word-count,.editor-mode,header>button,header
   <pre id="build-help-log"></pre>
   <button type="button" id="build-help-ai" hidden>Mit der KI ansehen</button>
 </aside>
-<aside id="ai-chat" class="side-dock" hidden>
+<aside id="ai-chat" class="side-dock" hidden aria-label="KI im Manuskript">
   <div class="reply-bar"><strong>KI im Manuskript</strong><button type="button" id="ai-chat-close">Schließen</button></div>
   <label>Modell <select id="ai-model" aria-label="Sprachmodell"></select></label>
-  <p id="ai-model-note"></p>
-  <div id="ai-chat-log"></div>
-  <textarea id="ai-chat-text" rows="3" aria-label="Nachricht an die KI"></textarea>
-  <div class="actions"><button type="button" id="ai-chat-status">Stand prüfen</button><button type="button" id="ai-chat-send">Senden</button></div>
+  <div class="ai-context-row" id="ai-context-row">
+    <label for="ai-context-mode">Kontext</label>
+    <select id="ai-context-mode" aria-label="Manuskriptkontext für KI-Chat">
+      <option value="auto" selected>Automatisch</option>
+      <option value="selection">Markierte Stelle</option>
+      <option value="full">Gesamtes Manuskript</option>
+      <option value="cross_project">Projektübergreifend</option>
+      <option value="chat_only">Nur Chat</option>
+    </select>
+  </div>
+  <div id="ai-cross-projects" class="ai-cross-projects" hidden aria-label="Zusätzliche Projekte für KI-Kontext"></div>
+  <details id="ai-privacy-optin" class="ai-privacy-optin">
+    <summary>Optionale Zusatzdaten (Standard: aus)</summary>
+    <label class="ws-check-inline"><input type="checkbox" id="ai-include-comments"> <span>Offene Kommentare mitgeben</span></label>
+  </details>
+  <p id="ai-model-note" aria-live="polite"></p>
+  <div id="ai-chat-log" role="log" aria-live="polite" aria-relevant="additions"></div>
+  <textarea id="ai-chat-text" rows="3" aria-label="Nachricht an die KI" placeholder="Frage zum Manuskript, Abschnittsvergleich oder Web-Recherche …"></textarea>
+  <label class="ws-check-inline" style="font-size:12px;margin:4px 0"><input type="checkbox" id="ai-chat-google-search"> <span>Mit Google-Suche &amp; Quellenlinks recherchieren</span></label>
+  <div class="actions"><button type="button" id="ai-chat-clear" class="quiet" title="Chatverlauf für dieses Projekt leeren">Neu</button><button type="button" id="ai-chat-status">Stand prüfen</button><button type="button" id="ai-chat-send">Senden</button></div>
 </aside>
 <aside id="figures-dock" class="side-dock" hidden>
   <div class="reply-bar"><strong>Abbildungen</strong><button type="button" id="figures-close">Schließen</button></div>
@@ -1375,10 +1399,17 @@ function updateWordCount() {
     sectionCounts.scrollTop=scroll;
   });
 }
+let draftPersistTimer=0,wordCountDebounceTimer=0,completionDebounceTimer=0;
 editor.addEventListener('input',event=>{
-  dirty=editor.value!==saved;notice='';persistDraft();show();
-  updateWordCount();
-  if(event instanceof InputEvent && !event.isComposing)showCompletions();
+  dirty=editor.value!==saved;notice='';show();
+  clearTimeout(draftPersistTimer);
+  draftPersistTimer=setTimeout(()=>persistDraft(),600);
+  clearTimeout(wordCountDebounceTimer);
+  wordCountDebounceTimer=setTimeout(()=>updateWordCount(),350);
+  if(event instanceof InputEvent && !event.isComposing){
+    clearTimeout(completionDebounceTimer);
+    completionDebounceTimer=setTimeout(()=>showCompletions(),140);
+  }
 });
 editor.addEventListener('compositionend',()=>showCompletions());
 editor.addEventListener('keydown',event=>{
@@ -1720,7 +1751,7 @@ wording.addEventListener('click',async()=>{
   wordingStatus.textContent='Die Schreibhilfe prüft die Stelle …';
   wordingDialog.showModal();
   try{
-    const response=await fetch('/authoring/generate',{method:'POST',headers:{'Content-Type':'application/json','X-Editor-Action':'generate-selection'},body:JSON.stringify({feature:'wording',model:document.querySelector('#ai-model').value,text:wordingPrompt(selection.text)})});
+    const response=await fetch('/authoring/generate',{method:'POST',headers:{'Content-Type':'application/json','X-Editor-Action':'generate-selection'},body:JSON.stringify({feature:'wording',model:document.querySelector('#ai-model').value,contextMode:'selection',sourceText:editor.value,selection:{text:selection.text,start:selection.start,end:selection.end},text:wordingPrompt(selection.text)})});
     const data=await readJsonSafe(response);
     if(!response.ok)throw Error(modelNotice(data.message,response.status));
     if(wordingSelection?.text!==selection.text)return;
@@ -2004,10 +2035,47 @@ let reviewClosed=false;
 document.querySelector('#spelling').addEventListener('click',()=>{
   if(document.querySelector('#spelling').getAttribute('aria-pressed')!=='true')reviewClosed=false;
 });
+function latexToWordDisplay(raw){
+  let s=String(raw||'');
+  if(!s)return '';
+  const citeMap=window.manuscriptCitationMap||{};
+  s=s.replace(/\\(?:[a-zA-Z]*cite[a-zA-Z]*)\*?(?:\[[^\]]*\])*\{([^}]*)\}/g,(_m,keys)=>{
+    const parts=String(keys||'').split(',').map(k=>k.trim()).filter(Boolean);
+    if(!parts.length)return '';
+    const labels=parts.map(k=>{
+      if(citeMap[k])return citeMap[k];
+      const m=/^([A-Za-zÄÖÜäöüß_-]+?)(\d{4})/.exec(k);
+      if(m)return m[1].replace(/[_-]+/g,' ').trim()+' '+m[2];
+      return k.replace(/[_-]+/g,' ');
+    });
+    return '['+labels.join('; ')+']';
+  });
+  s=s.replace(/\\(?:ref|eqref|autoref|cref|Cref|pageref)\{([^}]*)\}/g,(_m,lbl)=>{
+    const clean=String(lbl||'').replace(/^(?:fig|tab|eq|sec|sfig|stab):/i,'');
+    return clean?'('+clean+')':'';
+  });
+  s=s.replace(/\\(?:textbf|textit|emph|underline|texttt|textrm|textsf|textsc|mbox|hbox|text)\{([^{}]*)\}/g,'$1');
+  s=s.replace(/\\(?:footnote|caption|section|subsection|subsubsection|paragraph)\*?(?:\[[^\]]*\])?\{([^{}]*)\}/g,'$1');
+  s=s.replace(/\\(?:begin|end)\{[^}]*\}(?:\[[^\]]*\])?/g,' ');
+  s=s.replace(/\\([%&$_#{}])/g,'$1');
+  s=s.replace(/\\[a-zA-Z]+\*?(?:\[[^\]]*\])?/g,' ');
+  s=s.replace(/[{}~]/g,' ').replace(/\s+/g,' ').trim();
+  return s;
+}
+window.manuscriptLatexToWordDisplay=latexToWordDisplay;
+
+const REVIEW_CATEGORY_META={
+  spelling:{label:'Rechtschreibung',color:'#ac2331'},
+  grammar:{label:'Grammatik',color:'#1759a8'},
+  style:{label:'Stil',color:'#926018'},
+  clarity:{label:'Klarheit',color:'#6d28d9'},
+  consistency:{label:'Konsistenz',color:'#0f766e'},
+};
+
 function buildFocusedDiffNode(original,suggestion){
   const wrap=document.createElement('div');
   wrap.className='diff-inline';
-  const a=String(original||'').trim(), b=String(suggestion||'').trim();
+  const a=latexToWordDisplay(original), b=latexToWordDisplay(suggestion);
   if(!a){const ins=document.createElement('ins');ins.textContent=b;wrap.append(ins);return wrap;}
   if(!b){const del=document.createElement('del');del.textContent=a;wrap.append(del);return wrap;}
   const tokA=a.split(/\s+/), tokB=b.split(/\s+/);
@@ -2042,19 +2110,24 @@ const issueKeyOf=issue=>issue?`${issue.type}:${issue.start}:${issue.end}`:'';
 
 function renderReviewDock(pack,ensureIssue=null){
   const rawIssues=Array.isArray(pack)?pack:(pack?.issues||[]);
-  // Defensive deduplication so identical or overlapping spans never show duplicate cards in the sidebar
+  const source=Array.isArray(pack)?editor.value:(pack?.source||editor.value);
+  // Strict deduplication: identical span, overlapping span in same/lower priority, or identical normalized text+suggestion+message
   const issues=[];
   const seenSpans=new Set();
+  const seenSignatures=new Set();
   for(const item of rawIssues){
     if(!item||typeof item.start!=='number'||typeof item.end!=='number')continue;
     const spanKey=`${item.start}:${item.end}`;
-    if(seenSpans.has(spanKey))continue;
+    const excerptNorm=latexToWordDisplay(source.slice(item.start,item.end)).toLowerCase();
+    const sugNorm=latexToWordDisplay(item.replacements?.[0]??'').toLowerCase();
+    const sigKey=`${item.type}|${excerptNorm}|${sugNorm}|${String(item.message||'').trim().toLowerCase()}`;
+    if(seenSpans.has(spanKey)||seenSignatures.has(sigKey))continue;
     if(issues.some(k=>item.start<k.end&&item.end>k.start&&k.type===item.type&&Boolean(k.sentenceLevel)===Boolean(item.sentenceLevel)))continue;
     seenSpans.add(spanKey);
+    seenSignatures.add(sigKey);
     issues.push(item);
   }
   const running=Boolean(pack?.running);
-  const source=Array.isArray(pack)?editor.value:(pack?.source||editor.value);
   const on=document.querySelector('#spelling').getAttribute('aria-pressed')==='true';
   const variantCards=[...reviewDock.querySelectorAll('[data-variant-card="1"]')];
   const filtered=reviewFilter?issues.filter(i=>i.type===reviewFilter):issues;
@@ -2075,7 +2148,7 @@ function renderReviewDock(pack,ensureIssue=null){
   close.onclick=()=>{reviewClosed=true;reviewDock.hidden=true;};
   head.append(title,close);reviewDock.append(head,...variantCards);
   if(running&&!issues.length){
-    const info=document.createElement('p');info.className='muted';info.textContent='Schreibprüfung analysiert Rechtschreibung, Grammatik und Satzverständlichkeit …';
+    const info=document.createElement('p');info.className='muted';info.textContent='Schreibprüfung analysiert Rechtschreibung, Grammatik, Stil, Klarheit und Konsistenz …';
     reviewDock.append(info);
     return;
   }
@@ -2086,22 +2159,30 @@ function renderReviewDock(pack,ensureIssue=null){
   }
   for(const issue of visible){
     const key=issueKeyOf(issue);
+    const meta=REVIEW_CATEGORY_META[issue.type]||REVIEW_CATEGORY_META.style;
     const card=document.createElement('article');
-    card.className='card '+issue.type+(issue.sentenceLevel?' sentence-issue':'')+(key===focusedIssueKey?' now':'');
+    card.className='card review-card-item '+issue.type+(issue.sentenceLevel?' sentence-issue':'')+(key===focusedIssueKey?' now':'');
     card.dataset.issueKey=key;
-    const original=source.slice(issue.start,issue.end).replace(/\s+/g,' ').trim();
+    const headerRow=document.createElement('div');
+    headerRow.className='review-card-head';
+    const catLabel=document.createElement('span');
+    catLabel.className='review-cat-label';
+    catLabel.style.color=meta.color;
+    catLabel.textContent=meta.label+(issue.sentenceLevel?' · Satz':'');
+    headerRow.append(catLabel);
+    const originalRaw=source.slice(issue.start,issue.end).replace(/\s+/g,' ').trim();
+    const originalWord=latexToWordDisplay(originalRaw);
     const suggestion=issue.replacements?.[0]??'';
     const isSentenceOnly=Boolean(issue.sentenceLevel)||!suggestion;
     const text=document.createElement('div');text.className='text';
     if(isSentenceOnly){
-      const badge=document.createElement('span');badge.className='sentence-badge';badge.textContent='Satz prüfen';
       const excerpt=document.createElement('span');excerpt.className='sentence-excerpt';
-      excerpt.textContent=original.length>190?original.slice(0,187)+'…':original;
-      text.append(badge,' ',excerpt);
+      excerpt.textContent=originalWord.length>190?originalWord.slice(0,187)+'…':originalWord;
+      text.append(excerpt);
     }else{
-      text.append(buildFocusedDiffNode(original,suggestion));
+      text.append(buildFocusedDiffNode(originalRaw,suggestion));
     }
-    const why=document.createElement('p');why.textContent=issue.message||'';
+    const why=document.createElement('p');why.className='review-card-why';why.textContent=issue.message||'';
     const tools=document.createElement('div');tools.className='tools';
     if(isSentenceOnly){
       const rewrite=document.createElement('button');rewrite.type='button';rewrite.className='primary';rewrite.textContent='Satz überarbeiten';
@@ -2131,7 +2212,7 @@ function renderReviewDock(pack,ensureIssue=null){
     look.onclick=()=>{focusedIssueKey=key;reviewDock.querySelectorAll('.card.now').forEach(c=>c.classList.remove('now'));card.classList.add('now');window.manuscriptReview?.reveal(issue);};
     const ignore=document.createElement('button');ignore.type='button';ignore.textContent='Ignorieren';
     ignore.onclick=()=>window.manuscriptReview?.dismiss?.(issue);
-    tools.append(look,ignore);card.append(text,why,tools);reviewDock.append(card);
+    tools.append(look,ignore);card.append(headerRow,text,why,tools);reviewDock.append(card);
   }
   if(filtered.length>visible.length){
     const more=document.createElement('p');more.textContent='Weitere '+(filtered.length-visible.length)+' Vorschläge stehen als Markierung im Text.';
@@ -2309,7 +2390,7 @@ async function loadProjectRail(){
     for(const row of items){
       const line=document.createElement('div');line.className='project-row';
       const button=document.createElement('button');
-      button.type='button';button.textContent=row.name;button.title=row.path;
+      button.type='button';button.textContent=row.name;button.title=row.path;button.dataset.project=row.key;
       if(row.key===current)button.setAttribute('aria-current','true');
       let clickTimer=0;
       button.onclick=()=>{
@@ -2345,6 +2426,9 @@ async function loadProjectRail(){
   }catch{teamNote.textContent='';}
   localStorage.setItem('seen:'+(projectId||current), new Date().toISOString());
   list.append(teamNote);
+  try{
+    document.dispatchEvent(new CustomEvent('manuscript-project-switched',{detail:{id:current||'current'}}));
+  }catch{}
 }
 document.querySelector('#project-add').onclick=()=>document.querySelector('[data-file="open"]')?.click();
 const teamDialog=document.querySelector('#team-dialog'),teamStatus=document.querySelector('#team-status');
@@ -2751,24 +2835,240 @@ async function editorStatus(){
     github,'Abschnitte: '+(headings.join(' · ')||'noch keine'),
     'Nachverfolgung: '+(tracking?'an':'aus')+' · offene Änderungen: '+changes.length].join('\n');
 }
+const aiContextSelect=document.querySelector('#ai-context-mode');
+const aiCrossProjectsBox=document.querySelector('#ai-cross-projects');
+let aiCrossProjectIds=new Set();
+let aiActiveProjectId='';
+
+async function refreshAiCrossProjects(){
+  if(!aiCrossProjectsBox)return;
+  const mode=aiContextSelect?.value||'auto';
+  aiCrossProjectsBox.hidden=mode!=='cross_project';
+  if(mode!=='cross_project')return;
+  try{
+    const res=await fetch('/projects',{cache:'no-store'});
+    const data=await readJsonSafe(res);
+    const list=Array.isArray(data?.projects)?data.projects:[];
+    const currentId=data?.current||data?.active||aiActiveProjectId||'';
+    const others=list.filter(p=>(p.id||p.key)!==currentId);
+    aiCrossProjectsBox.replaceChildren();
+    const head=document.createElement('div');
+    head.className='ai-cross-head';
+    head.textContent='Weitere Projekte einbeziehen:';
+    aiCrossProjectsBox.append(head);
+    if(!others.length){
+      const empty=document.createElement('p');
+      empty.className='muted';
+      empty.style.margin='2px 0';
+      empty.textContent='Keine weiteren Projekte im Arbeitsbereich. Lege links weitere Manuskripte an, um sie gemeinsam auszuwerten.';
+      aiCrossProjectsBox.append(empty);
+      return;
+    }
+    for(const p of others){
+      const pid=p.id||p.key;
+      const lbl=document.createElement('label');
+      lbl.className='ws-check-inline';
+      const cb=document.createElement('input');
+      cb.type='checkbox';
+      cb.value=pid;
+      cb.checked=aiCrossProjectIds.has(pid);
+      cb.onchange=()=>{
+        if(cb.checked)aiCrossProjectIds.add(pid);
+        else aiCrossProjectIds.delete(pid);
+      };
+      const sp=document.createElement('span');
+      sp.textContent=p.name||pid;
+      lbl.append(cb,' ',sp);
+      aiCrossProjectsBox.append(lbl);
+    }
+  }catch{}
+}
+aiContextSelect?.addEventListener('change',()=>{
+  localStorage.setItem('shell-ai-context-mode',aiContextSelect.value);
+  refreshAiCrossProjects();
+});
+{
+  const savedCtx=localStorage.getItem('shell-ai-context-mode');
+  if(savedCtx&&aiContextSelect&&[...aiContextSelect.options].some(o=>o.value===savedCtx)){
+    aiContextSelect.value=savedCtx;
+  }
+}
+document.querySelector('#ai-chat-clear')?.addEventListener('click',()=>{
+  chatTurns.length=0;
+  document.querySelector('#ai-chat-log')?.replaceChildren();
+  chatLine('Chatverlauf zurückgesetzt. Kontext bleibt auf das aktuelle Manuskript ausgerichtet.','reply');
+});
+
+// Clean context reset whenever user switches projects
+document.addEventListener('manuscript-project-switched',ev=>{
+  const nextId=ev?.detail?.id||ev?.detail?.project||'';
+  if(nextId&&nextId!==aiActiveProjectId){
+    aiActiveProjectId=nextId;
+    chatTurns.length=0;
+    aiCrossProjectIds.delete(nextId);
+    const log=document.querySelector('#ai-chat-log');
+    if(log&&log.childElementCount){
+      log.replaceChildren();
+      chatLine('Projekt gewechselt – KI-Kontext auf das neue Manuskript zurückgesetzt.','reply');
+    }
+    refreshAiCrossProjects();
+  }
+});
+
+function getLiveChatSelection(){
+  if(document.body.classList.contains('word-mode')&&window.manuscriptShell?.getLiveSelection){
+    const s=window.manuscriptShell.getLiveSelection();
+    if(s&&s.text&&s.text.trim().length>=2)return s;
+  }
+  if(editor&&editor.selectionEnd>editor.selectionStart){
+    const txt=editor.value.slice(editor.selectionStart,editor.selectionEnd).trim();
+    if(txt.length>=2)return {text:txt,start:editor.selectionStart,end:editor.selectionEnd};
+  }
+  const winSel=String(window.getSelection?.()||'').trim();
+  if(winSel.length>=2&&document.activeElement?.closest?.('#word-prose,#source')){
+    const idx=editor.value.indexOf(winSel.slice(0,40));
+    return {text:winSel,start:idx>=0?idx:0,end:idx>=0?idx+winSel.length:0};
+  }
+  return null;
+}
+
+function jumpToChatAnchor(anchor){
+  if(!anchor)return;
+  const activeId=document.querySelector('#project-list [aria-current="true"]')?.dataset?.project||aiActiveProjectId||'current';
+  if(anchor.projectId&&anchor.projectId!=='current'&&anchor.projectId!==activeId){
+    const targetLink=document.querySelector(`#project-list [data-project="${CSS.escape(anchor.projectId)}"]`);
+    if(targetLink){
+      targetLink.click();
+      setTimeout(()=>window.manuscriptShell?.jumpToOffset?.(anchor.offset||0),450);
+      return;
+    }
+  }
+  if(window.manuscriptShell?.jumpToOffset){
+    window.manuscriptShell.jumpToOffset(anchor.offset||0);
+    return;
+  }
+  const off=Math.max(0,Number(anchor.offset)||0);
+  editor.focus();
+  editor.setSelectionRange(off,Math.min(editor.value.length,off+80));
+}
+
 document.querySelector('#ai-chat-status').onclick=async()=>{chatLine(await editorStatus());};
 document.querySelector('#ai-chat-send').onclick=async()=>{
   const box=document.querySelector('#ai-chat-text'),question=box.value.trim();
   if(!question)return;
+  const sendBtn=document.querySelector('#ai-chat-send');
+  const useGoogleSearch=Boolean(document.querySelector('#ai-chat-google-search')?.checked);
+  const contextMode=aiContextSelect?.value||'auto';
+  const liveSelection=getLiveChatSelection();
+  if(contextMode==='selection'&&!liveSelection){
+    chatLine('Keine Textstelle markiert. Bitte markiere zuerst einen Satz oder Absatz im Editor oder wechsle den Kontext auf „Automatisch“.','reply');
+    return;
+  }
+  const includeComments=Boolean(document.querySelector('#ai-include-comments')?.checked);
+  let commentsText='';
+  if(includeComments&&Array.isArray(window.manuscriptNotes)&&window.manuscriptNotes.length){
+    commentsText=window.manuscriptNotes.filter(n=>!n.resolved).slice(0,12).map(n=>`- ${n.author||'Autor'}: ${n.text||''}`).join('\n');
+  }
+  const currentProjectEl=document.querySelector('#project-list [aria-current="true"]');
+  const projectName=currentProjectEl?.textContent?.trim()||document.querySelector('#filename')?.textContent?.trim()||'Aktuelles Manuskript';
+  const projectId=currentProjectEl?.dataset?.project||aiActiveProjectId||'current';
+
   chatLine(question,'mine');box.value='';
   chatTurns.push({role:'Nutzer',text:question});
-  const thread=chatTurns.slice(-8).map(turn=>turn.role+': '+turn.text).join('\n');
+  const chatLog=document.querySelector('#ai-chat-log');
+  const pending=document.createElement('p');
+  pending.className='reply ws-chat-pending';
+  pending.textContent=useGoogleSearch?'Suche in Google & erstelle Antwort …':contextMode==='cross_project'?'Werte ausgewählte Projekte aus …':'Antwort wird erstellt …';
+  chatLog.append(pending);
+  chatLog.scrollTop=chatLog.scrollHeight;
+  if(sendBtn)sendBtn.disabled=true;
   try{
     const feature=box.dataset.feature||'chat';
     delete box.dataset.feature;
-    const response=await fetch('/authoring/generate',{method:'POST',headers:{'Content-Type':'application/json','X-Editor-Action':'generate-selection'},body:JSON.stringify({feature,model:document.querySelector('#ai-model').value,text:manuscriptBrief()+'\n\nGespräch:\n'+thread+'\n\nAntworte auf die letzte Nachricht.'})});
+    const response=await fetch('/authoring/generate',{
+      method:'POST',
+      headers:{'Content-Type':'application/json','X-Editor-Action':'generate-selection'},
+      body:JSON.stringify({
+        feature,
+        model:document.querySelector('#ai-model').value,
+        useGoogleSearch,
+        contextMode,
+        question,
+        sourceText:contextMode==='chat_only'?'':editor.value,
+        selection:liveSelection,
+        projectId,
+        projectName,
+        extraProjectIds:contextMode==='cross_project'?[...aiCrossProjectIds]:[],
+        includeComments,
+        commentsText,
+        history:chatTurns.slice(-8),
+      }),
+    });
     const data=await readJsonSafe(response);
+    pending.remove();
     if(!response.ok)throw Error(modelNotice(data.message||data.error,response.status));
     const answer=typeof data==='string'?data:(data.answer||data.text||data.suggestion||data.note||'');
-    if(!String(answer).trim())throw Error('Das Modell hat keine Antwort geliefert. Bitte kurz erneut versuchen.');
+    if(!String(answer).trim())throw Error('Das Modell hat keine Antwort geliefert. Bitte kurz erneut versuchen oder unter „Verbindungen“ ein aktives Modell wählen.');
     chatTurns.push({role:'Modell',text:answer});
     chatLine(answer,'reply');
-  }catch(error){chatLine(error.message);}
+
+    // Transparent provider + context metadata & clickable section jump anchors
+    const ctxMeta=data.contextMeta||null;
+    if(ctxMeta||data.model){
+      const metaBar=document.createElement('div');
+      metaBar.className='ai-ctx-meta';
+      const parts=[];
+      if(data.model)parts.push(`Modell: ${data.model}`);
+      if(ctxMeta?.summaryLabel)parts.push(`Kontext: ${ctxMeta.summaryLabel}`);
+      else if(ctxMeta?.sectionsUsed?.length)parts.push(`Abschnitte: ${ctxMeta.sectionsUsed.slice(0,4).join(', ')}`);
+      if(ctxMeta?.mapReduceUsed)parts.push(`Vollanalyse (${ctxMeta.chunksProcessed} Blöcke)`);
+      if(ctxMeta?.skippedSections?.length)parts.push(`Ausgelassen: ${ctxMeta.skippedSections.slice(0,3).join(', ')}`);
+      metaBar.textContent=parts.join(' · ');
+      chatLog.append(metaBar);
+    }
+    if(Array.isArray(data.anchors)&&data.anchors.length){
+      const anchorWrap=document.createElement('div');
+      anchorWrap.className='ai-anchor-bar';
+      for(const a of data.anchors.slice(0,8)){
+        const btn=document.createElement('button');
+        btn.type='button';
+        btn.className='ai-anchor-btn';
+        btn.textContent=`↳ [${a.anchorId}] ${a.sectionTitle||''}`.trim();
+        btn.title=`Zu ${a.projectName||projectName} → ${a.sectionTitle||a.anchorId} springen`;
+        btn.onclick=()=>jumpToChatAnchor(a);
+        anchorWrap.append(btn);
+      }
+      chatLog.append(anchorWrap);
+    }
+
+    if(Array.isArray(data.sources)&&data.sources.length){
+      const srcWrap=document.createElement('div');
+      srcWrap.className='ws-chat-sources';
+      const titleEl=document.createElement('div');
+      titleEl.className='ws-chat-sources-title';
+      titleEl.textContent='Quellen (Google-Suche):';
+      srcWrap.append(titleEl);
+      for(const s of data.sources.slice(0,6)){
+        if(!s?.uri||!/^https?:\/\//i.test(s.uri))continue;
+        const a=document.createElement('a');
+        a.href=s.uri;
+        a.target='_blank';
+        a.rel='noopener noreferrer';
+        a.textContent=s.title||s.uri;
+        srcWrap.append(a);
+      }
+      if(srcWrap.children.length>1){
+        chatLog.append(srcWrap);
+      }
+    }
+    chatLog.scrollTop=chatLog.scrollHeight;
+    document.dispatchEvent(new CustomEvent('manuscript-ai-usage',{detail:data.usage||{}}));
+  }catch(error){
+    pending.remove();
+    chatLine(error.message,'reply');
+  }finally{
+    if(sendBtn)sendBtn.disabled=false;
+  }
 };
 const who=document.createElement('button');
 who.type='button';
@@ -2913,7 +3213,10 @@ document.querySelector('#build-help-ai').onclick=async()=>{
 };
 document.querySelector('#rail-size').onpointerdown=event=>{
   event.preventDefault();
-  const move=ev=>{document.documentElement.style.setProperty('--rail',Math.max(160,Math.min(520,ev.clientX))+'px');};
+  const move=ev=>{
+    const raw=document.body.dataset.railPos==='right'?(window.innerWidth-ev.clientX):ev.clientX;
+    document.documentElement.style.setProperty('--rail',Math.max(160,Math.min(520,raw))+'px');
+  };
   const up=()=>{document.removeEventListener('pointermove',move);document.removeEventListener('pointerup',up);};
   document.addEventListener('pointermove',move);document.addEventListener('pointerup',up);
 };

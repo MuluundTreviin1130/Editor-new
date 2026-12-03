@@ -26,7 +26,7 @@ export function sanitizeSlug(name, fallback = 'manuskript') {
   return clean || fallback;
 }
 
-export function validateServiceUrl(rawUrl, { allowLoopback = false, slackOnly = false, httpsOnly = false } = {}) {
+export function validateServiceUrl(rawUrl, { allowLoopback = false, slackOnly = false, turnitinOnly = false, httpsOnly = false } = {}) {
   const clean = String(rawUrl || '').trim();
   if (!clean) throw new Error('Leere URL.');
   let parsed;
@@ -39,7 +39,7 @@ export function validateServiceUrl(rawUrl, { allowLoopback = false, slackOnly = 
     throw new Error('Nur http:// und https:// URLs sind erlaubt.');
   }
   if (httpsOnly && parsed.protocol !== 'https:') {
-    throw new Error('Für diesen Webhook wird eine https://-Adresse benötigt.');
+    throw new Error('Für diesen Dienst wird eine https://-Adresse benötigt.');
   }
   const host = parsed.hostname.toLowerCase();
   if (
@@ -52,6 +52,12 @@ export function validateServiceUrl(rawUrl, { allowLoopback = false, slackOnly = 
   if (slackOnly) {
     if (parsed.protocol !== 'https:' || host !== 'hooks.slack.com') {
       throw new Error('Slack-Webhooks müssen mit https://hooks.slack.com/ beginnen.');
+    }
+  }
+  if (turnitinOnly) {
+    const allowedTurnitin = /(?:^|\.)(?:turnitin\.com|turnitinuk\.com|ithenticate\.com|turnitincore\.com)$/i.test(host);
+    if (parsed.protocol !== 'https:' || !allowedTurnitin) {
+      throw new Error('Die Turnitin-/iThenticate-URL muss mit https:// beginnen und auf *.turnitin.com, *.turnitinuk.com, *.ithenticate.com oder *.turnitincore.com zeigen.');
     }
   }
   const isLoopback =

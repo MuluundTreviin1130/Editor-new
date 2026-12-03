@@ -575,6 +575,84 @@ export function setFloatSpan(sourceText, { kind = 'figure', number = 'all', span
   };
 }
 
+// Direct PDF sizing for figures (width %, optional height cm) and tables (width %, fontSize, arraystretch)
+export function updateFloatSize(sourceText, { kind = 'figure', number = 1, width, height, fontSize, arraystretch, span, position } = {}) {
+  let next = String(sourceText || '');
+  if (span === 1 || span === 2 || position === 't' || position === 'b') {
+    const spanRes = setFloatSpan(next, { kind, number, span, position });
+    next = spanRes.text;
+  }
+  const floats = listDocumentFloats(next);
+  const target = floats.find((f) => f.kind === kind && f.number === Number(number));
+  if (!target) return { text: next, floats, changed: next !== sourceText };
+
+  let block = next.slice(target.beginStart, target.endEnd);
+
+  if (kind === 'figure') {
+    const pct = width != null ? Math.max(15, Math.min(100, Math.round(Number(width)))) : null;
+    const hCm = height != null && height !== '' && Number(height) > 0 ? Math.max(2, Math.min(24, Number(height))) : null;
+    block = block.replace(/\\includegraphics(?:\[([^\]]*)\])?\{([^{}]+)\}/, (_full, opts = '', file) => {
+      const parts = String(opts || '')
+        .split(',')
+        .map((p) => p.trim())
+        .filter((p) => p && !/^width\s*=/.test(p) && !/^height\s*=/.test(p) && !/^keepaspectratio/.test(p));
+      if (pct != null) {
+        parts.unshift(`width=${(pct / 100).toFixed(2)}\\linewidth`);
+      } else {
+        const prevW = /(?:^|,)\s*(width\s*=\s*[^,\]]+)/.exec(opts || '');
+        if (prevW) parts.unshift(prevW[1].trim());
+      }
+      if (hCm != null) {
+        parts.push(`height=${hCm.toFixed(1)}cm`, 'keepaspectratio');
+      } else if (height === '' || height === 'auto' || height === 0) {
+        // explicitly clear height
+      } else {
+        const prevH = /(?:^|,)\s*(height\s*=\s*[^,\]]+)/.exec(opts || '');
+        if (prevH) parts.push(prevH[1].trim(), 'keepaspectratio');
+      }
+      return `\\includegraphics[${parts.join(',')}]{${file}}`;
+    });
+  } else if (kind === 'table') {
+    // Update optional % manuscript-table-size metadata comment cleanly right after \begin{table...}
+    const cleanBlock = block.replace(/^\s*%\s*manuscript-table-size:.*\r?\n/gm, '');
+    const metaParts = [];
+    const pct = width != null ? Math.max(40, Math.min(100, Math.round(Number(width)))) : null;
+    const validFonts = ['normalsize', 'small', 'footnotesize', 'scriptsize'];
+    const cleanFont = validFonts.includes(fontSize) ? fontSize : '';
+    const stretch = arraystretch != null && Number(arraystretch) > 0 ? Math.max(0.8, Math.min(2.0, Number(arraystretch))) : null;
+
+    let updated = cleanBlock;
+    if (cleanFont) {
+      updated = updated.replace(/\\(?:normalsize|small|footnotesize|scriptsize)\b\s*/g, '');
+      updated = updated.replace(/(\\begin\{table\*?\}(?:\[[^\]]*\])?\s*\n?)/, `$1\\${cleanFont}\n`);
+      metaParts.push(`font=${cleanFont}`);
+    }
+    if (stretch != null) {
+      updated = updated.replace(/\\renewcommand\{\\arraystretch\}\{[0-9.]+\}\s*\n?/g, '');
+      updated = updated.replace(/(\\begin\{table\*?\}(?:\[[^\]]*\])?\s*\n?)/, `$1\\renewcommand{\\arraystretch}{${stretch.toFixed(2)}}\n`);
+      metaParts.push(`stretch=${stretch.toFixed(2)}`);
+    }
+    if (pct != null) {
+      metaParts.push(`width=${pct}`);
+      // Update existing \resizebox width if present
+      if (/\\resizebox\{[^}]+\}\{!\}/.test(updated)) {
+        updated = updated.replace(/\\resizebox\{[^}]+\}\{!\}/, `\\resizebox{${(pct / 100).toFixed(2)}\\linewidth}{!}`);
+      }
+    }
+    if (metaParts.length) {
+      updated = updated.replace(/(\\begin\{table\*?\}(?:\[[^\]]*\])?\s*\n?)/, `$1% manuscript-table-size: ${metaParts.join(' ')}\n`);
+    }
+    block = updated;
+  }
+
+  const finalSrc = next.slice(0, target.beginStart) + block + next.slice(target.endEnd);
+  return {
+    text: finalSrc,
+    floats: listDocumentFloats(finalSrc),
+    changed: finalSrc !== sourceText,
+  };
+}
+
 const customTemplates = new Map();
 const templatePreviewState = new Map();
 
@@ -645,13 +723,41 @@ function loadCustomTemplates(sourcePath) {
   return [...seen.values()];
 }
 
-export function listTemplates(sourcePath) {
+export function detectActiveTemplateId(sourcePath, sourceText = '') {
+  const src = String(sourceText || (sourcePath && fs.existsSync(sourcePath) ? fs.readFileSync(sourcePath, 'utf8') : '') || '');
+  const marker = /^%\s*manuscript-template-id:\s*([^\r\n]+)/m.exec(src);
+  if (marker && marker[1].trim()) return marker[1].trim();
+  const docM = /\\documentclass(?:\[([^\]]*)\])?\s*\{([^{}]+)\}/.exec(src);
+  if (docM) {
+    const cls = docM[2].trim().toLowerCase();
+    const opts = String(docM[1] || '').toLowerCase();
+    const match = TEMPLATES.find((t) => {
+      const tM = /\\documentclass(?:\[([^\]]*)\])?\s*\{([^{}]+)\}/.exec(t.docclass || '');
+      if (!tM) return false;
+      if (tM[2].trim().toLowerCase() !== cls) return false;
+      if (cls === 'elsarticle') {
+        if (opts.includes('5p') && t.id.includes('5p')) return true;
+        if (opts.includes('3p') && t.id.includes('3p')) return true;
+        if (opts.includes('preprint') && t.id.includes('preprint')) return true;
+      }
+      return true;
+    });
+    if (match) return match.id;
+  }
+  return '';
+}
+
+export function listTemplates(sourcePath, sourceText = '') {
   const customs = loadCustomTemplates(sourcePath);
   for (const c of customs) customTemplates.set(c.id, c);
   const current = detectCurrentDocumentTemplate(sourcePath);
   const templates = [...(current ? [current] : []), ...customs, ...TEMPLATES];
+  const detectedId = detectActiveTemplateId(sourcePath, sourceText);
+  const activeTpl = templates.find((t) => t.id === detectedId) || current || templates[0] || null;
   return {
     templates,
+    activeTemplateId: activeTpl?.id || '',
+    activeTemplateLabel: activeTpl?.label || '',
     importedCount: customs.length,
     publisherCount: TEMPLATES.length,
     backup: hasBackup(sourcePath),
@@ -781,7 +887,8 @@ export function applyTemplate(sourcePath, text, templateId) {
   next = next.replace(/^%\s*manuscript-template-id:.*\r?\n/gm, '');
 
   const docMatch = /\\documentclass(?:\[[^\]]*\])?\s*\{/.exec(next);
-  const markerLine = tpl.origin === 'imported' ? `\n% manuscript-template-id: ${tpl.id}` : '';
+  // Persist active template ID for BOTH built-in publisher templates and imported .zip templates
+  const markerLine = tpl.id ? `\n% manuscript-template-id: ${tpl.id}` : '';
   if (docMatch) {
     const open = docMatch.index + docMatch[0].length - 1;
     const close = closeBrace(next, open);
@@ -852,7 +959,7 @@ function buildStarterTexFromTemplate(tpl, title) {
   const bibline = tpl.bibstyle ? `\\bibliographystyle{${tpl.bibstyle}}` : '';
   return [
     docline,
-    ...(tpl.origin === 'imported' ? [`% manuscript-template-id: ${tpl.id}`] : []),
+    ...(tpl.id ? [`% manuscript-template-id: ${tpl.id}`] : []),
     '\\usepackage[utf8]{inputenc}',
     '\\usepackage{graphicx}',
     '\\usepackage{amsmath,amssymb}',

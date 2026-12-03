@@ -176,16 +176,144 @@ function scoreParagraph(para) {
   };
 }
 
-export function analyzeAiLikelihoodLocal(sourceText) {
+const DISCOURSE_ROLES = [
+  { id: 'background', label: 'Background', color: '#475569', re: /\b(?:in\s+recent\s+years|historically|traditionally|background|context|growing\s+demand|energy\s+transition|climate\s+change|existing\s+literature|previous\s+studies|hintergrund|einleitung|bisherige\s+studien|in\s+den\s+letzten\s+jahren)\b/i },
+  { id: 'thesis', label: 'Thesis / RQ', color: '#0f766e', re: /\b(?:we\s+(?:propose|present|investigate|examine|introduce|demonstrate|develop)|this\s+(?:study|paper|work)\s+(?:aims|proposes|investigates|evaluates|introduces)|research\s+question|hypothes[ie]s|ziel\s+dieser\s+arbeit|wir\s+(?:untersuchen|entwickeln|zeigen|schlagen\s+vor))\b/i },
+  { id: 'evidence', label: 'Evidence / Data', color: '#1d4ed8', re: /\b(?:\d+(?:\.\d+)?\s*%|p\s*[<≤=]\s*0\.\d+|n\s*=\s*\d+|results?\s+(?:show|indicate|demonstrate|reveal)|table\s+\d|fig(?:ure)?\.?\s+\d|ergebnisse\s+zeigen|tabelle\s+\d|abbildung\s+\d)\b/i },
+  { id: 'counterargument', label: 'Counterargument / Limitation', color: '#b45309', re: /\b(?:however|nevertheless|although|despite|limitation|drawback|trade-?off|caveat|unlike|in\s+contrast|jedoch|allerdings|dennoch|einschränkung|limitation|demgegenüber)\b/i },
+  { id: 'open_question', label: 'Open Question / Future Work', color: '#7c3aed', re: /\b(?:future\s+(?:work|research|studies)|remains?\s+(?:unclear|open|challenging)|further\s+investigation|zukünftige\s+forschung|bleibt\s+offen|weiterführende\s+studien)\b/i },
+  { id: 'conclusion', label: 'Conclusion', color: '#15803d', re: /\b(?:in\s+conclusion|to\s+conclude|overall|taken\s+together|we\s+conclude|summary|zusammenfassend|abschließend|fazit|schlussfolgernd)\b/i },
+];
+
+function classifyDiscourseRole(para, idx, total) {
+  for (const role of DISCOURSE_ROLES) {
+    if (role.re.test(para.clean)) return role;
+  }
+  if (idx === 0) return DISCOURSE_ROLES[0];
+  if (idx === total - 1 && total > 2) return DISCOURSE_ROLES[5];
+  return { id: 'development', label: 'Central Development', color: '#0e7490' };
+}
+
+function summarizeProposition(cleanText) {
+  const sentences = splitSentences(cleanText);
+  const first = sentences[0] || cleanText;
+  const trimmed = first.replace(/\s+/g, ' ').trim();
+  return trimmed.length > 160 ? trimmed.slice(0, 157) + '…' : trimmed;
+}
+
+function scoreIdeaProvenance(paragraphs, outline) {
+  // IdeaLens evaluates the DE-PROSED discourse structure (argument progression, specificity,
+  // counterarguments, concrete data/constraints, non-template rhetorical variety) independent of surface prose polish.
+  if (!paragraphs.length) return { score: 0, label: 'Unbestimmt', signals: [] };
+
+  const signals = [];
+  let ideaScore = 24; // prior
+
+  const roleCounts = {};
+  for (const node of outline) roleCounts[node.roleId] = (roleCounts[node.roleId] || 0) + 1;
+  const uniqueRoles = Object.keys(roleCounts).length;
+
+  // 1. Concrete empirical anchors (numbers, units, named systems/methods) strongly indicate authentic human research ideas
+  const totalText = paragraphs.map((p) => p.clean).join(' ');
+  const empiricalHits = (totalText.match(/\b\d+(?:[.,]\d+)?\s*(?:%|GW|MW|kW|TWh|MWh|EUR|USD|kg|km|mm|°C|K|Hz|ms|s|n=\d+|p<0\.\d+)\b/gi) || []).length;
+  const empiricalDensity = empiricalHits / Math.max(1, paragraphs.length);
+  if (empiricalDensity >= 1.2) {
+    ideaScore -= 16;
+    signals.push(`Hohe empirische Datendichte (${empiricalHits} quantitative Mess-/Kennwerte) spricht für authentische Forschungsdaten.`);
+  } else if (empiricalDensity < 0.25 && paragraphs.length >= 3) {
+    ideaScore += 14;
+    signals.push('Geringe empirische Spezifität im Argumentationsgerüst (wenig konkrete Kennzahlen/Belege).');
+  }
+
+  // 2. Presence of counterarguments / limitations / trade-offs (human academic reasoning vs. generic LLM praise)
+  if ((roleCounts.counterargument || 0) >= 1) {
+    ideaScore -= 10;
+    signals.push('Explizite Abwägungen, Einschränkungen oder Gegenargumente im Diskursgerüst vorhanden.');
+  } else if (paragraphs.length >= 4) {
+    ideaScore += 12;
+    signals.push('Wenig kritische Abwägung oder Limitationen im Argumentationsverlauf.');
+  }
+
+  // 3. Structural template uniformity (e.g., every paragraph opens identically or follows a rigid 3-point generic outline)
+  const genericTemplateHits = (totalText.match(/\b(?:firstly|secondly|thirdly|lastly|in\s+summary|in\s+conclusion|overall,\s+this\s+study|plays?\s+a\s+(?:crucial|pivotal)\s+role|multifaceted|holistic)\b/gi) || []).length;
+  if (genericTemplateHits >= 4) {
+    ideaScore += Math.min(28, genericTemplateHits * 5);
+    signals.push(`Schablonenhafte Argumentationsstruktur (${genericTemplateHits} typische LLM-Gliederungsmarker).`);
+  }
+
+  // 4. Discourse diversity
+  if (uniqueRoles >= 4) {
+    ideaScore -= 6;
+    signals.push(`Differenzierter Diskursaufbau (${uniqueRoles} unterschiedliche Argumentationsrollen).`);
+  } else if (paragraphs.length >= 4 && uniqueRoles <= 2) {
+    ideaScore += 12;
+    signals.push('Monotone Diskursprogression über mehrere Absätze.');
+  }
+
+  const score = Math.max(4, Math.min(96, Math.round(ideaScore)));
+  const label = score >= 62 ? 'Überwiegend KI-strukturiert' : score >= 40 ? 'Gemischt / KI-unterstützte Struktur' : 'Überwiegend menschliche Ideen-Struktur';
+  return { score, label, signals: signals.slice(0, 4) };
+}
+
+function classifyDualLensQuadrant(ideaScore, proseScore, fprThreshold = 1) {
+  // Stricter FPR threshold (0.1%) raises the decision cutoff to prevent false accusations
+  const cutoff = fprThreshold <= 0.1 ? 68 : fprThreshold <= 1 ? 56 : 45;
+  const ideaAi = ideaScore >= cutoff;
+  const proseAi = proseScore >= cutoff;
+  if (!ideaAi && !proseAi) {
+    return {
+      code: 'human_human',
+      title: 'Menschliche Idee + menschliche Prosa',
+      badge: 'Unauffällig',
+      tone: 'ok',
+      explanation: 'Sowohl die zugrundeliegende Argumentationsstruktur (IdeaLens) als auch die sprachliche Oberfläche (ProseLens) wirken authentisch menschlich.',
+    };
+  }
+  if (!ideaAi && proseAi) {
+    return {
+      code: 'human_idea_ai_prose',
+      title: 'Menschliche Idee + KI-Sprachglättung',
+      badge: 'Sprachlich geglättet',
+      tone: 'warn',
+      explanation: 'Die wissenschaftliche Argumentation und Datenbasis wirken menschlich konzipiert (IdeaLens niedrig), aber einzelne Formulierungen wurden wahrscheinlich per KI geglättet (ProseLens erhöht) – typisch für zulässiges Copy-Editing.',
+    };
+  }
+  if (ideaAi && !proseAi) {
+    return {
+      code: 'ai_idea_human_prose',
+      title: 'KI-Struktur + menschliche Prosa',
+      badge: 'Struktur prüfen',
+      tone: 'warn',
+      explanation: 'Die sprachliche Oberfläche liest sich menschlich, aber das de-prosierte Diskursgerüst wirkt schablonenhaft oder generisch. Konkretere eigene Belege und Abwägungen stärken die Originalität.',
+    };
+  }
+  return {
+    code: 'ai_ai',
+    title: 'Hohe KI-Signatur (Idee + Prosa)',
+    badge: 'Deutlich KI-typisch',
+    tone: 'alert',
+    explanation: 'Sowohl das Argumentationsgerüst (IdeaLens) als auch die Prosa (ProseLens) zeigen deutliche KI-Muster. Markierte Passagen sollten substanziell eigenständig überarbeitet werden.',
+  };
+}
+
+export function analyzeAiLikelihoodLocal(sourceText, options = {}) {
+  const fprThreshold = Number(options.fprThreshold) || 1;
+  const format = String(options.format || 'academic');
   const paragraphs = extractParagraphSpans(sourceText);
   if (!paragraphs.length) {
     return {
       overallConfidence: 0,
       verdict: 'Zu wenig Fließtext für eine zuverlässige Prüfung (mind. ca. 30 Wörter pro Absatz).',
-      method: 'Stylometrie (Burstiness, Übergangsmuster & KI-Marker)',
+      method: 'Dual-Lens: IdeaLens (Ideen-Provenienz) + ProseLens (Sprach-Provenienz)',
+      format,
+      fprThreshold,
       scannedParagraphs: 0,
       flagged: [],
       allPassages: [],
+      ideaLens: { score: 0, label: 'Zu wenig Text', signals: [] },
+      proseLens: { score: 0, label: 'Zu wenig Text', signals: [] },
+      quadrant: classifyDualLensQuadrant(0, 0, fprThreshold),
+      outline: [],
     };
   }
 
@@ -197,6 +325,35 @@ export function analyzeAiLikelihoodLocal(sourceText) {
     .filter((p) => p.confidence >= 45)
     .sort((a, b) => b.confidence - a.confidence);
 
+  // Extract De-Prosed Discourse Outline for IdeaLens
+  const outline = paragraphs.map((p, idx) => {
+    const role = classifyDiscourseRole(p, idx, paragraphs.length);
+    const passageScore = scored[idx]?.confidence ?? 20;
+    return {
+      index: idx + 1,
+      start: p.start,
+      end: p.end,
+      roleId: role.id,
+      roleLabel: role.label,
+      roleColor: role.color,
+      proposition: summarizeProposition(p.clean),
+      proseScore: passageScore,
+    };
+  });
+
+  const ideaLens = scoreIdeaProvenance(paragraphs, outline);
+  const proseSignals = [];
+  if (flagged.length) proseSignals.push(`${flagged.length} von ${scored.length} Absätzen mit erhöhten stilometrischen KI-Markern.`);
+  const avgBurst = scored.reduce((acc, s) => acc + (s.metrics?.burstinessCv || 0.4), 0) / Math.max(1, scored.length);
+  proseSignals.push(`Mittlere Satzlängen-Varianz (Burstiness-CV): ${(avgBurst * 100).toFixed(0)} %.`);
+
+  const proseLens = {
+    score: overallConfidence,
+    label: overallConfidence >= 65 ? 'Hohe KI-Sprachsignatur' : overallConfidence >= 42 ? 'Teilweise KI-geglättet' : 'Natürliche akademische Prosa',
+    signals: proseSignals,
+  };
+  const quadrant = classifyDualLensQuadrant(ideaLens.score, proseLens.score, fprThreshold);
+
   const verdict =
     overallConfidence >= 65
       ? 'Mehrere Abschnitte zeigen deutlich KI-typische Muster.'
@@ -207,11 +364,62 @@ export function analyzeAiLikelihoodLocal(sourceText) {
   return {
     overallConfidence,
     verdict,
-    method: 'Stylometrie (Burstiness, Lexik & KI-Marker, inspiriert von RAID/Fast-DetectGPT)',
+    method: 'Dual-Lens: IdeaLens (Diskurs- & Ideen-Provenienz) + ProseLens (Stylometrie)',
+    format,
+    fprThreshold,
     scannedParagraphs: scored.length,
     flagged,
     allPassages: scored,
+    ideaLens: { ...ideaLens, outline },
+    proseLens,
+    quadrant,
+    outline,
   };
+}
+
+export async function enrichWithIdeaLensLoraEndpoint(report, sourceText, { endpointUrl = '', apiKey = '' } = {}) {
+  const url = String(endpointUrl || '').trim();
+  if (!url || !/^https?:\/\//i.test(url)) return report;
+  try {
+    const controller = new AbortController();
+    const t = setTimeout(() => controller.abort(), 12000);
+    const headers = { 'Content-Type': 'application/json' };
+    if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
+    const resp = await fetch(url, {
+      method: 'POST',
+      headers,
+      signal: controller.signal,
+      body: JSON.stringify({
+        text: String(sourceText || '').slice(0, 24000),
+        outline: report.outline?.map((o) => ({ role: o.roleLabel, text: o.proposition })) || [],
+        format: report.format || 'academic',
+        fpr: report.fprThreshold || 1,
+      }),
+    });
+    clearTimeout(t);
+    if (!resp.ok) return report;
+    const data = await resp.json();
+    const next = { ...report, loraUsed: true, method: `${report.method} + IdeaLens LoRA GPU` };
+    if (typeof data.ideaScore === 'number') {
+      next.ideaLens = {
+        ...next.ideaLens,
+        score: Math.max(0, Math.min(100, Math.round(data.ideaScore))),
+        label: data.ideaLabel || next.ideaLens.label,
+      };
+    }
+    if (typeof data.proseScore === 'number') {
+      next.proseLens = {
+        ...next.proseLens,
+        score: Math.max(0, Math.min(100, Math.round(data.proseScore))),
+        label: data.proseLabel || next.proseLens.label,
+      };
+      next.overallConfidence = next.proseLens.score;
+    }
+    next.quadrant = classifyDualLensQuadrant(next.ideaLens.score, next.proseLens.score, next.fprThreshold);
+    return next;
+  } catch {
+    return report;
+  }
 }
 
 // Deterministic, LaTeX-preserving naturalizer for AI-flagged passages (used as offline fallback or quick polish).

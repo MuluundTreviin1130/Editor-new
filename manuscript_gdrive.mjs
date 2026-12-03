@@ -7,6 +7,7 @@ export const DRIVE_SCOPES = [
   'https://www.googleapis.com/auth/drive.readonly',
 ];
 
+const DRIVE_TOKEN_KEY = 'manuskript.gdrive.token.v1';
 let initPromise = null;
 let authApi = null;
 let authInstance = null;
@@ -15,6 +16,32 @@ let currentUser = null;
 let cachedAccessToken = null;
 let isSigningIn = false;
 const listeners = new Set();
+
+function loadSessionDriveToken() {
+  try {
+    const raw = sessionStorage.getItem(DRIVE_TOKEN_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (parsed?.token && Number(parsed.expiresAt || 0) > Date.now() + 30_000) {
+      return String(parsed.token);
+    }
+    sessionStorage.removeItem(DRIVE_TOKEN_KEY);
+  } catch {}
+  return null;
+}
+
+function saveSessionDriveToken(token, ttlMs = 55 * 60 * 1000) {
+  cachedAccessToken = token || null;
+  try {
+    if (token) {
+      sessionStorage.setItem(DRIVE_TOKEN_KEY, JSON.stringify({ token, expiresAt: Date.now() + ttlMs }));
+    } else {
+      sessionStorage.removeItem(DRIVE_TOKEN_KEY);
+    }
+  } catch {}
+}
+
+cachedAccessToken = loadSessionDriveToken();
 
 function notify() {
   const snapshot = getDriveAuthState();
@@ -62,9 +89,9 @@ export async function initGoogleDrive() {
     authMod.onAuthStateChanged(authInstance, (user) => {
       currentUser = user || null;
       if (!user) {
-        cachedAccessToken = null;
+        saveSessionDriveToken(null);
       } else if (!cachedAccessToken && !isSigningIn) {
-        cachedAccessToken = null;
+        cachedAccessToken = loadSessionDriveToken();
       }
       notify();
     });
@@ -87,7 +114,7 @@ export async function signInGoogleDrive() {
       throw new Error('Kein Google Drive Access-Token erhalten.');
     }
     currentUser = result.user;
-    cachedAccessToken = credential.accessToken;
+    saveSessionDriveToken(credential.accessToken);
     notify();
     return getDriveAuthState();
   } finally {
@@ -100,7 +127,7 @@ export async function signOutGoogleDrive() {
     await authInstance.signOut();
   }
   currentUser = null;
-  cachedAccessToken = null;
+  saveSessionDriveToken(null);
   notify();
 }
 
@@ -138,7 +165,7 @@ async function driveFetch(url, options = {}) {
     },
   });
   if (res.status === 401) {
-    cachedAccessToken = null;
+    saveSessionDriveToken(null);
     notify();
     throw new Error('Google-Sitzung abgelaufen. Bitte erneut mit Google anmelden.');
   }

@@ -1,0 +1,61 @@
+{
+  "activeRoundId": "round-mx6j4671-c620",
+  "frozenSnapshotId": "",
+  "frozenCloudRevId": "",
+  "rounds": [
+    {
+      "id": "round-mx6j4671-c620",
+      "label": "Runde 1 – Major Revision",
+      "baselineSnapshotId": "",
+      "baselineRevId": "",
+      "rawEmail": "Editor:\n1. Shorten abstract.\n\nReviewer #1:\nMajor Comment 1: Clarify winter peak sensitivity.\nMinor Comment 2: Fix typo in Section 3.",
+      "status": "open",
+      "createdAt": "2026-12-02T19:38:51.613Z",
+      "updatedAt": "2026-12-02T19:38:51.613Z",
+      "items": [
+        {
+          "id": "ri-5f2d6f92",
+          "code": "E1",
+          "reviewer": "Editor",
+          "severity": "minor",
+          "quote": "Shorten abstract.",
+          "status": "open",
+          "assigneeName": "",
+          "anchorRevId": "",
+          "anchorQuote": "",
+          "changedExcerpt": "",
+          "response": "",
+          "updatedAt": "2026-12-02T19:38:51.613Z"
+        },
+        {
+          "id": "ri-2545abb0",
+          "code": "R1.1",
+          "reviewer": "Reviewer 1",
+          "severity": "major",
+          "quote": "Major Comment 1: Clarify winter peak sensitivity.",
+          "status": "open",
+          "assigneeName": "",
+          "anchorRevId": "",
+          "anchorQuote": "",
+          "changedExcerpt": "",
+          "response": "",
+          "updatedAt": "2026-12-02T19:38:51.613Z"
+        },
+        {
+          "id": "ri-71e3d123",
+          "code": "R1.2",
+          "reviewer": "Reviewer 1",
+          "severity": "editorial",
+          "quote": "Minor Comment 2: Fix typo in Section 3.",
+          "status": "open",
+          "assigneeName": "",
+          "anchorRevId": "",
+          "anchorQuote": "",
+          "changedExcerpt": "",
+          "response": "",
+          "updatedAt": "2026-12-02T19:38:51.613Z"
+        }
+      ]
+    }
+  ]
+}

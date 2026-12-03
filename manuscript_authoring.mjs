@@ -278,7 +278,7 @@ export function installAuthoring({editor, hint, isSaved, citationKeys, addCitati
         const fallback = buildLocalStyleVariants(draft.excerpt);
         if (Object.keys(fallback).length) {
           render(fallback);
-          status.textContent = 'Direkte lokale Stilvorschläge (KI gerade nicht aktiv).';
+          status.textContent = `Lokale Stilvorschläge genutzt (${error.message || 'KI gerade nicht aktiv'}).`;
           return;
         }
       }

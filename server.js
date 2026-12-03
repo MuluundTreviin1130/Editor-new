@@ -8,6 +8,12 @@ import {
   buildConnectionsSummary,
 } from './server/oauth.js';
 import {
+  runOpenSciencePlagiarismCheck,
+  isTurnitinConfigured,
+  submitManuscriptToTurnitin,
+  getTurnitinSimilarityStatus,
+} from './server/plagiarism.js';
+import {
   ROOT,
   DETECTED_COMPILER,
   projectKey,
@@ -64,13 +70,65 @@ import {
   setDocumentColumns,
   listDocumentFloats,
   setFloatSpan,
+  updateFloatSize,
   createTemplatePreview,
   getTemplatePreview,
   importTemplateBundle,
   createProjectFromTemplate,
 } from './server/templates.js';
 import {
+  getBillingState,
+  setBillingPlan,
+  addCreditPack,
+  setMonthlyBudgetCap,
+} from './server/billing.js';
+import {
+  listProjectStyles,
+  saveProjectStyle,
+  deleteProjectStyle,
+  resetProjectStyles,
+  buildProjectStylesCss,
+} from './server/styles.js';
+import {
+  listSnapshots,
+  getSnapshotById,
+  createSnapshot,
+  deleteSnapshot,
+} from './server/snapshots.js';
+import {
+  SUPPORTED_LANGUAGES,
+  getLanguagePack,
+} from './server/locales.js';
+import {
+  importJournalGuidelinesZip,
+  listJournalGuidelines,
+  resolveJournalGuideline,
+  syncTemplatesFromGitHubBranch,
+  syncGuidelinesFromGitHubBranch,
+  listGitHubCodebaseFiles,
+  fetchGitHubCodebaseFilesForAudit,
+} from './server/journal_guidelines.js';
+import {
+  runFullPreFlightReport,
+  runDeterministicCodebaseAudit,
+} from './server/preflight.js';
+import {
+  listReviewRounds,
+  freezeSubmissionBaseline,
+  parseReviewerEmailLocal,
+  createReviewRound,
+  updateReviewRound,
+  upsertReviewItem,
+  deleteReviewRound,
+  computeManuscriptDiff,
+  getRoundBaselineText,
+  buildResponseLetterTex,
+  buildResponseLetterDocx,
+  buildTrackedChangesHtml,
+} from './server/peer_review.js';
+import {
   saveSecret,
+  getSecret,
   listPeople,
   savePeople,
   listTeam,
@@ -104,8 +162,38 @@ import {
   translateDraft,
   reviewComment,
   checkLanguageTool,
+  transcribeAudioDictation,
+  evaluateJournalChecklistAi,
+  runPaperCritiqueAi,
+  auditCodebaseConsistencyAi,
+  parseReviewerEmailAi,
+  draftReviewerResponseAi,
+  answerHelpGuideQuestion,
 } from './server/language.js';
-import { analyzeAiLikelihoodLocal } from './server/ai_detector.js';
+import {
+  listCitationManagers,
+  importCitationManagerLibrary,
+  clearCitationManagerLibrary,
+  syncCitationManager,
+  findMatchingCitations,
+} from './server/citation_managers.js';
+import { buildAccessibleManuscriptHtml } from './server/context_engine.js';
+import { analyzeAiLikelihoodLocal, enrichWithIdeaLensLoraEndpoint } from './server/ai_detector.js';
+import { runManuscriptQualityAudit, extractBibKeys } from './server/manuscript_qa.js';
+import {
+  OFFICIAL_JOURNAL_PROFILES,
+  AI_DECLARATION_PRESETS,
+  findOfficialProfile,
+  evaluateOfficialProfile,
+} from './server/official_guidelines_catalog.js';
+import {
+  buildSubmissionKit,
+  exportSubmissionKitZip,
+  findSuggestedReviewers,
+  simulateReviewer2Local,
+  analyzeRebuttalToneLocal,
+  extractManuscriptMeta,
+} from './server/submission_kit.js';
 import {
   exportLatexToDocxBuffer,
   importDocxBufferToLatex,
@@ -157,6 +245,11 @@ const WRITING_FILES = {
   'references.mjs': path.join(ROOT, 'manuscript_references.mjs'),
   'shell.mjs': path.join(ROOT, 'manuscript_shell.mjs'),
   'shell_dialogs.mjs': path.join(ROOT, 'manuscript_shell_dialogs.mjs'),
+  'workspace.mjs': path.join(ROOT, 'manuscript_workspace.mjs'),
+  'i18n.mjs': path.join(ROOT, 'manuscript_i18n.mjs'),
+  'firebase_sync.mjs': path.join(ROOT, 'manuscript_firebase.mjs'),
+  'review_mode.mjs': path.join(ROOT, 'manuscript_review_mode.mjs'),
+  'editorial_suite.mjs': path.join(ROOT, 'manuscript_editorial_suite.mjs'),
   'shell.css': path.join(ROOT, 'manuscript_shell.css'),
   'latexsource.mjs': path.join(ROOT, 'manuscript_latexsource.mjs'),
   'index.js': path.join(ROOT, 'manuscript_harper', 'index.js'),
@@ -520,7 +613,12 @@ app.post('/project/preview-html', (req, res) => {
       inlineImages: false,
       interactiveFloats: true,
     });
-    const templateCss = buildTemplateStyles(built.profile, built.columns);
+    const projectStylesCss = buildProjectStylesCss(listProjectStyles(sourcePath), '.pdf-body');
+    const floatSizeCss =
+      '.pdf-figure img{width:var(--pdf-fig-w,100%);max-height:var(--pdf-fig-h,none);height:auto;object-fit:contain;display:block;margin:0 auto;}' +
+      '.pdf-table table{width:100%;}' +
+      '.pdf-table td,.pdf-table th{padding-top:var(--pdf-tab-pad,4px);padding-bottom:var(--pdf-tab-pad,4px);}';
+    const templateCss = `${buildTemplateStyles(built.profile, built.columns)}\n${floatSizeCss}\n${projectStylesCss}`;
     const validation = validateLatexSource(text);
     const floats = listDocumentFloats(text);
     res.json({
@@ -537,6 +635,23 @@ app.post('/project/preview-html', (req, res) => {
     });
   } catch (error) {
     res.status(500).json({ message: error.message });
+  }
+});
+
+app.post('/project/accessible-html', (req, res) => {
+  try {
+    const sourcePath = getProjectForRequest(req);
+    const text = typeof req.body?.text === 'string' ? req.body.text : readSourceText(sourcePath);
+    const citations = citationForms(sourcePath);
+    const language = String(req.body?.language || 'de').slice(0, 5);
+    const built = buildAccessibleManuscriptHtml(text, {
+      title: getProjectName(sourcePath),
+      language,
+      citations,
+    });
+    res.json({ ok: true, ...built });
+  } catch (error) {
+    res.status(500).json({ ok: false, message: error.message });
   }
 });
 
@@ -861,8 +976,14 @@ app.post('/svc/web-search', async (req, res) => {
 
 app.post('/svc/ai-detect', async (req, res) => {
   try {
-    const { text = '', useLlm = true, model = '' } = req.body || {};
-    const report = analyzeAiLikelihoodLocal(String(text || ''));
+    const { text = '', useLlm = true, model = '', fprThreshold = 1, format = 'academic', noStore = true } = req.body || {};
+    let report = analyzeAiLikelihoodLocal(String(text || ''), { fprThreshold, format });
+    report.privacyNoStore = Boolean(noStore);
+    const loraUrl = getSecret('idealens_lora_url') || process.env.IDEALENS_LORA_URL || '';
+    const loraKey = getSecret('idealens_lora_key') || process.env.IDEALENS_LORA_KEY || '';
+    if (loraUrl) {
+      report = await enrichWithIdeaLensLoraEndpoint(report, String(text || ''), { endpointUrl: loraUrl, apiKey: loraKey });
+    }
     if (useLlm && report.flagged.length) {
       const calib = await calibrateAiPassagesWithLlm({ passages: report.flagged, model }).catch(() => null);
       if (calib?.assessments?.length) {
@@ -893,7 +1014,36 @@ app.get('/authoring/capabilities', async (_req, res) => {
 
 app.post('/authoring/generate', async (req, res) => {
   try {
-    const result = await generateAuthoring(req.body || {});
+    const body = { ...(req.body || {}) };
+    const sourcePath = getProjectForRequest(req);
+    if (!body.projectId) body.projectId = projectKey(sourcePath);
+    if (!body.projectName) body.projectName = getProjectName(sourcePath);
+    // Hydrate cross-project documents safely when extraProjectIds is provided
+    if (Array.isArray(body.extraProjectIds) && body.extraProjectIds.length) {
+      const allProjects = listProjects(sourcePath)?.projects || [];
+      const extraProjects = [];
+      for (const pid of body.extraProjectIds.slice(0, 8)) {
+        const cleanId = String(pid || '').trim();
+        if (!cleanId || cleanId === body.projectId) continue;
+        const proj = allProjects.find((p) => p.id === cleanId || p.key === cleanId);
+        if (!proj?.path) continue;
+        try {
+          const absPath = path.isAbsolute(proj.path) ? proj.path : path.resolve(ROOT, proj.path);
+          assertPathWithin(ROOT, absPath);
+          if (fs.existsSync(absPath)) {
+            extraProjects.push({
+              id: proj.id || cleanId,
+              name: proj.name || cleanId,
+              sourceText: readSourceText(absPath),
+            });
+          }
+        } catch {
+          // ignore unreadable extra project
+        }
+      }
+      body.extraProjects = extraProjects;
+    }
+    const result = await generateAuthoring(body);
     res.json(result);
   } catch (error) {
     res.status(503).json({ message: error.message });
@@ -914,9 +1064,73 @@ app.post('/authoring/languagetool', async (req, res) => {
 
 app.post('/authoring/translate', async (req, res) => {
   try {
-    res.json(await translateDraft(req.body || {}));
+    const body = { ...(req.body || {}) };
+    if (!body.sourceText && !body.manuscriptText) {
+      const sourcePath = getProjectForRequest(req);
+      body.sourceText = readSourceText(sourcePath);
+    }
+    res.json(await translateDraft(body));
   } catch (error) {
     res.status(503).json({ message: error.message });
+  }
+});
+
+app.post('/svc/help-guide', async (req, res) => {
+  try {
+    const result = await answerHelpGuideQuestion({
+      question: req.body?.question || '',
+      model: req.body?.model || '',
+    });
+    res.json(result);
+  } catch (error) {
+    res.status(400).json({ ok: false, message: error.message });
+  }
+});
+
+app.get('/svc/citation-managers', (_req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ ok: true, managers: listCitationManagers() });
+});
+
+app.post('/svc/citation-managers/import', requireAuthIfEnabled, (req, res) => {
+  try {
+    const result = importCitationManagerLibrary({
+      manager: req.body?.manager,
+      format: req.body?.format,
+      content: req.body?.content,
+      label: req.body?.label,
+    });
+    res.json(result);
+  } catch (error) {
+    res.status(400).json({ ok: false, message: error.message });
+  }
+});
+
+app.post('/svc/citation-managers/sync', requireAuthIfEnabled, async (req, res) => {
+  try {
+    const result = await syncCitationManager(req.body?.manager);
+    res.json(result);
+  } catch (error) {
+    res.status(400).json({ ok: false, message: error.message });
+  }
+});
+
+app.delete('/svc/citation-managers/:manager', requireAuthIfEnabled, (req, res) => {
+  res.json(clearCitationManagerLibrary(req.params.manager));
+});
+
+app.post('/svc/citations/match', async (req, res) => {
+  try {
+    const sourcePath = getProjectForRequest(req);
+    const result = await findMatchingCitations({
+      sentence: req.body?.sentence || req.body?.text || '',
+      sourcePath,
+      includeExternal: req.body?.includeExternal !== false,
+      limit: Number(req.body?.limit) || 12,
+    });
+    res.json(result);
+  } catch (error) {
+    res.status(400).json({ ok: false, message: error.message });
   }
 });
 
@@ -963,11 +1177,19 @@ app.post('/svc/people', requireAuthIfEnabled, (req, res) => {
 app.post('/literature/search', async (req, res) => {
   const result = await searchLiterature(req.body?.query || req.body?.q, {
     page: req.body?.page,
+    perPage: req.body?.perPage,
     yearFrom: req.body?.yearFrom,
     yearTo: req.body?.yearTo,
     sort: req.body?.sort,
+    publisherFilter: req.body?.publisherFilter,
+    quartileFilter: req.body?.quartileFilter,
+    docTypeFilter: req.body?.docTypeFilter,
+    advancedMode: req.body?.advancedMode,
+    clauses: req.body?.clauses,
+    commandQuery: req.body?.commandQuery,
+    citation: req.body?.citation,
   });
-  res.json({ ...result, zoteroConnected: hasZoteroWeb() });
+  res.json({ ...result, zoteroConnected: hasZoteroWeb(), citationManagers: listCitationManagers() });
 });
 
 app.get('/literature/resolve-pdf', async (req, res) => {
@@ -1045,13 +1267,14 @@ app.post('/svc/pick-folder', (_req, res) => {
 
 app.get('/svc/templates', (req, res) => {
   const sourcePath = getProjectForRequest(req);
-  res.json(listTemplates(sourcePath));
+  res.json(listTemplates(sourcePath, readSourceText(sourcePath)));
 });
 
 app.post('/svc/template-apply', requireAuthIfEnabled, (req, res) => {
   try {
     const sourcePath = getProjectForRequest(req);
     const text = typeof req.body?.text === 'string' ? req.body.text : readSourceText(sourcePath);
+    createSnapshot(sourcePath, text, { reason: 'template', label: 'Vor Vorlagenwechsel' });
     res.json(applyTemplate(sourcePath, text, req.body?.template));
   } catch (error) {
     res.status(400).json({ message: error.message });
@@ -1094,6 +1317,26 @@ app.post('/svc/float-span', requireAuthIfEnabled, (req, res) => {
     const result = setFloatSpan(text, {
       kind: req.body?.kind,
       number: req.body?.number,
+      span: req.body?.span,
+      position: req.body?.position,
+    });
+    res.json({ ok: true, ...result });
+  } catch (error) {
+    res.status(400).json({ message: error.message });
+  }
+});
+
+app.post('/svc/float-size', requireAuthIfEnabled, (req, res) => {
+  try {
+    const sourcePath = getProjectForRequest(req);
+    const text = typeof req.body?.text === 'string' ? req.body.text : readSourceText(sourcePath);
+    const result = updateFloatSize(text, {
+      kind: req.body?.kind,
+      number: req.body?.number,
+      width: req.body?.width,
+      height: req.body?.height,
+      fontSize: req.body?.fontSize,
+      arraystretch: req.body?.arraystretch,
       span: req.body?.span,
       position: req.body?.position,
     });
@@ -1538,6 +1781,861 @@ const oauthCallbackHandler = async (req, res) => {
 };
 app.get('/auth/callback/:provider', oauthCallbackHandler);
 app.get('/auth/callback/:provider/', oauthCallbackHandler);
+
+// ---------------- Gemini Audio Dictation ----------------
+app.post('/api/ai/transcribe', requireAuthIfEnabled, async (req, res) => {
+  try {
+    const result = await transcribeAudioDictation({
+      base64Audio: req.body?.audio,
+      mimeType: req.body?.mimeType,
+      language: req.body?.language,
+    });
+    res.json({ ok: true, ...result });
+  } catch (error) {
+    res.status(503).json({ ok: false, message: error.message });
+  }
+});
+
+// ---------------- Academic Word Formatvorlagen ----------------
+app.get('/project/styles', (req, res) => {
+  const sourcePath = getProjectForRequest(req);
+  const styles = listProjectStyles(sourcePath);
+  res.json({ ok: true, styles, css: buildProjectStylesCss(styles, '#word-prose') });
+});
+
+app.post('/project/styles', requireAuthIfEnabled, (req, res) => {
+  try {
+    const sourcePath = getProjectForRequest(req);
+    const result = saveProjectStyle(sourcePath, req.body?.style || req.body);
+    res.json({ ok: true, ...result, css: buildProjectStylesCss(result.styles, '#word-prose') });
+  } catch (error) {
+    res.status(400).json({ ok: false, message: error.message });
+  }
+});
+
+app.delete('/project/styles/:id', requireAuthIfEnabled, (req, res) => {
+  try {
+    const sourcePath = getProjectForRequest(req);
+    const result = deleteProjectStyle(sourcePath, req.params.id);
+    res.json({ ok: true, ...result, css: buildProjectStylesCss(result.styles, '#word-prose') });
+  } catch (error) {
+    res.status(400).json({ ok: false, message: error.message });
+  }
+});
+
+app.post('/project/styles/reset', requireAuthIfEnabled, (req, res) => {
+  const sourcePath = getProjectForRequest(req);
+  const styles = resetProjectStyles(sourcePath);
+  res.json({ ok: true, styles, css: buildProjectStylesCss(styles, '#word-prose') });
+});
+
+// ---------------- Automatic Local Snapshots & Pre-Flight Check ----------------
+app.get('/project/snapshots', (req, res) => {
+  const sourcePath = getProjectForRequest(req);
+  res.json({ ok: true, snapshots: listSnapshots(sourcePath) });
+});
+
+app.post('/project/snapshots', requireAuthIfEnabled, (req, res) => {
+  try {
+    const sourcePath = getProjectForRequest(req);
+    const text = typeof req.body?.text === 'string' ? req.body.text : readSourceText(sourcePath);
+    const result = createSnapshot(sourcePath, text, {
+      label: req.body?.label,
+      reason: req.body?.reason || 'manual',
+    });
+    res.json({ ok: true, ...result, snapshots: listSnapshots(sourcePath) });
+  } catch (error) {
+    res.status(400).json({ ok: false, message: error.message });
+  }
+});
+
+app.get('/project/snapshots/:id', (req, res) => {
+  const sourcePath = getProjectForRequest(req);
+  const snap = getSnapshotById(sourcePath, req.params.id);
+  if (!snap) return res.status(404).json({ ok: false, message: 'Snapshot nicht gefunden.' });
+  res.json({ ok: true, snapshot: snap });
+});
+
+app.delete('/project/snapshots/:id', requireAuthIfEnabled, (req, res) => {
+  const sourcePath = getProjectForRequest(req);
+  res.json(deleteSnapshot(sourcePath, req.params.id));
+});
+
+app.post('/project/preflight', (req, res) => {
+  try {
+    const sourcePath = getProjectForRequest(req);
+    const text = typeof req.body?.text === 'string' ? req.body.text : readSourceText(sourcePath);
+    const bib = citationKeys(sourcePath);
+    const figData = listProjectFigures(sourcePath);
+    const figs = (Array.isArray(figData?.images) ? figData.images : [])
+      .map((f) => (typeof f === 'string' ? f : f?.name || f?.path || ''))
+      .filter(Boolean);
+    const reviewData = readReviewData(sourcePath);
+    const docM = /\\documentclass(?:\[[^\]]*\])?\{([^{}]+)\}/.exec(text);
+    const docclassName = docM ? docM[1].trim() : '';
+    const report = runFullPreFlightReport({
+      sourceText: text,
+      bibKeys: bib,
+      figureFiles: figs,
+      reviewData,
+      templateId: String(req.body?.templateId || ''),
+      journalId: String(req.body?.journalId || ''),
+      publisher: String(req.body?.publisher || ''),
+      docclassName,
+      customGuidelines: String(req.body?.customGuidelines || ''),
+    });
+    res.json({ ok: true, report });
+  } catch (error) {
+    res.status(400).json({ ok: false, message: error.message });
+  }
+});
+
+app.post('/project/preflight/ai-checklist', requireAuthIfEnabled, async (req, res) => {
+  try {
+    const sourcePath = getProjectForRequest(req);
+    const text = typeof req.body?.text === 'string' ? req.body.text : readSourceText(sourcePath);
+    const docM = /\\documentclass(?:\[[^\]]*\])?\{([^{}]+)\}/.exec(text);
+    const guideline = resolveJournalGuideline({
+      journalId: String(req.body?.journalId || ''),
+      templateId: String(req.body?.templateId || ''),
+      docclassName: docM ? docM[1].trim() : '',
+    });
+    const customLines = String(req.body?.customGuidelines || '')
+      .split(/\r?\n/)
+      .map((l) => l.replace(/^[-*•\d.)\s]+/, '').trim())
+      .filter((l) => l.length >= 8);
+    const checklistItems = [...(guideline?.checklist || []), ...customLines].slice(0, 35);
+    const result = await evaluateJournalChecklistAi({
+      manuscriptText: text,
+      journalName: guideline?.journal || 'Scientific Journal',
+      guidelinesText: `${guideline?.rawText || ''}\n\n${req.body?.customGuidelines || ''}`.trim(),
+      checklistItems,
+      language: String(req.body?.language || 'de'),
+      model: String(req.body?.model || ''),
+    });
+    res.json({ ok: true, ...result, journal: guideline?.journal || '' });
+  } catch (error) {
+    res.status(503).json({ ok: false, message: error.message });
+  }
+});
+
+app.post('/project/preflight/ai-critique', requireAuthIfEnabled, async (req, res) => {
+  try {
+    const sourcePath = getProjectForRequest(req);
+    const text = typeof req.body?.text === 'string' ? req.body.text : readSourceText(sourcePath);
+    const bib = citationKeys(sourcePath);
+    const critique = await runPaperCritiqueAi({
+      manuscriptText: text,
+      bibKeys: bib,
+      journalName: String(req.body?.journalName || ''),
+      language: String(req.body?.language || 'de'),
+      model: String(req.body?.model || ''),
+    });
+    res.json({ ok: true, critique });
+  } catch (error) {
+    res.status(503).json({ ok: false, message: error.message });
+  }
+});
+
+app.post('/project/preflight/code-audit', requireAuthIfEnabled, async (req, res) => {
+  try {
+    const sourcePath = getProjectForRequest(req);
+    const text = typeof req.body?.text === 'string' ? req.body.text : readSourceText(sourcePath);
+    const repository = String(req.body?.repository || '').trim();
+    const branch = String(req.body?.branch || '').trim();
+    const selectedPaths = Array.isArray(req.body?.paths) ? req.body.paths : [];
+    const useAi = req.body?.useAi !== false;
+    const fetched = await fetchGitHubCodebaseFilesForAudit(repository, branch, selectedPaths);
+    if (!fetched.files.length) {
+      throw new Error('Keine passenden Code- oder Ergebnisdateien im gewählten Repository/Branch gefunden.');
+    }
+    const deterministic = runDeterministicCodebaseAudit(text, fetched.files);
+    if (!useAi) {
+      return res.json({ ok: true, mode: 'deterministic', repository: fetched.repository, branch: fetched.branch, files: fetched.files.map((f) => f.path), audit: deterministic });
+    }
+    try {
+      const aiAudit = await auditCodebaseConsistencyAi({
+        manuscriptText: text,
+        repoFiles: fetched.files,
+        language: String(req.body?.language || 'de'),
+        model: String(req.body?.model || ''),
+      });
+      return res.json({ ok: true, mode: 'ai', repository: fetched.repository, branch: fetched.branch, files: fetched.files.map((f) => f.path), audit: aiAudit, deterministic });
+    } catch (aiErr) {
+      return res.json({
+        ok: true,
+        mode: 'deterministic',
+        fallbackReason: aiErr.message,
+        repository: fetched.repository,
+        branch: fetched.branch,
+        files: fetched.files.map((f) => f.path),
+        audit: deterministic,
+      });
+    }
+  } catch (error) {
+    res.status(400).json({ ok: false, message: error.message });
+  }
+});
+
+// ---------------- Plagiarism & Similarity Checker (Open-Science + Optional Turnitin Core API) ----------------
+app.post('/project/plagiarism/check', requireAuthIfEnabled, async (req, res) => {
+  try {
+    const sourcePath = getProjectForRequest(req);
+    const text = typeof req.body?.text === 'string' ? req.body.text : readSourceText(sourcePath);
+    const referenceText = typeof req.body?.referenceText === 'string' ? req.body.referenceText.slice(0, 120000) : '';
+    const checkOpenScience = req.body?.checkOpenScience !== false;
+    const checkSelfOverlap = req.body?.checkSelfOverlap !== false;
+    const report = await runOpenSciencePlagiarismCheck({
+      sourceText: text,
+      activeSourcePath: sourcePath,
+      referenceText,
+      checkOpenScience,
+      checkSelfOverlap,
+    });
+    res.json({ ok: true, report });
+  } catch (error) {
+    res.status(400).json({ ok: false, message: error.message });
+  }
+});
+
+app.get('/project/plagiarism/turnitin/config', requireAuthIfEnabled, (_req, res) => {
+  res.json({ ok: true, connected: isTurnitinConfigured() });
+});
+
+app.post('/project/plagiarism/turnitin/submit', requireAuthIfEnabled, async (req, res) => {
+  try {
+    const sourcePath = getProjectForRequest(req);
+    const text = typeof req.body?.text === 'string' ? req.body.text : readSourceText(sourcePath);
+    const title = String(req.body?.title || getProjectName(sourcePath) || 'Manuscript').trim();
+    const ownerName = String(req.body?.ownerName || 'Author').trim();
+    const ownerEmail = String(req.body?.ownerEmail || '').trim();
+    const addToIndex = Boolean(req.body?.addToIndex);
+    const result = await submitManuscriptToTurnitin({
+      sourceText: text,
+      title,
+      ownerName,
+      ownerEmail,
+      addToIndex,
+    });
+    res.json(result);
+  } catch (error) {
+    res.status(400).json({ ok: false, message: error.message });
+  }
+});
+
+app.get('/project/plagiarism/turnitin/status/:submissionId', requireAuthIfEnabled, async (req, res) => {
+  try {
+    const locale = String(req.query?.locale || 'de-DE');
+    const result = await getTurnitinSimilarityStatus({
+      submissionId: req.params.submissionId,
+      locale,
+    });
+    res.json(result);
+  } catch (error) {
+    res.status(400).json({ ok: false, message: error.message });
+  }
+});
+
+// ---------------- Authentic GitHub Templates & Journal Guidelines ZIP Sync ----------------
+app.get('/project/guidelines', (_req, res) => {
+  res.json({ ok: true, ...listJournalGuidelines() });
+});
+
+app.post('/project/guidelines/import-zip', requireAuthIfEnabled, async (req, res) => {
+  try {
+    const result = await importJournalGuidelinesZip({
+      filename: req.body?.filename || 'journal-guidelines.zip',
+      base64: req.body?.base64 || '',
+      sourceRepo: req.body?.sourceRepo || '',
+      branch: req.body?.branch || '',
+    });
+    res.json(result);
+  } catch (error) {
+    res.status(400).json({ ok: false, message: error.message });
+  }
+});
+
+app.post('/github/sync-templates', requireAuthIfEnabled, async (req, res) => {
+  try {
+    const sourcePath = getProjectForRequest(req);
+    const result = await syncTemplatesFromGitHubBranch(sourcePath, {
+      repository: req.body?.repository,
+      branch: req.body?.branch || 'codex/journal-templates',
+      verifyPdf: req.body?.verifyPdf !== false,
+    });
+    res.json(result);
+  } catch (error) {
+    res.status(400).json({ ok: false, message: error.message });
+  }
+});
+
+app.post('/github/sync-guidelines', requireAuthIfEnabled, async (req, res) => {
+  try {
+    const result = await syncGuidelinesFromGitHubBranch({
+      repository: req.body?.repository,
+      branch: req.body?.branch || 'codex/journal-templates',
+      zipPath: req.body?.zipPath || '',
+    });
+    res.json(result);
+  } catch (error) {
+    res.status(400).json({ ok: false, message: error.message });
+  }
+});
+
+app.post('/github/codebase-files', requireAuthIfEnabled, async (req, res) => {
+  try {
+    const result = await listGitHubCodebaseFiles(req.body?.repository, req.body?.branch || '');
+    res.json(result);
+  } catch (error) {
+    res.status(400).json({ ok: false, message: error.message });
+  }
+});
+
+// ---------------- Submission Freeze & Peer-Review Revision Studio ----------------
+app.post('/project/snapshots/freeze', requireAuthIfEnabled, (req, res) => {
+  try {
+    const sourcePath = getProjectForRequest(req);
+    const text = typeof req.body?.text === 'string' ? req.body.text : readSourceText(sourcePath);
+    const result = freezeSubmissionBaseline(sourcePath, text, {
+      label: req.body?.label,
+      cloudRevId: req.body?.cloudRevId || '',
+    });
+    res.json(result);
+  } catch (error) {
+    res.status(400).json({ ok: false, message: error.message });
+  }
+});
+
+app.get('/project/review-rounds', (req, res) => {
+  const sourcePath = getProjectForRequest(req);
+  res.json({ ok: true, ...listReviewRounds(sourcePath) });
+});
+
+app.post('/project/review-rounds', requireAuthIfEnabled, (req, res) => {
+  try {
+    const sourcePath = getProjectForRequest(req);
+    const result = createReviewRound(sourcePath, req.body || {});
+    res.json(result);
+  } catch (error) {
+    res.status(400).json({ ok: false, message: error.message });
+  }
+});
+
+app.put('/project/review-rounds/:id', requireAuthIfEnabled, (req, res) => {
+  try {
+    const sourcePath = getProjectForRequest(req);
+    res.json(updateReviewRound(sourcePath, req.params.id, req.body || {}));
+  } catch (error) {
+    res.status(400).json({ ok: false, message: error.message });
+  }
+});
+
+app.delete('/project/review-rounds/:id', requireAuthIfEnabled, (req, res) => {
+  try {
+    const sourcePath = getProjectForRequest(req);
+    res.json(deleteReviewRound(sourcePath, req.params.id));
+  } catch (error) {
+    res.status(400).json({ ok: false, message: error.message });
+  }
+});
+
+app.post('/project/review-rounds/:id/items', requireAuthIfEnabled, (req, res) => {
+  try {
+    const sourcePath = getProjectForRequest(req);
+    res.json(upsertReviewItem(sourcePath, req.params.id, req.body || {}));
+  } catch (error) {
+    res.status(400).json({ ok: false, message: error.message });
+  }
+});
+
+app.post('/project/review-rounds/parse', requireAuthIfEnabled, async (req, res) => {
+  try {
+    const sourcePath = getProjectForRequest(req);
+    const rawEmail = String(req.body?.rawEmail || '');
+    const useAi = req.body?.useAi !== false;
+    const text = typeof req.body?.text === 'string' ? req.body.text : readSourceText(sourcePath);
+    const outline = (text.match(/\\(?:sub)*section\*?\{([^{}]+)\}/g) || []).join('\n');
+    if (useAi) {
+      try {
+        const aiRes = await parseReviewerEmailAi({ rawEmail, manuscriptOutline: outline, model: req.body?.model || '' });
+        if (Array.isArray(aiRes.items) && aiRes.items.length) {
+          return res.json({ ok: true, mode: 'ai', ...aiRes });
+        }
+      } catch {
+        // graceful fallback to deterministic email splitter
+      }
+    }
+    const items = parseReviewerEmailLocal(rawEmail);
+    res.json({ ok: true, mode: 'local', roundSummary: `${items.length} Reviewer-Punkte erkannt.`, items });
+  } catch (error) {
+    res.status(400).json({ ok: false, message: error.message });
+  }
+});
+
+app.post('/project/review-rounds/draft-response', requireAuthIfEnabled, async (req, res) => {
+  try {
+    const sourcePath = getProjectForRequest(req);
+    const manuscriptText = typeof req.body?.manuscriptText === 'string' && req.body.manuscriptText
+      ? req.body.manuscriptText
+      : readSourceText(sourcePath);
+    const result = await draftReviewerResponseAi({
+      item: req.body?.item || {},
+      manuscriptText,
+      manuscriptExcerpt: req.body?.manuscriptExcerpt || '',
+      changedExcerpt: req.body?.changedExcerpt || '',
+      tone: req.body?.tone || 'polite_academic',
+      language: req.body?.language || 'en',
+      model: req.body?.model || '',
+    });
+    res.json({ ok: true, ...result });
+  } catch (error) {
+    res.status(503).json({ ok: false, message: error.message });
+  }
+});
+
+app.post('/project/review-rounds/:id/diff', (req, res) => {
+  try {
+    const sourcePath = getProjectForRequest(req);
+    const store = listReviewRounds(sourcePath);
+    const round = (store.rounds || []).find((r) => r.id === req.params.id);
+    if (!round) return res.status(404).json({ ok: false, message: 'Review-Runde nicht gefunden.' });
+    const baseline = typeof req.body?.baselineText === 'string' && req.body.baselineText
+      ? { text: req.body.baselineText, label: 'Cloud-Revision (Eingereicht)', createdAt: '' }
+      : getRoundBaselineText(sourcePath, round);
+    const currentText = typeof req.body?.text === 'string' ? req.body.text : readSourceText(sourcePath);
+    const diff = computeManuscriptDiff(baseline.text, currentText);
+    res.json({ ok: true, baselineLabel: baseline.label, hasBaseline: Boolean(baseline.text), diff });
+  } catch (error) {
+    res.status(400).json({ ok: false, message: error.message });
+  }
+});
+
+app.post('/project/review-rounds/:id/export', async (req, res) => {
+  try {
+    const sourcePath = getProjectForRequest(req);
+    const store = listReviewRounds(sourcePath);
+    const round = (store.rounds || []).find((r) => r.id === req.params.id);
+    if (!round) return res.status(404).json({ ok: false, message: 'Review-Runde nicht gefunden.' });
+    const format = String(req.body?.format || 'docx').toLowerCase();
+    const manuscriptTitle = String(req.body?.title || getProjectName(sourcePath) || 'Manuscript');
+    const authors = String(req.body?.authors || '');
+    if (format === 'tex') {
+      const tex = buildResponseLetterTex(round, { manuscriptTitle, authors });
+      res.setHeader('Content-Type', 'application/x-tex; charset=utf-8');
+      res.setHeader('Content-Disposition', 'attachment; filename="response_letter.tex"');
+      return res.send(tex);
+    }
+    if (format === 'tracked-html' || format === 'diff') {
+      const baseline = typeof req.body?.baselineText === 'string' && req.body.baselineText
+        ? { text: req.body.baselineText }
+        : getRoundBaselineText(sourcePath, round);
+      const currentText = typeof req.body?.text === 'string' ? req.body.text : readSourceText(sourcePath);
+      const html = buildTrackedChangesHtml(round, baseline.text, currentText, { manuscriptTitle });
+      res.setHeader('Content-Type', 'text/html; charset=utf-8');
+      res.setHeader('Content-Disposition', 'attachment; filename="tracked_changes.html"');
+      return res.send(html);
+    }
+    const buf = await buildResponseLetterDocx(round, { manuscriptTitle, authors });
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
+    res.setHeader('Content-Disposition', 'attachment; filename="response_letter.docx"');
+    return res.send(buf);
+  } catch (error) {
+    res.status(500).json({ ok: false, message: error.message });
+  }
+});
+
+// ---------------- 36 World Languages i18n API ----------------
+app.get('/api/i18n/languages', (_req, res) => {
+  res.setHeader('Cache-Control', 'public, max-age=3600');
+  res.json({ ok: true, languages: SUPPORTED_LANGUAGES });
+});
+
+app.get('/api/i18n/:lang', (req, res) => {
+  res.setHeader('Cache-Control', 'public, max-age=3600');
+  res.json({ ok: true, ...getLanguagePack(req.params.lang) });
+});
+
+// ---------------- Transparent Hybrid & Pay-as-you-go Pricing / Credits ----------------
+app.get('/api/billing', (_req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ ok: true, ...getBillingState() });
+});
+
+app.post('/api/billing/plan', requireAuthIfEnabled, (req, res) => {
+  try {
+    res.json({ ok: true, ...setBillingPlan(req.body?.planId, req.body?.billingCycle) });
+  } catch (error) {
+    res.status(400).json({ ok: false, message: error.message });
+  }
+});
+
+app.post('/api/billing/credits', requireAuthIfEnabled, (req, res) => {
+  try {
+    res.json({ ok: true, ...addCreditPack(req.body?.packId) });
+  } catch (error) {
+    res.status(400).json({ ok: false, message: error.message });
+  }
+});
+
+app.post('/api/billing/budget', requireAuthIfEnabled, (req, res) => {
+  try {
+    res.json({ ok: true, ...setMonthlyBudgetCap(req.body?.monthlyCapCredits) });
+  } catch (error) {
+    res.status(400).json({ ok: false, message: error.message });
+  }
+});
+
+// ---------------- Public Firebase Client Config (Auth, Firestore, Google Docs & Calendar) ----------------
+const sendFirebaseConfig = (_req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  try {
+    const cfgPath = path.join(ROOT, 'firebase-applet-config.json');
+    if (!fs.existsSync(cfgPath)) return res.json({ ok: false, configured: false });
+    const raw = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+    res.json({
+      ok: true,
+      configured: Boolean(raw?.apiKey && raw?.projectId),
+      firebaseConfig: {
+        apiKey: raw.apiKey,
+        authDomain: raw.authDomain,
+        projectId: raw.projectId,
+        firestoreDatabaseId: raw.firestoreDatabaseId || '(default)',
+        storageBucket: raw.storageBucket,
+        messagingSenderId: raw.messagingSenderId,
+        appId: raw.appId,
+      },
+      scopes: [
+        'https://www.googleapis.com/auth/documents',
+        'https://www.googleapis.com/auth/calendar.events',
+      ],
+    });
+  } catch (error) {
+    res.status(500).json({ ok: false, message: error.message });
+  }
+};
+app.get('/api/google/config', sendFirebaseConfig);
+app.get('/api/firebase/config', sendFirebaseConfig);
+
+// ---------------- Scientific QA Suite & Whole-Manuscript AI Deep Review ----------------
+function readProjectSupportFiles(sourcePath) {
+  const dir = path.dirname(sourcePath);
+  let bibText = '';
+  try {
+    const bibPath = findBibPath(sourcePath);
+    if (bibPath && fs.existsSync(bibPath)) bibText = fs.readFileSync(bibPath, 'utf8');
+  } catch {}
+  let siLatex = '';
+  const siPath = path.join(dir, 'supplementary.tex');
+  try {
+    if (fs.existsSync(siPath)) siLatex = fs.readFileSync(siPath, 'utf8');
+  } catch {}
+  return { bibText, siLatex, siPath };
+}
+
+app.post('/api/qa/manuscript-audit', (req, res) => {
+  try {
+    const sourcePath = getProjectForRequest(req);
+    const latex = typeof req.body?.text === 'string' ? req.body.text : readSourceText(sourcePath);
+    const { bibText, siLatex } = readProjectSupportFiles(sourcePath);
+    const audit = runManuscriptQualityAudit({ latex, bibText, siLatex, project: sourcePath });
+    res.json({ ok: true, ...audit });
+  } catch (error) {
+    res.status(400).json({ ok: false, message: error.message || 'Qualitätsprüfung fehlgeschlagen.' });
+  }
+});
+
+app.post('/api/qa/deep-review', async (req, res) => {
+  try {
+    const sourcePath = getProjectForRequest(req);
+    const latex = typeof req.body?.text === 'string' ? req.body.text : readSourceText(sourcePath);
+    const { bibText, siLatex } = readProjectSupportFiles(sourcePath);
+    const audit = runManuscriptQualityAudit({ latex, bibText, siLatex, project: sourcePath });
+
+    const findings = [];
+    if (audit.citations.missingBibKeys.length) {
+      findings.push({
+        category: 'Konsistenz & Zitation',
+        title: `${audit.citations.missingBibKeys.length} Zitierschlüssel fehlen in der .bib-Datei`,
+        detail: audit.citations.missingBibKeys.slice(0, 6).map((m) => m.key).join(', '),
+        recommendation: 'Fehlende Quellen über Literatursuche oder Zotero nachimportieren.',
+      });
+    }
+    if (audit.claims.length) {
+      findings.push({
+        category: 'Beleg-Audit',
+        title: `${audit.claims.length} starke empirische Aussagen ohne Zitat/Querverweis`,
+        detail: audit.claims[0].excerpt,
+        recommendation: 'Über den Reiter „Beleg-Audit“ direkt passende Literatur suchen und einfügen.',
+      });
+    }
+    if (audit.numbers.conflicts.length) {
+      findings.push({
+        category: 'Zahlen-Konsistenz',
+        title: `${audit.numbers.conflicts.length} potenzielle Kennzahlen-Abweichungen zwischen Abschnitten`,
+        detail: audit.numbers.conflicts[0].message,
+        recommendation: 'Kennzahlen in Abstract, Ergebnissen und Fazit exakt abgleichen.',
+      });
+    }
+    if (audit.redThread.items.length && audit.redThread.coveragePercent < 100) {
+      findings.push({
+        category: 'Roter Faden',
+        title: `Forschungsfragen nur zu ${audit.redThread.coveragePercent} % durchgängig beantwortet`,
+        detail: 'Nicht jede in Einleitung/Abstract genannte Forschungsfrage findet sich in Methode, Ergebnis und Fazit wieder.',
+        recommendation: 'Im Reiter „Roter Faden“ offene Lücken schließen.',
+      });
+    }
+
+    let aiSummary = '';
+    try {
+      const caps = await getCapabilities();
+      const ready = (caps.models || []).find((m) => m.ready);
+      if (ready) {
+        const ai = await generateAuthoring({
+          feature: 'chat',
+          model: ready.id,
+          projectId: projectKey(sourcePath),
+          projectName: getProjectName(sourcePath),
+          manuscriptText: latex,
+          text: 'Führe eine prägnante, hochqualitative Gesamtmanuskript-Tiefenprüfung (Argumentationsfluss, Terminologie-Konsistenz, Methodik-Lücken, Stil) auf Deutsch in max. 6 kurzen Bulletpoints durch. Nutze den gesamten Manuskriptkontext.',
+        });
+        aiSummary = String(ai?.answer || '').trim();
+      }
+    } catch {}
+
+    res.json({
+      ok: true,
+      summary:
+        aiSummary ||
+        `Gesamtprüfung abgeschlossen: ${audit.summary.missingBib} fehlende .bib-Keys, ${audit.summary.unsupportedClaims} unbelegte Aussagen, ${audit.summary.numberConflicts} Zahlenkonflikte, Roter-Faden-Abdeckung ${audit.summary.redThreadCoverage} %.`,
+      findings,
+      audit: audit.summary,
+    });
+  } catch (error) {
+    res.status(400).json({ ok: false, message: error.message || 'KI-Tiefenprüfung fehlgeschlagen.' });
+  }
+});
+
+// ---------------- Official 28-Profile Authors' Guidelines & Full-Sync API ----------------
+app.get('/api/guidelines/catalog', (_req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({
+    ok: true,
+    count: OFFICIAL_JOURNAL_PROFILES.length,
+    profiles: OFFICIAL_JOURNAL_PROFILES,
+    aiDeclarationPresets: AI_DECLARATION_PRESETS.map(({ id, publisher, title }) => ({ id, publisher, title })),
+  });
+});
+
+app.post('/api/guidelines/evaluate', (req, res) => {
+  try {
+    const sourcePath = getProjectForRequest(req);
+    const latex = typeof req.body?.text === 'string' ? req.body.text : readSourceText(sourcePath);
+    const { bibText } = readProjectSupportFiles(sourcePath);
+    const profile = findOfficialProfile(req.body?.profileId || '') || OFFICIAL_JOURNAL_PROFILES[0];
+    const phase = ['initial', 'revision', 'final'].includes(req.body?.phase) ? req.body.phase : 'initial';
+    const manualConfirmed = req.body?.manualConfirmed && typeof req.body.manualConfirmed === 'object' ? req.body.manualConfirmed : {};
+    const evaluation = evaluateOfficialProfile(profile, latex, {
+      phase,
+      bibKeys: extractBibKeys(bibText),
+      manualConfirmed,
+    });
+    res.json({ ok: true, ...evaluation });
+  } catch (error) {
+    res.status(400).json({ ok: false, message: error.message || 'Richtlinienprüfung fehlgeschlagen.' });
+  }
+});
+
+app.post('/api/guidelines/ai-declaration', (req, res) => {
+  const { presetId = 'elsevier', tools = '', purpose = 'language editing and readability improvement' } = req.body || {};
+  const preset = AI_DECLARATION_PRESETS.find((p) => p.id === presetId) || AI_DECLARATION_PRESETS[0];
+  const latex = tools.trim() ? preset.template(tools.trim(), purpose.trim() || 'language polishing') : AI_DECLARATION_PRESETS.find((p) => p.id === 'none').template();
+  res.json({ ok: true, presetId: preset.id, publisher: preset.publisher, title: preset.title, latex });
+});
+
+// ---------------- Supplementary Information (SI) Workspace API ----------------
+const DEFAULT_SI_TEMPLATE = `\\documentclass[11pt,a4paper]{article}
+\\usepackage[utf8]{inputenc}
+\\usepackage[T1]{fontenc}
+\\usepackage{graphicx,booktabs,amsmath,hyperref}
+
+% Automatic S-numbering for Supplementary Information
+\\renewcommand{\\thesection}{S\\arabic{section}}
+\\renewcommand{\\thefigure}{S\\arabic{figure}}
+\\renewcommand{\\thetable}{S\\arabic{table}}
+\\renewcommand{\\theequation}{S\\arabic{equation}}
+
+\\title{Supplementary Information}
+\\date{}
+
+\\begin{document}
+\\maketitle
+
+\\section{Supplementary Methods}
+\\label{sec:s1-methods}
+Additional experimental details, model parameters, and robustness checks supporting the main manuscript.
+
+\\begin{table}[h]
+\\centering
+\\caption{Extended sensitivity parameters.}
+\\label{tab:s1-params}
+\\begin{tabular}{lll}
+\\toprule
+Parameter & Value & Unit \\\\
+\\midrule
+Discount rate & 4.0 & \\% \\\\
+\\bottomrule
+\\end{tabular}
+\\end{table}
+
+\\end{document}
+`;
+
+app.get('/api/project/si', (req, res) => {
+  try {
+    const sourcePath = getProjectForRequest(req);
+    const { siLatex, siPath } = readProjectSupportFiles(sourcePath);
+    const exists = fs.existsSync(siPath);
+    const text = exists ? siLatex : DEFAULT_SI_TEMPLATE;
+    const labels = [...text.matchAll(/\\label\{([^}]+)\}/g)].map((m) => m[1].trim());
+    res.json({ ok: true, exists, text, labels, fileName: 'supplementary.tex' });
+  } catch (error) {
+    res.status(400).json({ ok: false, message: error.message });
+  }
+});
+
+app.post('/api/project/si', requireAuthIfEnabled, (req, res) => {
+  try {
+    const sourcePath = getProjectForRequest(req);
+    const dir = path.dirname(sourcePath);
+    const siPath = path.join(dir, 'supplementary.tex');
+    assertPathWithin(ROOT, siPath);
+    const text = String(req.body?.text ?? DEFAULT_SI_TEMPLATE);
+    fs.writeFileSync(siPath, text, 'utf8');
+    const labels = [...text.matchAll(/\\label\{([^}]+)\}/g)].map((m) => m[1].trim());
+    res.json({ ok: true, saved: true, labels, fileName: 'supplementary.tex' });
+  } catch (error) {
+    res.status(400).json({ ok: false, message: error.message });
+  }
+});
+
+// ---------------- Complete Submission Kit & Suggested Reviewers API ----------------
+app.post('/api/submission/kit', (req, res) => {
+  try {
+    const sourcePath = getProjectForRequest(req);
+    const latex = typeof req.body?.text === 'string' ? req.body.text : readSourceText(sourcePath);
+    const { siLatex } = readProjectSupportFiles(sourcePath);
+    const kit = buildSubmissionKit({
+      latex,
+      siLatex,
+      profileId: req.body?.profileId || 'elsevier-cas',
+      aiTools: req.body?.aiTools || '',
+      aiPurpose: req.body?.aiPurpose || 'language editing and clarity improvement',
+      suggestedReviewers: Array.isArray(req.body?.suggestedReviewers) ? req.body.suggestedReviewers : [],
+      customHighlights: Array.isArray(req.body?.highlights) ? req.body.highlights : null,
+    });
+    res.json({ ok: true, kit });
+  } catch (error) {
+    res.status(400).json({ ok: false, message: error.message || 'Einreichungspaket konnte nicht erstellt werden.' });
+  }
+});
+
+app.post('/api/submission/kit-zip', async (req, res) => {
+  try {
+    const sourcePath = getProjectForRequest(req);
+    const latex = typeof req.body?.text === 'string' ? req.body.text : readSourceText(sourcePath);
+    const { bibText, siLatex } = readProjectSupportFiles(sourcePath);
+    const kit = buildSubmissionKit({
+      latex,
+      siLatex,
+      profileId: req.body?.profileId || 'elsevier-cas',
+      aiTools: req.body?.aiTools || '',
+      aiPurpose: req.body?.aiPurpose || 'language editing and clarity improvement',
+      suggestedReviewers: Array.isArray(req.body?.suggestedReviewers) ? req.body.suggestedReviewers : [],
+      customHighlights: Array.isArray(req.body?.highlights) ? req.body.highlights : null,
+    });
+    const zipBuf = await exportSubmissionKitZip(kit, { latex, siLatex, bibText });
+    const slug = sanitizeSlug(kit.profile.id || 'submission-kit');
+    res.setHeader('Content-Type', 'application/zip');
+    res.setHeader('Content-Disposition', `attachment; filename="4writing-submission-kit-${slug}.zip"`);
+    res.send(zipBuf);
+  } catch (error) {
+    res.status(400).json({ ok: false, message: error.message || 'ZIP-Export fehlgeschlagen.' });
+  }
+});
+
+app.post('/api/submission/reviewers', async (req, res) => {
+  try {
+    const sourcePath = getProjectForRequest(req);
+    const latex = typeof req.body?.text === 'string' ? req.body.text : readSourceText(sourcePath);
+    const meta = extractManuscriptMeta(latex);
+    const out = await findSuggestedReviewers({
+      title: req.body?.title || meta.title,
+      abstract: req.body?.abstract || meta.abstractText,
+      keywords: Array.isArray(req.body?.keywords) && req.body.keywords.length ? req.body.keywords : meta.keywords,
+      manuscriptAuthors: Array.isArray(req.body?.authors) && req.body.authors.length ? req.body.authors : meta.authors,
+      limit: Number(req.body?.limit) || 7,
+    });
+    res.json({ ok: true, ...out });
+  } catch (error) {
+    res.status(400).json({ ok: false, message: error.message || 'Reviewer-Suche fehlgeschlagen.' });
+  }
+});
+
+// ---------------- Reviewer #2 Simulator & Rebuttal Tone Check API ----------------
+app.post('/api/review/simulate-reviewer2', async (req, res) => {
+  try {
+    const sourcePath = getProjectForRequest(req);
+    const latex = typeof req.body?.text === 'string' ? req.body.text : readSourceText(sourcePath);
+    const profile = findOfficialProfile(req.body?.profileId || '') || null;
+    const sim = simulateReviewer2Local(latex, profile);
+    let aiPerspective = '';
+    if (req.body?.useAi !== false) {
+      try {
+        const caps = await getCapabilities();
+        const ready = (caps.models || []).find((m) => m.ready);
+        if (ready) {
+          const ai = await generateAuthoring({
+            feature: 'chat',
+            model: ready.id,
+            projectId: projectKey(sourcePath),
+            projectName: getProjectName(sourcePath),
+            manuscriptText: latex,
+            text: `Simuliere einen strengen, konstruktiven „Reviewer #2“ für ${sim.venue}. Nenne die 3 kritischsten potenziellen Ablehnungsgründe (Methodik, Statistik/Daten, Neuheit) mit konkretem Verbesserungsvorschlag auf Deutsch.`,
+          });
+          aiPerspective = String(ai?.answer || '').trim();
+        }
+      } catch {}
+    }
+    res.json({ ok: true, ...sim, aiPerspective });
+  } catch (error) {
+    res.status(400).json({ ok: false, message: error.message || 'Reviewer-#2-Simulation fehlgeschlagen.' });
+  }
+});
+
+app.post('/api/review/rebuttal-tone', async (req, res) => {
+  try {
+    const draft = String(req.body?.draft || req.body?.text || '').trim();
+    const local = analyzeRebuttalToneLocal(draft);
+    let aiSuggestion = '';
+    if (draft.length >= 20 && req.body?.useAi !== false) {
+      try {
+        const caps = await getCapabilities();
+        const ready = (caps.models || []).find((m) => m.ready);
+        if (ready) {
+          const ai = await generateAuthoring({
+            feature: 'chat',
+            model: ready.id,
+            text: `Formuliere diese Peer-Review-Rebuttal-Antwort besonders diplomatisch, wertschätzend, präzise und wissenschaftlich (in derselben Sprache wie das Original, ohne neue Fakten zu erfinden):\n\n${draft}`,
+          });
+          aiSuggestion = String(ai?.answer || '').trim();
+        }
+      } catch {}
+    }
+    res.json({ ok: true, ...local, suggestion: aiSuggestion || local.suggestion, usedAi: Boolean(aiSuggestion) });
+  } catch (error) {
+    res.status(400).json({ ok: false, message: error.message || 'Rebuttal-Tonprüfung fehlgeschlagen.' });
+  }
+});
 
 // Global JSON error handler so API requests never receive HTML error pages
 app.use((err, _req, res, next) => {

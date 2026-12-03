@@ -950,6 +950,7 @@ export function browserBlocks(source, citations = {}) {
       else if (k === 'indent') meta.indent = Math.max(0, Math.min(6, Number(v) || 0));
       else if (k === 'bg' && /^#[0-9a-f]{3,8}$/i.test(v)) meta.shading = v;
       else if (k === 'border' && ['none', 'box', 'bottom', 'top', 'left', 'all'].includes(v)) meta.border = v;
+      else if (k === 'style' && /^[a-z0-9_-]{1,48}$/i.test(v)) meta.wordStyle = v.toLowerCase();
       else if (k === 'ls') {
         const num = Number(v);
         if (Number.isFinite(num) && num >= 0.9 && num <= 3) meta.lineSpacing = num;
@@ -977,6 +978,7 @@ export function browserBlocks(source, citations = {}) {
     if (merged.shading) block.shading = merged.shading;
     if (merged.border) block.border = merged.border;
     if (merged.lineSpacing) block.lineSpacing = merged.lineSpacing;
+    if (merged.wordStyle) block.wordStyle = merged.wordStyle;
     if (merged.alignEnv) block.alignEnv = merged.alignEnv;
     if (typeof merged.envStart === 'number') block.envStart = merged.envStart;
     if (typeof merged.envEnd === 'number') block.envEnd = merged.envEnd;

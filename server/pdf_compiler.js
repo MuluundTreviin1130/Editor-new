@@ -3,6 +3,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { browserBlocks, decodeLatexAccents } from './projection.js';
 import { detectDocumentColumns, findTemplateById, listTemplates, TEMPLATES } from './templates.js';
+import { listProjectStyles, buildProjectStylesCss } from './styles.js';
 
 const PLAYWRIGHT_CANDIDATES = [
   'playwright',
@@ -1064,19 +1065,79 @@ export function buildTypesetFragment(sourcePath, sourceText, {
   let eqNo = 0;
   let listOpen = '';
 
-  const renderFloatBar = (kind, num, isStarred, pos = 't') => {
-    if (!interactiveFloats || cols !== 2) return '';
+  const parseFigureSize = (src = '') => {
+    const m = /\\includegraphics(?:\[([^\]]*)\])?/.exec(src);
+    const opts = m?.[1] || '';
+    const wM = /width\s*=\s*([0-9.]+)\s*\\(?:line|text|column)width/i.exec(opts);
+    const hM = /height\s*=\s*([0-9.]+)\s*cm/i.exec(opts);
+    return {
+      widthPct: wM ? Math.max(15, Math.min(100, Math.round(Number(wM[1]) * 100))) : 100,
+      heightCm: hM ? Math.max(2, Math.min(24, Number(hM[1]))) : 0,
+    };
+  };
+
+  const parseTableSize = (src = '') => {
+    const metaM = /%\s*manuscript-table-size:\s*([^\r\n]+)/i.exec(src);
+    const meta = metaM?.[1] || '';
+    const wMeta = /\bwidth=(\d{2,3})\b/.exec(meta);
+    const wResize = /\\resizebox\{([0-9.]+)\\(?:line|text|column)width\}/.exec(src);
+    const fontMeta = /\bfont=(normalsize|small|footnotesize|scriptsize)\b/.exec(meta);
+    const fontCmd = /\\(normalsize|small|footnotesize|scriptsize)\b/.exec(src);
+    const stretchMeta = /\bstretch=([0-9.]+)\b/.exec(meta);
+    const stretchCmd = /\\renewcommand\{\\arraystretch\}\{([0-9.]+)\}/.exec(src);
+    return {
+      widthPct: wMeta ? Math.max(40, Math.min(100, Number(wMeta[1]))) : wResize ? Math.max(40, Math.min(100, Math.round(Number(wResize[1]) * 100))) : 100,
+      fontSize: fontMeta?.[1] || fontCmd?.[1] || 'normalsize',
+      stretch: stretchMeta ? Number(stretchMeta[1]) : stretchCmd ? Number(stretchCmd[1]) : 1.15,
+    };
+  };
+
+  const renderFloatBar = (kind, num, isStarred, pos = 't', sizeInfo = {}) => {
+    if (!interactiveFloats) return '';
     const label = kind === 'table' ? `Tab. ${num}` : `Abb. ${num}`;
+    const wPct = sizeInfo.widthPct || 100;
+    const sizeControls =
+      kind === 'figure'
+        ? `<span class="pdf-float-seg pdf-size-seg" title="PDF-Abbildungsbreite anpassen">` +
+          `<button type="button" data-set-width="50" aria-pressed="${wPct === 50}">50%</button>` +
+          `<button type="button" data-set-width="75" aria-pressed="${wPct === 75}">75%</button>` +
+          `<button type="button" data-set-width="100" aria-pressed="${wPct === 100}">100%</button>` +
+          `<input type="range" class="pdf-width-range" min="20" max="100" step="5" value="${wPct}" aria-label="PDF-Breite Prozent" title="PDF-Breite: ${wPct}%">` +
+          `<span class="pdf-size-val">${wPct}%</span>` +
+          `<input type="number" class="pdf-height-input" min="0" max="24" step="0.5" value="${sizeInfo.heightCm || ''}" placeholder="H cm" title="Maximale Höhe in cm (leer = Auto)">` +
+          `</span>`
+        : `<span class="pdf-float-seg pdf-size-seg" title="PDF-Tabellengröße anpassen">` +
+          `<button type="button" data-set-width="65" aria-pressed="${wPct === 65}">65%</button>` +
+          `<button type="button" data-set-width="85" aria-pressed="${wPct === 85}">85%</button>` +
+          `<button type="button" data-set-width="100" aria-pressed="${wPct === 100}">100%</button>` +
+          `<select class="pdf-tab-font" aria-label="PDF-Tabellenschriftgröße" title="Tabellen-Schriftgröße im PDF">` +
+          `<option value="normalsize"${sizeInfo.fontSize === 'normalsize' ? ' selected' : ''}>Normal</option>` +
+          `<option value="small"${sizeInfo.fontSize === 'small' ? ' selected' : ''}>Klein</option>` +
+          `<option value="footnotesize"${sizeInfo.fontSize === 'footnotesize' ? ' selected' : ''}>Sehr klein</option>` +
+          `<option value="scriptsize"${sizeInfo.fontSize === 'scriptsize' ? ' selected' : ''}>Kompakt</option>` +
+          `</select>` +
+          `<select class="pdf-tab-stretch" aria-label="PDF-Tabellenzeilenabstand" title="Zeilenabstand im PDF">` +
+          `<option value="0.95"${sizeInfo.stretch <= 1.0 ? ' selected' : ''}>Eng</option>` +
+          `<option value="1.15"${sizeInfo.stretch > 1.0 && sizeInfo.stretch <= 1.3 ? ' selected' : ''}>Standard</option>` +
+          `<option value="1.45"${sizeInfo.stretch > 1.3 ? ' selected' : ''}>Luftig</option>` +
+          `</select>` +
+          `</span>`;
+    const colControls =
+      cols === 2
+        ? `<span class="pdf-float-seg">` +
+          `<button type="button" data-set-span="1" aria-pressed="${!isStarred}" title="In einer Spalte platzieren">1-sp</button>` +
+          `<button type="button" data-set-span="2" aria-pressed="${isStarred}" title="Über beide Spalten (volle Breite)">2-sp</button>` +
+          `</span>` +
+          `<span class="pdf-float-seg">` +
+          `<button type="button" data-set-pos="t" aria-pressed="${pos !== 'b'}" title="Im 2-spaltigen PDF ganz oben ([t])">Oben</button>` +
+          `<button type="button" data-set-pos="b" aria-pressed="${pos === 'b'}" title="Im 2-spaltigen PDF ganz unten ([b])">Unten</button>` +
+          `</span>`
+        : '';
     return `<div class="pdf-float-bar" data-float-kind="${kind}" data-float-num="${num}">` +
       `<span class="pdf-float-label">${label}</span>` +
-      `<span class="pdf-float-seg">` +
-      `<button type="button" data-set-span="1" aria-pressed="${!isStarred}" title="In einer Spalte platzieren">1-spaltig</button>` +
-      `<button type="button" data-set-span="2" aria-pressed="${isStarred}" title="Über beide Spalten (volle Breite)">2-spaltig</button>` +
-      `</span>` +
-      `<span class="pdf-float-seg">` +
-      `<button type="button" data-set-pos="t" aria-pressed="${pos !== 'b'}" title="Im 2-spaltigen PDF ganz oben positionieren ([t])">Oben</button>` +
-      `<button type="button" data-set-pos="b" aria-pressed="${pos === 'b'}" title="Im 2-spaltigen PDF ganz unten positionieren ([b])">Unten</button>` +
-      `</span></div>`;
+      sizeControls +
+      colControls +
+      `</div>`;
   };
 
   const closeList = () => {
@@ -1156,18 +1217,23 @@ export function buildTypesetFragment(sourcePath, sourceText, {
       const posClass = cols === 2 ? (floatPos === 'b' ? ' float-bottom' : ' float-top') : '';
       if (oType === 'table' && block.html) {
         tabNo += 1;
+        const tSize = parseTableSize(block.sourceText || '');
+        const fontPtMap = { normalsize: '100%', small: '90%', footnotesize: '82%', scriptsize: '74%' };
+        const tCss = `width:${tSize.widthPct}%;margin-left:auto;margin-right:auto;font-size:${fontPtMap[tSize.fontSize] || '100%'};--pdf-tab-pad:${Math.max(2, Math.round((tSize.stretch || 1.15) * 4))}px;`;
         const numbered = addNumberedCaption(block.html, 'table', tabNo, profile);
         bodyParts.push(
-          `<div class="pdf-table${isStarredFloat ? ' span-all' : ''}${posClass}" data-float-kind="table" data-float-num="${tabNo}" data-float-span="${isStarredFloat ? 2 : 1}" data-float-pos="${floatPos}">${renderFloatBar('table', tabNo, isStarredFloat, floatPos)}${numbered}</div>`
+          `<div class="pdf-table${isStarredFloat ? ' span-all' : ''}${posClass}" data-float-kind="table" data-float-num="${tabNo}" data-float-span="${isStarredFloat ? 2 : 1}" data-float-pos="${floatPos}" style="${tCss}">${renderFloatBar('table', tabNo, isStarredFloat, floatPos, tSize)}${numbered}</div>`
         );
         continue;
       }
       if (oType === 'figure' && block.html) {
         figNo += 1;
+        const fSize = parseFigureSize(block.sourceText || '');
         let figHtml = addNumberedCaption(block.html, 'figure', figNo, profile);
         if (inlineImages) figHtml = inlineFigureImages(figHtml, sourcePath, resolveFigureFile);
+        const fStyle = `--pdf-fig-w:${fSize.widthPct}%;${fSize.heightCm ? `--pdf-fig-h:${fSize.heightCm}cm;` : ''}`;
         bodyParts.push(
-          `<div class="pdf-figure${isStarredFloat ? ' span-all' : ''}${posClass}" data-float-kind="figure" data-float-num="${figNo}" data-float-span="${isStarredFloat ? 2 : 1}" data-float-pos="${floatPos}">${renderFloatBar('figure', figNo, isStarredFloat, floatPos)}${figHtml}</div>`
+          `<div class="pdf-figure${isStarredFloat ? ' span-all' : ''}${posClass}" data-float-kind="figure" data-float-num="${figNo}" data-float-span="${isStarredFloat ? 2 : 1}" data-float-pos="${floatPos}" style="${fStyle}">${renderFloatBar('figure', figNo, isStarredFloat, floatPos, fSize)}${figHtml}</div>`
         );
         continue;
       }
@@ -1253,7 +1319,8 @@ export function buildTypesetFragment(sourcePath, sourceText, {
             styles.push(`line-height:${block.lineSpacing}`);
           }
           const styleAttr = styles.length ? ` style="${escapeHtml(styles.join(';'))}"` : '';
-          bodyParts.push(`<p${styleAttr}>${inner}</p>`);
+          const wordStyleAttr = block.wordStyle ? ` data-word-style="${escapeHtml(block.wordStyle)}"` : '';
+          bodyParts.push(`<p${wordStyleAttr}${styleAttr}>${inner}</p>`);
         }
       }
     }
@@ -1544,6 +1611,7 @@ export function buildStandalonePdfHtml(sourcePath, sourceText, options = {}) {
   const built = buildTypesetFragment(sourcePath, sourceText, { ...options, inlineImages: true, interactiveFloats: false });
   const { columns, html, profile } = built;
   const tplCss = buildTemplateStyles(profile, columns);
+  const projectStylesCss = sourcePath ? buildProjectStylesCss(listProjectStyles(sourcePath), '.pdf-body') : '';
 
   return `<!DOCTYPE html>
 <html lang="en">
@@ -1565,6 +1633,10 @@ export function buildStandalonePdfHtml(sourcePath, sourceText, options = {}) {
     print-color-adjust: exact;
   }
   ${tplCss}
+  .pdf-figure img { width: var(--pdf-fig-w, 100%); max-height: var(--pdf-fig-h, none); height: auto; object-fit: contain; display: block; margin: 0 auto; }
+  .pdf-table table { width: 100%; }
+  .pdf-table td, .pdf-table th { padding-top: var(--pdf-tab-pad, 4px); padding-bottom: var(--pdf-tab-pad, 4px); }
+  ${projectStylesCss}
   .pdf-list {
     margin: 4pt 0 7pt;
     padding-left: 15pt;

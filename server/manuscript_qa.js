@@ -1,0 +1,562 @@
+// Scientific Quality Assurance & Consistency Suite (deterministic + whole-manuscript AI deep review)
+// Covers:
+// 1. Consistency & Citation checks (.bib missing/unused keys, broken \ref/\eqref, SI Fig. S1/Table S1, undefined abbreviations + Nomenclature generator)
+// 2. Claim-to-Evidence (Beleg-Audit): flags strong empirical/causal/comparative claims without \cite or \ref
+// 3. Numbers & Metrics consistency across Abstract, Methods, Results, Discussion, Conclusion
+// 4. Red-Thread Matrix (Roter-Faden-Matrix): maps Research Questions / Hypotheses from Intro/Abstract to Methods, Results, Conclusion
+
+import { resolveManuscriptContext } from './context_engine.js';
+
+const COMMON_ACRONYMS = new Set([
+  'EU', 'US', 'USA', 'UK', 'UN', 'WHO', 'OECD', 'IEEE', 'ACM', 'PDF', 'HTML', 'CSS', 'XML', 'JSON',
+  'URL', 'URI', 'DOI', 'ISBN', 'ISSN', 'HTTP', 'HTTPS', 'API', 'CPU', 'GPU', 'RAM', 'SQL', 'AI',
+  'ML', 'DL', 'NLP', 'LLM', 'SI', 'CO', 'NO', 'SO', 'CH', 'PH', 'MW', 'GW', 'KW', 'TW', 'MWH',
+  'GWH', 'KWH', 'TWH', 'USD', 'EUR', 'GBP', 'GDP', 'KPI', 'MAX', 'MIN', 'AVG', 'STD', 'SD', 'SE',
+  'CI', 'OR', 'RR', 'HR', 'IQR', 'RMSE', 'MAE', 'MAPE', 'ANOVA', 'PCA', 'SVM', 'CNN', 'RNN', 'GAN',
+  'PV', 'EV', 'AC', 'DC', 'LED', 'HVAC', 'CHP', 'DH', 'LCA', 'GHG', 'LCOE', 'NPV', 'IRR', 'ROI',
+  'CAPEX', 'OPEX', 'MILP', 'LP', 'NLP', 'CFD', 'FEM', 'GIS', 'GPS', 'IOT', 'CSV', 'ZIP', 'PNG',
+  'EPS', 'TIFF', 'SVG', 'DPI', 'RGB', 'CMYK', 'UTF', 'ASCII', 'LATEX', 'BIBTEX', 'ORCID', 'CREDIT',
+  'FIG', 'TAB', 'EQ', 'SEC', 'REF', 'ET', 'AL', 'VS', 'EG', 'IE', 'CF', 'NB', 'DR', 'PROF', 'INC',
+  'LTD', 'GMBH', 'AG', 'DIN', 'ISO', 'IEC', 'EN', 'DE', 'FR', 'IT', 'ES', 'ZH', 'JA', 'KO', 'PT',
+]);
+
+export function latexToPlainProse(raw = '') {
+  return String(raw || '')
+    .replace(/(?<!\\)%[^\n]*/g, ' ')
+    .replace(/\\(?:cite|citep|citet|autocite|parencite|textcite|footcite|nocite)\*?(?:\[[^\]]*\])*\{([^}]*)\}/g, (_m, keys) => {
+      const list = String(keys || '').split(',').map((k) => k.trim()).filter(Boolean);
+      return list.length ? `[${list.length > 1 ? list.length + ' Quellen' : 'Quelle'}]` : '';
+    })
+    .replace(/\\(?:ref|eqref|autoref|cref|Cref|pageref)\{([^}]*)\}/g, (_m, lbl) => {
+      const clean = String(lbl || '').replace(/^(?:fig|tab|eq|sec|sfig|stab):/i, '');
+      return clean ? `(${clean})` : '';
+    })
+    .replace(/\\(?:textbf|textit|emph|underline|texttt|textrm|textsf|textsc|mbox|hbox)\{([^{}]*)\}/g, '$1')
+    .replace(/\\(?:section|subsection|subsubsection|paragraph|caption|title)\*?(?:\[[^\]]*\])?\{([^{}]*)\}/g, '$1')
+    .replace(/\\(?:begin|end)\{[^}]*\}(?:\[[^\]]*\])?/g, ' ')
+    .replace(/\\[a-zA-Z]+\*?(?:\[[^\]]*\])?/g, ' ')
+    .replace(/[{}~]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function extractBibKeys(bibText = '') {
+  const keys = [];
+  const seen = new Set();
+  const re = /@[a-zA-Z]+\s*\{\s*([^,\s}]+)\s*,/g;
+  let m;
+  while ((m = re.exec(String(bibText || ''))) !== null) {
+    const k = m[1].trim();
+    if (k && !seen.has(k)) {
+      seen.add(k);
+      keys.push(k);
+    }
+  }
+  return keys;
+}
+
+export function extractDocumentBody(latex = '') {
+  const src = String(latex || '');
+  const start = src.indexOf('\\begin{document}');
+  if (start < 0) return { body: src, offset: 0 };
+  const bodyStart = start + '\\begin{document}'.length;
+  const end = src.indexOf('\\end{document}', bodyStart);
+  return {
+    body: end > bodyStart ? src.slice(bodyStart, end) : src.slice(bodyStart),
+    offset: bodyStart,
+  };
+}
+
+export function splitSections(latex = '') {
+  const { body, offset } = extractDocumentBody(latex);
+  const sections = [];
+  const abstractMatch = /\\begin\{abstract\}([\s\S]*?)\\end\{abstract\}/i.exec(body);
+  if (abstractMatch) {
+    sections.push({
+      id: 'abstract',
+      role: 'abstract',
+      title: 'Abstract',
+      start: offset + abstractMatch.index,
+      end: offset + abstractMatch.index + abstractMatch[0].length,
+      raw: abstractMatch[1],
+      text: latexToPlainProse(abstractMatch[1]),
+    });
+  }
+
+  const secRe = /\\section\*?(?:\[[^\]]*\])?\{([^{}]*)\}/g;
+  const headers = [];
+  let m;
+  while ((m = secRe.exec(body)) !== null) {
+    headers.push({
+      title: latexToPlainProse(m[1]) || m[1].trim(),
+      start: m.index,
+      contentStart: m.index + m[0].length,
+    });
+  }
+
+  const classifyRole = (title) => {
+    const t = String(title || '').toLowerCase();
+    if (/abstract|zusammenfassung/.test(t)) return 'abstract';
+    if (/intro|einleitung|background|hintergrund|motivation|related\s+work|state\s+of\s+the\s+art/.test(t)) return 'introduction';
+    if (/method|material|model|modell|data|daten|experiment|setup|approach|verfahren|design|framework/.test(t)) return 'methods';
+    if (/result|ergebnis|finding|evaluation|auswertung|analyse|analysis|case\s+study|fallstudie|performance/.test(t)) return 'results';
+    if (/discuss|diskussion|limitation|einschränkung|implication/.test(t)) return 'discussion';
+    if (/conclu|fazit|schluss|summary|outlook|ausblick|future\s+work/.test(t)) return 'conclusion';
+    return 'other';
+  };
+
+  for (let i = 0; i < headers.length; i++) {
+    const cur = headers[i];
+    const nextStart = i + 1 < headers.length ? headers[i + 1].start : body.length;
+    const raw = body.slice(cur.contentStart, nextStart);
+    sections.push({
+      id: `sec-${i + 1}`,
+      role: classifyRole(cur.title),
+      title: cur.title,
+      start: offset + cur.start,
+      end: offset + nextStart,
+      raw,
+      text: latexToPlainProse(raw),
+    });
+  }
+
+  if (!sections.length && body.trim()) {
+    sections.push({
+      id: 'full',
+      role: 'other',
+      title: 'Manuskript',
+      start: offset,
+      end: offset + body.length,
+      raw: body,
+      text: latexToPlainProse(body),
+    });
+  }
+  return sections;
+}
+
+export function auditCitationsAndRefs(latex = '', bibText = '', siLatex = '') {
+  const src = String(latex || '');
+  const bibKeys = new Set(extractBibKeys(bibText));
+  const citedKeys = new Map();
+  const citeRe = /\\(?:[a-zA-Z]*cite[a-zA-Z]*)\*?(?:\[[^\]]*\])*\{([^}]*)\}/g;
+  let m;
+  while ((m = citeRe.exec(src)) !== null) {
+    const keys = String(m[1] || '').split(',').map((k) => k.trim()).filter(Boolean);
+    for (const key of keys) {
+      if (!citedKeys.has(key)) citedKeys.set(key, []);
+      citedKeys.get(key).push({ start: m.index, end: m.index + m[0].length });
+    }
+  }
+
+  const missingBibKeys = [];
+  for (const [key, locs] of citedKeys.entries()) {
+    if (bibKeys.size > 0 && !bibKeys.has(key)) {
+      missingBibKeys.push({
+        key,
+        count: locs.length,
+        start: locs[0].start,
+        end: locs[0].end,
+        message: `Zitierschlüssel „${key}“ wird im Text genutzt, fehlt aber in der .bib-Datei.`,
+      });
+    }
+  }
+
+  const unusedBibKeys = [];
+  for (const key of bibKeys) {
+    if (!citedKeys.has(key)) {
+      unusedBibKeys.push(key);
+    }
+  }
+
+  const definedLabels = new Set();
+  const labelRe = /\\label\{([^}]+)\}/g;
+  while ((m = labelRe.exec(src)) !== null) definedLabels.add(m[1].trim());
+  const siLabels = new Set();
+  while ((m = labelRe.exec(String(siLatex || ''))) !== null) {
+    siLabels.add(m[1].trim());
+    definedLabels.add(m[1].trim());
+  }
+
+  const brokenRefs = [];
+  const refRe = /\\(?:ref|eqref|autoref|cref|Cref|pageref)\{([^}]+)\}/g;
+  while ((m = refRe.exec(src)) !== null) {
+    const target = m[1].trim();
+    if (target && !definedLabels.has(target)) {
+      brokenRefs.push({
+        label: target,
+        start: m.index,
+        end: m.index + m[0].length,
+        message: `Querverweis \\ref{${target}} hat kein passendes \\label{${target}} im Manuskript oder SI.`,
+      });
+    }
+  }
+
+  // Check Supplementary Information textual mentions (Fig. S1, Table S2, Section S1, Eq. S1)
+  const siMentions = [];
+  const siRefRe = /\b(?:Fig(?:ure)?\.?|Abb(?:ildung)?\.?|Table|Tab(?:elle)?\.?|Section|Sec\.?|Eq(?:uation)?\.?)\s+S(\d+[a-z]?)\b/gi;
+  const siAvailableText = String(siLatex || '');
+  while ((m = siRefRe.exec(src)) !== null) {
+    const token = m[0];
+    const num = m[1];
+    const hasSi = siAvailableText.trim().length > 20;
+    const hasMatchingLabel = [...siLabels].some((lbl) => new RegExp(`(?:^|[:_-])s?${num}$`, 'i').test(lbl));
+    const hasMatchingEnv = hasSi && new RegExp(`(?:figure|table|section|equation)`, 'i').test(siAvailableText);
+    siMentions.push({
+      mention: token,
+      index: num,
+      start: m.index,
+      end: m.index + m[0].length,
+      verified: hasSi && (hasMatchingLabel || hasMatchingEnv),
+      message: !hasSi
+        ? `Verweis „${token}“ gefunden, aber noch kein Supplementary Information (SI) angelegt.`
+        : (!hasMatchingLabel && !hasMatchingEnv)
+          ? `Verweis „${token}“ könnte im SI fehlen – Label prüfen.`
+          : `SI-Verweis „${token}“ vorhanden.`,
+    });
+  }
+
+  return {
+    totalCitations: citedKeys.size,
+    totalBibEntries: bibKeys.size,
+    missingBibKeys,
+    unusedBibKeys,
+    brokenRefs,
+    siMentions,
+    brokenSiMentions: siMentions.filter((x) => !x.verified),
+  };
+}
+
+export function auditAbbreviations(latex = '') {
+  const { body, offset } = extractDocumentBody(latex);
+  const cleanedBody = body
+    .replace(/(?<!\\)%[^\n]*/g, (m) => ' '.repeat(m.length))
+    .replace(/\\(?:begin|end)\{[^}]*\}/g, (m) => ' '.repeat(m.length))
+    .replace(/\\(?:cite|ref|label|url|includegraphics|eqref|autoref|cref)\*?(?:\[[^\]]*\])*\{[^}]*\}/g, (m) => ' '.repeat(m.length));
+
+  const defined = new Map();
+  // Match "Full Term (ABC)" or "ABC (Full Term)"
+  const defRe1 = /([A-ZÄÖÜa-zäöüß][A-Za-zÄÖÜäöüß0-9\-\s]{5,70}?)\s*\(([A-Z][A-Z0-9\-]{1,7})\)/g;
+  let m;
+  while ((m = defRe1.exec(cleanedBody)) !== null) {
+    const term = m[1].trim().replace(/^(?:the|a|an|der|die|das|ein|eine|of|for|in|and|und)\s+/i, '');
+    const abbr = m[2].trim();
+    if (!defined.has(abbr)) defined.set(abbr, { abbr, expansion: term, pos: m.index });
+  }
+  const defRe2 = /\b([A-Z][A-Z0-9\-]{1,7})\s*\(([A-ZÄÖÜa-zäöüß][A-Za-zÄÖÜäöüß0-9\-\s]{4,60})\)/g;
+  while ((m = defRe2.exec(cleanedBody)) !== null) {
+    const abbr = m[1].trim();
+    const term = m[2].trim();
+    if (!defined.has(abbr)) defined.set(abbr, { abbr, expansion: term, pos: m.index });
+  }
+
+  const occurrences = new Map();
+  const abbrRe = /\b([A-Z]{2,6}(?:-[A-Z0-9]{1,3})?)\b/g;
+  while ((m = abbrRe.exec(cleanedBody)) !== null) {
+    const abbr = m[1];
+    if (COMMON_ACRONYMS.has(abbr.toUpperCase())) continue;
+    if (/^[IVXLCDM]+$/.test(abbr)) continue; // Roman numerals
+    if (!occurrences.has(abbr)) {
+      occurrences.set(abbr, { abbr, firstPos: m.index, endPos: m.index + abbr.length, count: 0 });
+    }
+    occurrences.get(abbr).count++;
+  }
+
+  const undefinedAbbrs = [];
+  const usedBeforeDefinition = [];
+  const nomenclature = [];
+
+  for (const [abbr, info] of occurrences.entries()) {
+    const def = defined.get(abbr);
+    if (!def) {
+      if (info.count >= 2) {
+        undefinedAbbrs.push({
+          abbr,
+          count: info.count,
+          start: offset + info.firstPos,
+          end: offset + info.endPos,
+          message: `Abkürzung „${abbr}“ wird ${info.count}× genutzt, aber nie bei Erstnennung ausgeschrieben.`,
+        });
+      }
+      nomenclature.push({ abbr, expansion: 'Definition ergänzen', count: info.count, defined: false });
+    } else {
+      if (info.firstPos + 3 < def.pos) {
+        usedBeforeDefinition.push({
+          abbr,
+          count: info.count,
+          start: offset + info.firstPos,
+          end: offset + info.endPos,
+          message: `Abkürzung „${abbr}“ erscheint vor ihrer Einführung (${def.expansion}).`,
+        });
+      }
+      nomenclature.push({ abbr, expansion: def.expansion, count: info.count, defined: true });
+    }
+  }
+
+  nomenclature.sort((a, b) => a.abbr.localeCompare(b.abbr));
+  const latexNomenclature = nomenclature.length
+    ? [
+        '\\section*{Nomenclature / Abkürzungsverzeichnis}',
+        '\\begin{description}',
+        ...nomenclature.map((n) => `  \\item[${n.abbr}] ${n.expansion}`),
+        '\\end{description}',
+      ].join('\n')
+    : '';
+
+  return {
+    defined: [...defined.values()],
+    undefinedAbbrs,
+    usedBeforeDefinition,
+    nomenclature,
+    latexNomenclature,
+  };
+}
+
+export function auditClaimsWithoutEvidence(latex = '') {
+  const { body, offset } = extractDocumentBody(latex);
+  const cleanBody = body
+    .replace(/\\begin\{abstract\}[\s\S]*?\\end\{abstract\}/gi, (m) => ' '.repeat(m.length))
+    .replace(/\\begin\{(?:table|figure|equation|align|tabular|verbatim)\*?\}[\s\S]*?\\end\{(?:table|figure|equation|align|tabular|verbatim)\*?\}/gi, (m) => ' '.repeat(m.length))
+    .replace(/(?<!\\)%[^\n]*/g, (m) => ' '.repeat(m.length));
+
+  const claimTrigger = /\b(?:studies\s+(?:show|prove|demonstrate|indicate|confirm|reveal|suggest)|research\s+(?:shows|proves|demonstrates|indicates|suggests)|literature\s+(?:shows|reports|suggests|confirms)|previous\s+(?:work|studies|research)|prior\s+(?:studies|work)|it\s+is\s+(?:well\s+known|widely\s+(?:accepted|recognized|reported))|significantly\s+(?:higher|lower|reduces?|increases?|improves?|outperforms?)|outperforms?\s+(?:existing|conventional|baseline|traditional)|proven\s+to|has\s+been\s+shown\s+to|have\s+been\s+shown\s+to|(?:accounts?\s+for|exceeds?|reaches?)\s+\d+(?:\.\d+)?\s*(?:\\?%)|studien\s+(?:zeigen|belegen|beweisen)|in\s+der\s+literatur|bisherige\s+(?:arbeiten|studien)|es\s+ist\s+bekannt|signifikant\s+(?:höher|niedriger|besser|reduziert|erhöht)|übertrifft\s+(?:bestehende|konventionelle)|verursacht\s+(?:rund|etwa|ca\.?)?\s*\d+(?:\.\d+)?\s*(?:\\?%))/i;
+
+  const claims = [];
+  const sentenceRe = /[^.!?\n]{28,360}[.!?]/g;
+  let m;
+  while ((m = sentenceRe.exec(cleanBody)) !== null) {
+    const raw = m[0];
+    if (/\\(?:section|subsection|title|author|caption|label|documentclass|usepackage)\b/.test(raw)) continue;
+    if (/\\(?:[a-zA-Z]*cite[a-zA-Z]*|ref|eqref|autoref|cref)\{/.test(raw)) continue; // Already backed by citation or ref
+    if (!claimTrigger.test(raw)) continue;
+    const plain = latexToPlainProse(raw);
+    if (plain.length < 28) continue;
+    // Extract 4-6 meaningful keywords for 1-click citation finder
+    const keywords = plain
+      .replace(/[^A-Za-zÄÖÜäöüß0-9\s-]/g, ' ')
+      .split(/\s+/)
+      .filter((w) => w.length >= 4 && !/^(?:this|that|these|those|with|from|into|have|been|were|shows?|showed|shown|that|which|studies|research|previous|prior|significantly|higher|lower|wider|diese|dieser|dieses|haben|wurde|wurden|zeigt|zeigen|studien|literatur)$/i.test(w))
+      .slice(0, 6)
+      .join(' ');
+    claims.push({
+      start: offset + m.index,
+      end: offset + m.index + raw.length,
+      excerpt: plain.length > 210 ? plain.slice(0, 207) + '…' : plain,
+      query: keywords || plain.slice(0, 60),
+      reason: 'Starke empirische oder vergleichende Aussage ohne Literaturzitat (\\cite) oder Ergebnis-Querverweis (\\ref).',
+    });
+    if (claims.length >= 25) break;
+  }
+  return claims;
+}
+
+export function auditNumericConsistency(latex = '') {
+  const sections = splitSections(latex);
+  const metricRe = /(?:(?:\b(?:n|N)\s*=\s*(\d[\d.,]*))|(\d+(?:[.,]\d+)?)\s*(%|percent|prozent|MW|GW|kW|TW|MWh|GWh|kWh|TWh|€\/MWh|EUR\/MWh|USD\/MWh|kg|tCO2|MtCO2|°C|K|km|ms|Hz|GHz|GB|MB)\b)/g;
+
+  const entries = [];
+  for (const sec of sections) {
+    let m;
+    while ((m = metricRe.exec(sec.text)) !== null) {
+      const isSample = Boolean(m[1]);
+      const rawVal = (isSample ? m[1] : m[2]).replace(',', '.');
+      const numVal = Number(rawVal);
+      if (!Number.isFinite(numVal)) continue;
+      const unit = isSample ? 'n=' : m[3].replace(/^percent|prozent$/i, '%');
+      const ctxStart = Math.max(0, m.index - 45);
+      const ctxEnd = Math.min(sec.text.length, m.index + m[0].length + 45);
+      const context = sec.text.slice(ctxStart, ctxEnd).trim();
+      // Extract anchor nouns near the number to detect same-concept numbers across sections
+      const anchorWords = context
+        .toLowerCase()
+        .replace(/[^a-zäöüß\s]/g, ' ')
+        .split(/\s+/)
+        .filter((w) => w.length >= 5 && !/^(?:about|around|between|during|under|across|total|average|percent|prozent|shows|results|study|model|using|based|where|which|these|their|unter|durch|während|zwischen|insgesamt|zeigt|zeigen|modell)$/i.test(w))
+        .slice(0, 4);
+      entries.push({
+        sectionId: sec.id,
+        sectionRole: sec.role,
+        sectionTitle: sec.title,
+        start: sec.start,
+        value: numVal,
+        display: isSample ? `n = ${m[1]}` : `${m[2]} ${unit}`.replace(/\s+%/, '%'),
+        unit,
+        context,
+        anchors: anchorWords,
+      });
+    }
+  }
+
+  // Flag potential conflicts: same unit + shared anchor keyword across Abstract/Conclusion vs Results/Methods with different values
+  const conflicts = [];
+  const seenPairs = new Set();
+  for (let i = 0; i < entries.length; i++) {
+    for (let j = i + 1; j < entries.length; j++) {
+      const a = entries[i];
+      const b = entries[j];
+      if (a.sectionRole === b.sectionRole) continue;
+      if (a.unit !== b.unit) continue;
+      if (Math.abs(a.value - b.value) < 1e-6) continue;
+      const isKeyCrossSection =
+        (a.sectionRole === 'abstract' || a.sectionRole === 'conclusion' || b.sectionRole === 'abstract' || b.sectionRole === 'conclusion');
+      if (!isKeyCrossSection) continue;
+      const sharedAnchors = a.anchors.filter((w) => b.anchors.includes(w));
+      const sameSample = a.unit === 'n=';
+      if (!sameSample && sharedAnchors.length < 1) continue;
+      const ratio = Math.max(a.value, b.value) / Math.max(1e-6, Math.min(a.value, b.value));
+      if (!sameSample && ratio > 2.5) continue; // Likely unrelated quantities
+      const pairKey = [a.sectionTitle, b.sectionTitle, a.unit, Math.min(a.value, b.value), Math.max(a.value, b.value)].join('|');
+      if (seenPairs.has(pairKey)) continue;
+      seenPairs.add(pairKey);
+      conflicts.push({
+        unit: a.unit,
+        sharedContext: sameSample ? 'Stichprobengröße (n)' : sharedAnchors.join(', '),
+        first: { section: a.sectionTitle, role: a.sectionRole, display: a.display, context: a.context, start: a.start },
+        second: { section: b.sectionTitle, role: b.sectionRole, display: b.display, context: b.context, start: b.start },
+        message: `Abweichende Kennzahl (${a.unit}): „${a.display}“ in ${a.sectionTitle} vs. „${b.display}“ in ${b.sectionTitle}${sharedAnchors.length ? ` (Kontext: ${sharedAnchors.join(', ')})` : ''}.`,
+      });
+      if (conflicts.length >= 15) break;
+    }
+    if (conflicts.length >= 15) break;
+  }
+
+  return {
+    totalMetrics: entries.length,
+    bySection: sections.map((s) => ({
+      section: s.title,
+      role: s.role,
+      count: entries.filter((e) => e.sectionId === s.id).length,
+      samples: entries.filter((e) => e.sectionId === s.id).slice(0, 6).map((e) => e.display),
+    })),
+    conflicts,
+  };
+}
+
+export function buildRedThreadMatrix(latex = '') {
+  const sections = splitSections(latex);
+  const introAndAbs = sections.filter((s) => s.role === 'abstract' || s.role === 'introduction');
+  const methodsSec = sections.filter((s) => s.role === 'methods');
+  const resultsSec = sections.filter((s) => s.role === 'results' || s.role === 'discussion');
+  const conclSec = sections.filter((s) => s.role === 'conclusion');
+
+  const sourcePool = introAndAbs.length ? introAndAbs : sections.slice(0, 1);
+  const questions = [];
+
+  for (const sec of sourcePool) {
+    const sentences = sec.text.split(/(?<=[.!?])\s+/).filter((s) => s.length >= 20);
+    for (const s of sentences) {
+      const isRQ =
+        /\?$/.test(s.trim()) ||
+        /\b(?:RQ\s*\d|H\d\s*:|research\s+question|forschungsfrage|hypothes[ie]s?|we\s+(?:ask|investigate|examine|evaluate|analyze|analyse|address|propose|assess|compare|explore|study)|(?:this|our)\s+(?:study|paper|work)\s+(?:aims|asks|compares|explores|investigates|examines|evaluates|addresses|proposes|analyzes|analyses)|ziel\s+(?:dieser|der)\s+(?:arbeit|studie)|wir\s+(?:fragen|untersuchen|analysieren|bewerten|entwickeln|prüfen|vergleichen))\b/i.test(s);
+      if (!isRQ) continue;
+      const keywords = s
+        .toLowerCase()
+        .replace(/[^a-zäöüß0-9\s-]/g, ' ')
+        .split(/\s+/)
+        .filter((w) => w.length >= 5 && !/^(?:research|question|study|paper|investigate|examine|evaluate|analyze|analyse|address|propose|assess|whether|between|through|using|these|their|which|about|forschungsfrage|arbeit|studie|untersuchen|analysieren|bewerten|entwickeln|diese|dieser|dieses)$/i.test(w));
+      const uniqueKw = [...new Set(keywords)].slice(0, 8);
+      const scorePool = (pool) => {
+        if (!pool.length) return { covered: false, hits: 0, section: null };
+        const combined = pool.map((p) => p.text.toLowerCase()).join(' ');
+        const matched = uniqueKw.filter((kw) => combined.includes(kw));
+        return {
+          covered: uniqueKw.length ? matched.length >= Math.min(2, uniqueKw.length) : combined.length > 60,
+          hits: matched.length,
+          matchedKeywords: matched.slice(0, 4),
+          section: pool[0].title,
+          start: pool[0].start,
+        };
+      };
+      const methodsCov = scorePool(methodsSec);
+      const resultsCov = scorePool(resultsSec);
+      const conclCov = scorePool(conclSec);
+      questions.push({
+        id: `RQ${questions.length + 1}`,
+        text: s.length > 220 ? s.slice(0, 217) + '…' : s,
+        sourceSection: sec.title,
+        start: sec.start,
+        keywords: uniqueKw.slice(0, 5),
+        methods: methodsCov,
+        results: resultsCov,
+        conclusion: conclCov,
+        complete: methodsCov.covered && resultsCov.covered && conclCov.covered,
+      });
+      if (questions.length >= 8) break;
+    }
+    if (questions.length >= 8) break;
+  }
+
+  return {
+    sectionsFound: {
+      abstract: sections.some((s) => s.role === 'abstract'),
+      introduction: sections.some((s) => s.role === 'introduction'),
+      methods: methodsSec.length > 0,
+      results: resultsSec.length > 0,
+      conclusion: conclSec.length > 0,
+    },
+    items: questions,
+    coveragePercent: questions.length
+      ? Math.round((questions.filter((q) => q.complete).length / questions.length) * 100)
+      : 0,
+  };
+}
+
+export function runManuscriptQualityAudit({ latex = '', bibText = '', siLatex = '', project = null } = {}) {
+  const citations = auditCitationsAndRefs(latex, bibText, siLatex);
+  const abbreviations = auditAbbreviations(latex);
+  const claims = auditClaimsWithoutEvidence(latex);
+  const numbers = auditNumericConsistency(latex);
+  const redThread = buildRedThreadMatrix(latex);
+
+  // Build unified consistency issues that can also be surfaced directly in Schreibprüfung category 5
+  const consistencyIssues = [];
+  for (const m of citations.missingBibKeys) {
+    consistencyIssues.push({ start: m.start, end: m.end, type: 'consistency', message: m.message, replacements: [] });
+  }
+  for (const b of citations.brokenRefs) {
+    consistencyIssues.push({ start: b.start, end: b.end, type: 'consistency', message: b.message, replacements: [] });
+  }
+  for (const si of citations.brokenSiMentions) {
+    consistencyIssues.push({ start: si.start, end: si.end, type: 'consistency', message: si.message, replacements: [] });
+  }
+  for (const ab of abbreviations.undefinedAbbrs.slice(0, 12)) {
+    consistencyIssues.push({ start: ab.start, end: ab.end, type: 'consistency', message: ab.message, replacements: [] });
+  }
+  for (const ab of abbreviations.usedBeforeDefinition.slice(0, 8)) {
+    consistencyIssues.push({ start: ab.start, end: ab.end, type: 'consistency', message: ab.message, replacements: [] });
+  }
+
+  let contextStats = null;
+  if (project) {
+    try {
+      const ctx = resolveManuscriptContext({ mode: 'full', source: latex, projectName: String(project) });
+      contextStats = {
+        wordCount: ctx.wordCount || 0,
+        sections: ctx.sections?.length || 0,
+        crossProjects: ctx.crossProjectCount || 0,
+      };
+    } catch {
+      contextStats = null;
+    }
+  }
+
+  return {
+    citations,
+    abbreviations,
+    claims,
+    numbers,
+    redThread,
+    consistencyIssues,
+    contextStats,
+    summary: {
+      missingBib: citations.missingBibKeys.length,
+      unusedBib: citations.unusedBibKeys.length,
+      brokenRefs: citations.brokenRefs.length,
+      brokenSi: citations.brokenSiMentions.length,
+      undefinedAbbrs: abbreviations.undefinedAbbrs.length,
+      unsupportedClaims: claims.length,
+      numberConflicts: numbers.conflicts.length,
+      redThreadItems: redThread.items.length,
+      redThreadCoverage: redThread.coveragePercent,
+    },
+  };
+}

@@ -188,15 +188,21 @@ export function installAuthoring({editor, hint, isSaved, citationKeys, addCitati
     active = {feature, snapshot, excerpt};
     preview.replaceChildren();
     response.value = '';
-    status.textContent = 'Werkzeug wird geladen …';
+    status.textContent = feature === 'style' ? 'Stilvorschläge werden erzeugt …' : 'Werkzeug wird geladen …';
+    const isStyle = feature === 'style';
+    const resultLabel = dialog.querySelector('label[for="authoring-result"]');
     generate.hidden = true;
-    localStyle.hidden = feature !== 'style';
-    localStyle.disabled = false;
+    localStyle.hidden = true;
+    localStyle.disabled = true;
+    copy.hidden = isStyle;
     copy.disabled = true;
+    response.hidden = isStyle;
+    if (resultLabel) resultLabel.hidden = isStyle;
     byId('authoring-title').textContent = title[feature];
     byId('authoring-model').hidden = feature === 'translation';
     byId('authoring-translation').hidden = feature !== 'translation';
-    byId('authoring-excerpt').textContent = excerpt;
+    const displayClean = (raw) => typeof window.manuscriptLatexToWordDisplay === 'function' ? window.manuscriptLatexToWordDisplay(raw) : raw;
+    byId('authoring-excerpt').textContent = isStyle ? displayClean(excerpt) : excerpt;
     if (feature === 'translation') {
       translationSource.value = excerpt;
       translationResult.value = '';
@@ -214,29 +220,31 @@ export function installAuthoring({editor, hint, isSaved, citationKeys, addCitati
       const available = await globalThis.LanguageModel?.availability(options).catch(() => 'unavailable');
       if (token !== version) return;
       const models = Array.isArray(capabilities?.models) ? capabilities.models : [];
-      const chosenId = byId('ai-model')?.value || '';
+      const chosenId = window.manuscriptAiModel?.get?.() || byId('ai-model')?.value || '';
       const chosenReady = models.find(m => m.id === chosenId && m.ready);
       const anyReady = chosenReady || models.find(m => m.ready);
       provider = anyReady ? anyReady : (available && available !== 'unavailable' ? {id:'browser',label:'Browser-KI'} : null);
-      generate.hidden = !provider;
+      generate.hidden = !provider && !isStyle;
       generate.disabled = false;
       copy.disabled = false;
-      generate.textContent = provider
-        ? (provider.id === 'browser' ? 'Auf diesem Gerät erzeugen' : `Direktvorschläge (${provider.label})`)
-        : 'Vorschläge erzeugen';
+      generate.textContent = isStyle
+        ? (provider ? `Neu formulieren (${provider.label})` : 'Neue Vorschläge')
+        : (provider ? (provider.id === 'browser' ? 'Auf diesem Gerät erzeugen' : `Direktvorschläge (${provider.label})`) : 'Vorschläge erzeugen');
       if (provider) {
-        status.textContent = `Erzeuge 3 Stilvarianten mit ${provider.label} …`;
+        status.textContent = isStyle
+          ? `Erzeuge 3 Stilvarianten mit ${provider.label} …`
+          : `Erzeuge Vorschlag mit ${provider.label} …`;
         generate.click();
-      } else if (feature === 'style') {
+      } else if (isStyle) {
         const localVariants = buildLocalStyleVariants(excerpt);
         if (Object.keys(localVariants).length) {
           render(localVariants);
-          status.textContent = 'Direktvorschläge aus der lokalen Stilprüfung (für KI-Varianten Modell im Reiter „KI“ wählen).';
+          status.textContent = 'Stilvarianten bereit. Für noch präzisere KI-Formulierungen oben ein Sprachmodell wählen.';
         } else {
-          status.textContent = 'Kein externes KI-Modell konfiguriert (im Reiter „KI“ z. B. Gemini, Ollama oder OpenAI aktivieren) – Anfrage kann kopiert werden.';
+          status.textContent = 'Für diese Stelle liegen aktuell keine stilistischen Änderungen vor. Wähle oben ein KI-Modell für freie Umformulierungen.';
         }
       } else {
-        status.textContent = 'Für direkte Vorschläge im Reiter „KI“ ein Modell wählen – oder Anfrage kopieren.';
+        status.textContent = 'Für direkte Vorschläge oben ein KI-Modell wählen – oder Anfrage kopieren.';
       }
     } catch (error) {
       if (token === version) status.textContent = error.message;
@@ -325,35 +333,54 @@ export function installAuthoring({editor, hint, isSaved, citationKeys, addCitati
     }
   });
 
-  function showWording(label, text, snapshot) {
+  function showWording(label, text, snapshot, subtitle = '') {
     const key='manuscript.style.declined:'+byId('filepath').textContent;
     const signature=JSON.stringify([snapshot.source.slice(Math.max(0,snapshot.start-24),snapshot.end+24),text]);
     const ignored=()=>JSON.parse(localStorage.getItem(key)||'[]');
     if(ignored().includes(signature))return;
-    const group = document.createElement('section'), heading = document.createElement('strong');
-    const paragraph = document.createElement('p');
-    group.className = 'wording-option';
+    const group = document.createElement('section');
+    group.className = 'wording-option style-variant-card';
+    const head = document.createElement('div');
+    head.className = 'style-variant-head';
+    const heading = document.createElement('strong');
     heading.textContent = label;
-    paragraph.textContent = text;
-    group.append(heading, paragraph, control('Übernehmen', async event => {
+    head.append(heading);
+    if (subtitle) {
+      const tag = document.createElement('span');
+      tag.className = 'muted';
+      tag.textContent = subtitle;
+      head.append(tag);
+    }
+    const paragraph = document.createElement('p');
+    const cleanText = typeof window.manuscriptLatexToWordDisplay === 'function'
+      ? window.manuscriptLatexToWordDisplay(text)
+      : text;
+    paragraph.textContent = cleanText;
+    const actions = document.createElement('div');
+    actions.className = 'actions';
+    const applyBtn = control('Übernehmen', async event => {
       const button = event.currentTarget;
       button.disabled = true;
       try {
-        if (await insert(snapshot, text)) dialog.close();
-        else status.textContent = 'Der Text wurde geändert. Bitte die Stelle erneut markieren.';
+        if (await insert(snapshot, text)) {
+          dialog.close();
+          hint('Stilvorschlag („' + label + '“) übernommen.');
+        } else {
+          status.textContent = 'Der Text wurde geändert. Bitte die Stelle erneut markieren.';
+        }
       } catch (error) { status.textContent = error.message; }
       finally { button.disabled = false; }
-    }));
-    group.append(control('Weiter',()=>{
-      const options=[...preview.querySelectorAll('.wording-option')];
-      const next=options[(options.indexOf(group)+1)%options.length];
-      next?.querySelector('button')?.focus();next?.scrollIntoView({block:'nearest'});
-    }),control('Verwerfen',()=>{
-      localStorage.setItem(key,JSON.stringify([...new Set([...ignored(),signature])]));
-      const next=group.nextElementSibling||group.previousElementSibling;
-      group.remove();next?.querySelector('button')?.focus();
-      if(!preview.children.length)status.textContent='Alle Vorschläge für diese Stelle bearbeitet.';
-    }));
+    });
+    applyBtn.className = 'primary';
+    const dismissBtn = control('Verwerfen', () => {
+      localStorage.setItem(key, JSON.stringify([...new Set([...ignored(), signature])]));
+      const next = group.nextElementSibling || group.previousElementSibling;
+      group.remove();
+      next?.querySelector('button')?.focus();
+      if (!preview.children.length) status.textContent = 'Alle Vorschläge für diese Stelle bearbeitet.';
+    });
+    actions.append(applyBtn, dismissBtn);
+    group.append(head, paragraph, actions);
     preview.append(group);
   }
 
@@ -364,21 +391,25 @@ export function installAuthoring({editor, hint, isSaved, citationKeys, addCitati
     if (feature === 'style') {
       const seen = new Set([excerpt]);
       const local = buildLocalStyleVariants(excerpt);
+      const isNullish = v => !v || typeof v !== 'string' || /^(?:null|undefined)$/i.test(v.trim());
       const merged = {
-        concise: data?.concise || local.concise || '',
-        plain: data?.plain || local.plain || '',
-        academic: data?.academic || local.academic || '',
+        concise: !isNullish(data?.concise) ? data.concise : (local.concise || ''),
+        plain: !isNullish(data?.plain) ? data.plain : (local.plain || ''),
+        academic: !isNullish(data?.academic) ? data.academic : (local.academic || ''),
       };
-      for (const [key,label] of [['concise','Straffer'],['plain','Verständlicher'],['academic','Wissenschaftlich nüchtern']]) {
-        const rawText = typeof merged[key] === 'string' ? merged[key].trim() : '';
-        const candidate = rawText && !seen.has(rawText) && compatibleRewrite(excerpt, rawText)
+      const sourceLabel = data?._source === 'local' ? 'Lokale Stilregel' : (provider?.label || 'KI-Formulierung');
+      for (const [key, label] of [['concise','Prägnanter'],['plain','Klarer & flüssiger'],['academic','Akademischer Stil']]) {
+        const rawText = typeof merged[key] === 'string' ? merged[key].trim().replace(/^```(?:latex|tex)?\s*|```$/gi, '') : '';
+        const candidate = rawText && !isNullish(rawText) && !seen.has(rawText) && compatibleRewrite(excerpt, rawText)
           ? rawText
           : (typeof local[key] === 'string' && !seen.has(local[key].trim()) && compatibleRewrite(excerpt, local[key].trim()) ? local[key].trim() : '');
         if (!candidate) continue;
         seen.add(candidate);
-        showWording(label,candidate,snapshot);
+        const tag = candidate === local[key]?.trim() && data?.[key]?.trim() !== candidate ? 'Lokale Stilregel' : sourceLabel;
+        showWording(label, candidate, snapshot, tag);
       }
-      if (!preview.children.length) status.textContent = 'Kein abweichender Vorschlag mit denselben Zahlen und LaTeX-Verweisen.';
+      if (!preview.children.length) status.textContent = 'Diese Passage ist bereits präzise formuliert. Keine stilistische Abweichung mit identischen Zahlen & Zitaten gefunden.';
+      else status.textContent = `${preview.children.length} Formulierungsvarianten bereit — Zitate und Zahlen bleiben automatisch erhalten.`;
       return;
     }
     const table = checkedTable(data, excerpt, citationKeys());

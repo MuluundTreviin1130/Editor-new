@@ -52,6 +52,7 @@ import {
 import {
   citationKeys,
   citationForms,
+  citationMetadata,
   listReferences,
   findLocalReferencePdf,
   searchCitations,
@@ -169,6 +170,9 @@ import {
   parseReviewerEmailAi,
   draftReviewerResponseAi,
   answerHelpGuideQuestion,
+  verifyPassageFactCheck,
+  generateSubmissionAssetsAi,
+  simulateReviewer2Ai,
 } from './server/language.js';
 import {
   listCitationManagers,
@@ -215,6 +219,19 @@ import {
   fetchGitHubTemplateFile,
   pushToCloudProvider,
 } from './server/integrations.js';
+import {
+  getUserDictionary,
+  addUserDictionaryWord,
+  removeUserDictionaryWord,
+} from './server/dictionary.js';
+import {
+  getZenodoStatus,
+  connectZenodo,
+  disconnectZenodo,
+  listZenodoDepositions,
+  buildZenodoMetadata,
+  pushManuscriptToZenodo,
+} from './server/zenodo.js';
 import {
   assertPathWithin,
   sanitizeSlug,
@@ -585,9 +602,10 @@ app.post('/project/layout', (req, res) => {
     const sourcePath = getProjectForRequest(req);
     const text = typeof req.body?.text === 'string' ? req.body.text : readSourceText(sourcePath);
     const citations = citationForms(sourcePath);
+    const citationMeta = citationMetadata(sourcePath);
     const blocks = browserBlocks(text, citations);
     const styles = getParagraphStyles(projectKey(sourcePath));
-    res.json({ blocks, styles, citations });
+    res.json({ blocks, styles, citations, citationMeta });
   } catch (error) {
     res.status(500).json({ message: error.message });
   }
@@ -1044,9 +1062,29 @@ app.post('/authoring/generate', async (req, res) => {
       body.extraProjects = extraProjects;
     }
     const result = await generateAuthoring(body);
+    if (!result || typeof result !== 'object') {
+      return res.status(502).json({ message: 'Das KI-Modell hat eine leere Antwort zurückgegeben. Bitte ein anderes Modell im oberen Modellwähler probieren.' });
+    }
     res.json(result);
   } catch (error) {
     res.status(503).json({ message: error.message });
+  }
+});
+
+app.post('/api/authoring/fact-check', async (req, res) => {
+  try {
+    const sourcePath = getProjectForRequest(req);
+    const sourceText = typeof req.body?.sourceText === 'string' ? req.body.sourceText : readSourceText(sourcePath);
+    const { bibText } = readProjectSupportFiles(sourcePath);
+    const result = await verifyPassageFactCheck({
+      passage: req.body?.passage || req.body?.text || '',
+      bibText,
+      sourceText,
+      model: req.body?.model || '',
+    });
+    res.json(result);
+  } catch (error) {
+    res.status(400).json({ ok: false, message: error.message || 'Quellen- und Faktenprüfung fehlgeschlagen.' });
   }
 });
 
@@ -1060,6 +1098,29 @@ app.post('/authoring/ollama-context', async (req, res) => {
 
 app.post('/authoring/languagetool', async (req, res) => {
   res.json(await checkLanguageTool(req.body || {}));
+});
+
+app.get('/api/dictionary', (_req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ ok: true, words: getUserDictionary() });
+});
+
+app.post('/api/dictionary', (req, res) => {
+  try {
+    const words = addUserDictionaryWord(req.body?.word || '');
+    res.json({ ok: true, words });
+  } catch (error) {
+    res.status(400).json({ ok: false, message: error.message });
+  }
+});
+
+app.delete('/api/dictionary/:word', (req, res) => {
+  try {
+    const words = removeUserDictionaryWord(decodeURIComponent(req.params.word || ''));
+    res.json({ ok: true, words });
+  } catch (error) {
+    res.status(400).json({ ok: false, message: error.message });
+  }
 });
 
 app.post('/authoring/translate', async (req, res) => {
@@ -2336,8 +2397,9 @@ app.post('/api/qa/manuscript-audit', (req, res) => {
   try {
     const sourcePath = getProjectForRequest(req);
     const latex = typeof req.body?.text === 'string' ? req.body.text : readSourceText(sourcePath);
+    const strictness = ['standard', 'strict', 'top_journal'].includes(req.body?.strictness) ? req.body.strictness : 'strict';
     const { bibText, siLatex } = readProjectSupportFiles(sourcePath);
-    const audit = runManuscriptQualityAudit({ latex, bibText, siLatex, project: sourcePath });
+    const audit = runManuscriptQualityAudit({ latex, bibText, siLatex, project: sourcePath, strictness });
     res.json({ ok: true, ...audit });
   } catch (error) {
     res.status(400).json({ ok: false, message: error.message || 'Qualitätsprüfung fehlgeschlagen.' });
@@ -2348,10 +2410,20 @@ app.post('/api/qa/deep-review', async (req, res) => {
   try {
     const sourcePath = getProjectForRequest(req);
     const latex = typeof req.body?.text === 'string' ? req.body.text : readSourceText(sourcePath);
+    const strictness = ['standard', 'strict', 'top_journal'].includes(req.body?.strictness) ? req.body.strictness : 'strict';
+    const requestedModel = String(req.body?.model || '').trim();
     const { bibText, siLatex } = readProjectSupportFiles(sourcePath);
-    const audit = runManuscriptQualityAudit({ latex, bibText, siLatex, project: sourcePath });
+    const audit = runManuscriptQualityAudit({ latex, bibText, siLatex, project: sourcePath, strictness });
 
     const findings = [];
+    for (const r of (audit.rigorFindings || []).slice(0, 6)) {
+      findings.push({
+        category: r.category || 'Wissenschaftliche Strenge',
+        title: r.title,
+        detail: r.message,
+        recommendation: 'Vor Einreichung gezielt belegen, quantifizieren oder methodisch ergänzen.',
+      });
+    }
     if (audit.citations.missingBibKeys.length) {
       findings.push({
         category: 'Konsistenz & Zitation',
@@ -2363,7 +2435,7 @@ app.post('/api/qa/deep-review', async (req, res) => {
     if (audit.claims.length) {
       findings.push({
         category: 'Beleg-Audit',
-        title: `${audit.claims.length} starke empirische Aussagen ohne Zitat/Querverweis`,
+        title: `${audit.claims.length} starke empirische oder kausale Aussagen ohne Zitat/Querverweis`,
         detail: audit.claims[0].excerpt,
         recommendation: 'Über den Reiter „Beleg-Audit“ direkt passende Literatur suchen und einfügen.',
       });
@@ -2385,28 +2457,36 @@ app.post('/api/qa/deep-review', async (req, res) => {
       });
     }
 
-    let aiSummary = '';
+    let aiNotes = '';
+    let usedModel = '';
     try {
       const caps = await getCapabilities();
-      const ready = (caps.models || []).find((m) => m.ready);
-      if (ready) {
+      const chosen = requestedModel || (caps.models || []).find((m) => m.ready)?.id || '';
+      if (chosen) {
+        const rigorTone =
+          strictness === 'top_journal'
+            ? 'Prüfe kompromisslos streng wie ein Nature-/Science-/IEEE-Transactions-Gutachter. Benenne jede methodische, statistische, logische oder belegbezogene Schwachstelle konkret und direkt.'
+            : strictness === 'strict'
+              ? 'Prüfe streng und präzise wie ein kritischer Peer-Reviewer. Sei nicht höflich-beschönigend, sondern nenne konkrete Lücken bei Methodik, Belegen, Zahlen und Argumentation.'
+              : 'Prüfe ausgewogen und konstruktiv auf Argumentationsfluss, Terminologie-Konsistenz und Vollständigkeit.';
         const ai = await generateAuthoring({
           feature: 'chat',
-          model: ready.id,
+          model: chosen,
           projectId: projectKey(sourcePath),
           projectName: getProjectName(sourcePath),
           manuscriptText: latex,
-          text: 'Führe eine prägnante, hochqualitative Gesamtmanuskript-Tiefenprüfung (Argumentationsfluss, Terminologie-Konsistenz, Methodik-Lücken, Stil) auf Deutsch in max. 6 kurzen Bulletpoints durch. Nutze den gesamten Manuskriptkontext.',
+          text: `${rigorTone} Gib maximal 6 präzise, konkrete Prüfbefunde als nummerierte Punkte auf Deutsch aus. WICHTIG: Kein pauschales Lob und KEIN abschließendes Gesamturteil oder Fazit am Ende.`,
         });
-        aiSummary = String(ai?.answer || '').trim();
+        aiNotes = String(ai?.answer || '').trim();
+        usedModel = ai?.model || chosen;
       }
     } catch {}
 
     res.json({
       ok: true,
-      summary:
-        aiSummary ||
-        `Gesamtprüfung abgeschlossen: ${audit.summary.missingBib} fehlende .bib-Keys, ${audit.summary.unsupportedClaims} unbelegte Aussagen, ${audit.summary.numberConflicts} Zahlenkonflikte, Roter-Faden-Abdeckung ${audit.summary.redThreadCoverage} %.`,
+      strictness,
+      model: usedModel,
+      notes: aiNotes,
       findings,
       audit: audit.summary,
     });
@@ -2518,6 +2598,69 @@ app.post('/api/project/si', requireAuthIfEnabled, (req, res) => {
   }
 });
 
+// ---------------- First-Class Zenodo Integration API ----------------
+app.get('/api/zenodo/status', (_req, res) => {
+  res.json({ ok: true, ...getZenodoStatus() });
+});
+
+app.post('/api/zenodo/connect', requireAuthIfEnabled, async (req, res) => {
+  try {
+    const result = await connectZenodo({
+      token: req.body?.token,
+      sandbox: Boolean(req.body?.sandbox),
+    });
+    res.json(result);
+  } catch (error) {
+    res.status(400).json({ ok: false, message: error.message });
+  }
+});
+
+app.post('/api/zenodo/disconnect', requireAuthIfEnabled, (_req, res) => {
+  res.json(disconnectZenodo());
+});
+
+app.get('/api/zenodo/depositions', async (req, res) => {
+  try {
+    const depositions = await listZenodoDepositions(Number(req.query?.limit) || 10);
+    res.json({ ok: true, depositions });
+  } catch (error) {
+    res.status(400).json({ ok: false, message: error.message });
+  }
+});
+
+app.post('/api/zenodo/metadata', (req, res) => {
+  try {
+    const sourcePath = getProjectForRequest(req);
+    const latex = typeof req.body?.text === 'string' ? req.body.text : readSourceText(sourcePath);
+    const meta = buildZenodoMetadata({ latex, overrides: req.body?.overrides || {} });
+    res.json({ ok: true, ...meta });
+  } catch (error) {
+    res.status(400).json({ ok: false, message: error.message });
+  }
+});
+
+app.post('/api/zenodo/push', requireAuthIfEnabled, async (req, res) => {
+  try {
+    const sourcePath = getProjectForRequest(req);
+    const latex = typeof req.body?.text === 'string' ? req.body.text : readSourceText(sourcePath);
+    const { bibText, siLatex } = readProjectSupportFiles(sourcePath);
+    const result = await pushManuscriptToZenodo({
+      sourcePath,
+      latex,
+      bibText,
+      siLatex,
+      title: req.body?.title || '',
+      description: req.body?.description || '',
+      uploadType: req.body?.uploadType || 'publication',
+      depositionId: req.body?.depositionId || '',
+      sandbox: req.body?.sandbox,
+    });
+    res.json(result);
+  } catch (error) {
+    res.status(400).json({ ok: false, message: error.message || 'Zenodo-Upload fehlgeschlagen.' });
+  }
+});
+
 // ---------------- Complete Submission Kit & Suggested Reviewers API ----------------
 app.post('/api/submission/kit', (req, res) => {
   try {
@@ -2581,6 +2724,24 @@ app.post('/api/submission/reviewers', async (req, res) => {
   }
 });
 
+app.post('/api/submission/generate-ai', async (req, res) => {
+  try {
+    const sourcePath = getProjectForRequest(req);
+    const latex = typeof req.body?.text === 'string' ? req.body.text : readSourceText(sourcePath);
+    const profile = findOfficialProfile(req.body?.profileId || '') || null;
+    const out = await generateSubmissionAssetsAi({
+      kind: String(req.body?.kind || 'highlights'),
+      latex,
+      profile,
+      language: String(req.body?.language || 'en'),
+      model: String(req.body?.model || ''),
+    });
+    res.json(out);
+  } catch (error) {
+    res.status(400).json({ ok: false, message: error.message || 'KI-Generierung fehlgeschlagen.' });
+  }
+});
+
 // ---------------- Reviewer #2 Simulator & Rebuttal Tone Check API ----------------
 app.post('/api/review/simulate-reviewer2', async (req, res) => {
   try {
@@ -2589,24 +2750,25 @@ app.post('/api/review/simulate-reviewer2', async (req, res) => {
     const profile = findOfficialProfile(req.body?.profileId || '') || null;
     const sim = simulateReviewer2Local(latex, profile);
     let aiPerspective = '';
+    let aiModel = '';
+    let aiComments = [];
+    let aiError = '';
     if (req.body?.useAi !== false) {
       try {
-        const caps = await getCapabilities();
-        const ready = (caps.models || []).find((m) => m.ready);
-        if (ready) {
-          const ai = await generateAuthoring({
-            feature: 'chat',
-            model: ready.id,
-            projectId: projectKey(sourcePath),
-            projectName: getProjectName(sourcePath),
-            manuscriptText: latex,
-            text: `Simuliere einen strengen, konstruktiven „Reviewer #2“ für ${sim.venue}. Nenne die 3 kritischsten potenziellen Ablehnungsgründe (Methodik, Statistik/Daten, Neuheit) mit konkretem Verbesserungsvorschlag auf Deutsch.`,
-          });
-          aiPerspective = String(ai?.answer || '').trim();
-        }
-      } catch {}
+        const aiSim = await simulateReviewer2Ai({
+          latex,
+          profile,
+          model: String(req.body?.model || ''),
+        });
+        aiPerspective = aiSim.aiPerspective || '';
+        aiModel = aiSim.model || '';
+        aiComments = Array.isArray(aiSim.aiComments) ? aiSim.aiComments : [];
+      } catch (err) {
+        aiError = err?.message || '';
+      }
     }
-    res.json({ ok: true, ...sim, aiPerspective });
+    const mergedComments = [...aiComments, ...(sim.comments || [])];
+    res.json({ ok: true, ...sim, comments: mergedComments, aiPerspective, aiModel, aiError });
   } catch (error) {
     res.status(400).json({ ok: false, message: error.message || 'Reviewer-#2-Simulation fehlgeschlagen.' });
   }
@@ -2619,16 +2781,13 @@ app.post('/api/review/rebuttal-tone', async (req, res) => {
     let aiSuggestion = '';
     if (draft.length >= 20 && req.body?.useAi !== false) {
       try {
-        const caps = await getCapabilities();
-        const ready = (caps.models || []).find((m) => m.ready);
-        if (ready) {
-          const ai = await generateAuthoring({
-            feature: 'chat',
-            model: ready.id,
-            text: `Formuliere diese Peer-Review-Rebuttal-Antwort besonders diplomatisch, wertschätzend, präzise und wissenschaftlich (in derselben Sprache wie das Original, ohne neue Fakten zu erfinden):\n\n${draft}`,
-          });
-          aiSuggestion = String(ai?.answer || '').trim();
-        }
+        const ai = await generateAuthoring({
+          feature: 'chat',
+          model: String(req.body?.model || ''),
+          contextMode: 'chat_only',
+          text: `Formuliere diese Peer-Review-Rebuttal-Antwort besonders diplomatisch, wertschätzend, präzise und wissenschaftlich (in derselben Sprache wie das Original, ohne neue Fakten zu erfinden):\n\n${draft}`,
+        });
+        aiSuggestion = String(ai?.answer || '').trim();
       } catch {}
     }
     res.json({ ok: true, ...local, suggestion: aiSuggestion || local.suggestion, usedAi: Boolean(aiSuggestion) });

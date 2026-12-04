@@ -63,6 +63,8 @@ const KEY_MAP = {
   turnitin_integration_name: 'TURNITIN_INTEGRATION_NAME',
   idealens_lora_url: 'IDEALENS_LORA_URL',
   idealens_lora_key: 'IDEALENS_LORA_KEY',
+  zenodo_token: 'ZENODO_ACCESS_TOKEN',
+  zenodo_sandbox: 'ZENODO_SANDBOX',
 };
 
 const SECRET_ALIASES = {
@@ -889,25 +891,50 @@ export const PUBLISHER_FILTERS = {
     label: 'IEEE Xplore',
     openAlexHost: 'P4310319808',
     crossrefPrefix: '10.1109',
+    crossrefMember: '263',
     matchRe: /\bieee\b|institute of electrical and electronics/i,
   },
   sciencedirect: {
     label: 'ScienceDirect / Elsevier',
     openAlexHost: 'P4310320990',
     crossrefPrefix: '10.1016',
-    matchRe: /elsevier|sciencedirect/i,
+    crossrefMember: '78',
+    matchRe: /elsevier|sciencedirect|cell press/i,
   },
   springer: {
     label: 'Springer Nature',
     openAlexHost: 'P4310319965',
     crossrefPrefix: '10.1007',
-    matchRe: /springer|nature|biomed central|palgrave/i,
+    crossrefMember: '297',
+    matchRe: /springer|nature|biomed central|palgrave|lncs/i,
   },
   wiley: {
     label: 'Wiley',
     openAlexHost: 'P4310320595',
     crossrefPrefix: '10.1002',
-    matchRe: /\bwiley\b/i,
+    crossrefMember: '311',
+    matchRe: /\bwiley\b|blackwell/i,
+  },
+  acm: {
+    label: 'ACM Digital Library',
+    openAlexHost: 'P4310319798',
+    crossrefPrefix: '10.1145',
+    crossrefMember: '320',
+    matchRe: /\bacm\b|association for computing machinery/i,
+  },
+  mdpi: {
+    label: 'MDPI',
+    openAlexHost: 'P4310310987',
+    crossrefPrefix: '10.3390',
+    crossrefMember: '1968',
+    matchRe: /\bmdpi\b/i,
+  },
+  taylor: {
+    label: 'Taylor & Francis',
+    openAlexHost: 'P4310320547',
+    crossrefPrefix: '10.1080',
+    crossrefMember: '301',
+    matchRe: /taylor\s*&\s*francis|routledge|informa/i,
   },
   ebooks: {
     label: 'eBooks & Monographien',
@@ -1095,7 +1122,7 @@ export async function searchLiterature(query, options = {}) {
   };
 
   const pubSpec = publisherFilter !== 'all' ? PUBLISHER_FILTERS[publisherFilter] : null;
-  const crossrefRows = Math.min(100, Math.max(requestedPerPage, pubSpec ? 100 : 80));
+  const crossrefRows = Math.min(60, Math.max(requestedPerPage, pubSpec ? 50 : 45));
   const crossrefOffset = (page - 1) * crossrefRows;
   const crossrefFilters = [];
   if (yearFrom >= 1800) crossrefFilters.push(`from-pub-date:${yearFrom}`);
@@ -1115,9 +1142,10 @@ export async function searchLiterature(query, options = {}) {
         : sort === 'citations'
           ? '&sort=is-referenced-by-count&order=desc'
           : '';
+  const crossrefSelect = 'DOI,title,author,published,published-print,published-online,issued,container-title,publisher,type,is-referenced-by-count,link,license,URL,abstract';
   const crossrefUrl = compiled.citationDoi
-    ? `https://api.crossref.org/works/${encodeURIComponent(compiled.citationDoi)}`
-    : `https://api.crossref.org/works?query=${encodeURIComponent(q)}&rows=${crossrefRows}&offset=${crossrefOffset}` +
+    ? `https://api.crossref.org/works/${encodeURIComponent(compiled.citationDoi)}?mailto=research@4writing.app`
+    : `https://api.crossref.org/works?query=${encodeURIComponent(q)}&rows=${crossrefRows}&offset=${crossrefOffset}&select=${crossrefSelect}&mailto=research@4writing.app` +
       (crossrefFilters.length ? `&filter=${encodeURIComponent(crossrefFilters.join(','))}` : '') +
       crossrefSort;
 
@@ -1181,8 +1209,52 @@ export async function searchLiterature(query, options = {}) {
   const openLibUrl = `https://openlibrary.org/search.json?q=${encodeURIComponent(q)}&limit=30&page=${page}`;
   const skipGenericFree = Boolean(pubSpec && publisherFilter !== 'ebooks');
   const openAlexSourceIds = new Set();
+  const publisherCounts = {};
+
+  // Single lightweight Crossref publisher-name facet query (rows=0) so buttons like "IEEE Xplore",
+  // "Elsevier / ScienceDirect", "Springer Nature", "Wiley", "MDPI", etc. show true upstream corpus totals
+  // (e.g. 350,000+ IEEE papers) without triggering Crossref 429 burst rate limits!
+  const pubCountTasks = !compiled.citationDoi
+    ? [
+        (() => {
+          const flt = [];
+          if (yearFrom >= 1800) flt.push(`from-pub-date:${yearFrom}`);
+          if (yearTo >= 1800) flt.push(`until-pub-date:${yearTo}`);
+          const countUrl =
+            `https://api.crossref.org/works?query=${encodeURIComponent(q)}&rows=0&facet=publisher-name:50` +
+            (flt.length ? `&filter=${encodeURIComponent(flt.join(','))}` : '') +
+            `&mailto=research@4writing.app`;
+          return fetchJsonDetailed(countUrl, { headers: { 'User-Agent': '4writing-Research/2.0 (mailto:research@4writing.app)' } }, 9000)
+            .then((d) => {
+              const vals = d?.message?.facets?.['publisher-name']?.values || {};
+              const matchers = [
+                ['elsevier', /\belsevier\b/i],
+                ['ieee', /\bieee\b|institute of electrical and electronics engineers/i],
+                ['springer', /\bspringer\b/i],
+                ['nature', /\bnature\b|macmillan/i],
+                ['wiley', /\bwiley\b/i],
+                ['mdpi', /\bmdpi\b/i],
+                ['taylorfrancis', /\btaylor\b|informa uk|routledge|crc press/i],
+                ['acm', /\bacm\b|association for computing machinery/i],
+                ['acs', /\bamerican chemical society\b|\bacs\b/i],
+              ];
+              for (const [pubName, cnt] of Object.entries(vals)) {
+                const n = Number(cnt || 0);
+                if (!n) continue;
+                for (const [pubId, re] of matchers) {
+                  if (re.test(pubName)) {
+                    publisherCounts[pubId] = (publisherCounts[pubId] || 0) + n;
+                  }
+                }
+              }
+            })
+            .catch(() => {});
+        })(),
+      ]
+    : [];
 
   const tasks = [
+    ...pubCountTasks,
     // 1. OpenAlex (full metadata + OA PDF + direct publisher host_organization filter)
     fetchJsonDetailed(openAlexUrl)
       .then((data) => {
@@ -1230,7 +1302,7 @@ export async function searchLiterature(query, options = {}) {
       }),
 
     // 2. Crossref (millions of publisher records: direct DOI prefix filter for IEEE/Elsevier/Springer/Wiley + direct DOI lookup)
-    fetchJsonDetailed(crossrefUrl)
+    fetchJsonDetailed(crossrefUrl, { headers: { 'User-Agent': '4writing-Research/2.0 (mailto:research@4writing.app)' } }, 11000)
       .then((data) => {
         const items = compiled.citationDoi
           ? (data?.message ? [data.message] : [])
@@ -1900,9 +1972,13 @@ export async function searchLiterature(query, options = {}) {
       .map(([value, count]) => ({ value, count }));
 
   const databases = Object.values(dbMeta);
-  const totalAvailable = databases.reduce((sum, d) => sum + (d.total || 0), 0);
+  const totalAvailable = pubSpec && publisherCounts[publisherFilter]
+    ? Math.max(publisherCounts[publisherFilter], databases.reduce((sum, d) => sum + (d.total || 0), 0))
+    : databases.reduce((sum, d) => sum + (d.total || 0), 0);
   const activeLabels = databases.filter((d) => d.count > 0).map((d) => `${d.label} (${d.count})`);
-  const hasMore = databases.some((d) => d.count >= 20 && (d.total === 0 || d.total > page * 40));
+  const hasMore =
+    (pubSpec && totalAvailable > page * requestedPerPage) ||
+    databases.some((d) => d.count >= 20 && (d.total === 0 || d.total > page * 40));
 
   return {
     hits,
@@ -1913,6 +1989,7 @@ export async function searchLiterature(query, options = {}) {
     springerKeyConfigured: Boolean(springerKey),
     ieeeKeyConfigured: Boolean(ieeeKey),
     databases,
+    publisherCounts,
     totalAvailable,
     page,
     hasMore,

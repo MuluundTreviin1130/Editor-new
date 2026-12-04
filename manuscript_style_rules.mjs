@@ -57,7 +57,7 @@ export const GRAMMAR_RULES = [
   [/(?<=\b(?:these|the|our|their|such)\s+(?:results|findings|analyses|methods|models|studies|scenarios|experiments|measurements|simulations|observations|parameters|values|metrics|approaches|data)\s+)(?:is|was|has|shows|indicates|demonstrates|suggests|confirms|reveals)\b/gi,
     (m) => ({ is: 'are', was: 'were', has: 'have', shows: 'show', indicates: 'indicate', demonstrates: 'demonstrate', suggests: 'suggest', confirms: 'confirm', reveals: 'reveal' }[m.toLowerCase()] || m),
     'Pluralverb mit Plural-Subjekt abstimmen.'],
-  [/(?<=\b(?:this|the present|our)\s+(?:study|paper|analysis|method|model|approach|result|finding|figure|table|section|chapter)\s+)(?:are|were|have|show|indicate|demonstrate|suggest|confirm|reveal)\b/gi,
+  [/(?<!\b(?:of|in|from|for|with|within|by|to|on|at|about|through|across|throughout|between|among|during|after|before)\s+)(?<=\b(?:this|the present|our)\s+(?:study|paper|analysis|method|model|approach|result|finding|figure|table|section|chapter)\s+)(?:are|were|have|show|indicate|demonstrate|suggest|confirm|reveal)\b/gi,
     (m) => ({ are: 'is', were: 'was', have: 'has', show: 'shows', indicate: 'indicates', demonstrate: 'demonstrates', suggest: 'suggests', confirm: 'confirms', reveal: 'reveals' }[m.toLowerCase()] || m),
     'Singularverb mit Singular-Subjekt abstimmen.'],
   [/\b(the|a|an|in|of|to|for|with|and|on|by|is|are|was|were|der|die|das|ein|eine|und|oder|in|von|zu|mit|für|auf|ist|sind)\s+\1\b/gi, (_m, w) => w, 'Wortwiederholung entfernen.'],
@@ -506,9 +506,24 @@ export function deduplicateIssues(rawIssues = []) {
 
   const kept = [];
   const exactSeen = new Set();
+  const sentenceMessageSeen = new Set();
   for (const cand of ranked) {
     const exactKey = `${cand.start}:${cand.end}:${cand.replacements.join('|').toLowerCase()}`;
     if (exactSeen.has(exactKey)) continue;
+    const msgNorm = String(cand.message || '').trim().toLowerCase();
+    // Collapse duplicate sentence-level hints within the same neighborhood (<= 16 chars offset drift)
+    if (cand.sentenceLevel) {
+      const nearSame = kept.find(
+        (k) =>
+          k.sentenceLevel &&
+          Math.abs(k.start - cand.start) <= 16 &&
+          (Math.abs(k.end - cand.end) <= 24 || String(k.message || '').trim().toLowerCase() === msgNorm)
+      );
+      if (nearSame) continue;
+      const sentKey = `${Math.floor(cand.start / 20)}:${msgNorm}`;
+      if (sentenceMessageSeen.has(sentKey)) continue;
+      sentenceMessageSeen.add(sentKey);
+    }
     const overlapping = kept.find((k) => cand.start < k.end && cand.end > k.start);
     if (overlapping) {
       // If exact same span and same category, merge any unique replacement options into the kept card (up to 4)
@@ -900,3 +915,162 @@ export function buildLocalStyleVariants(excerpt) {
   if (academic && academic !== clean && academic !== concise && academic !== plain) result.academic = academic;
   return result;
 }
+
+// ---------------- Academic American ↔ British English Batch Converter ----------------
+export const ENGLISH_DIALECT_PAIRS = [
+  ['analyse', 'analyze'],
+  ['analyses', 'analyzes'],
+  ['analysed', 'analyzed'],
+  ['analysing', 'analyzing'],
+  ['optimise', 'optimize'],
+  ['optimises', 'optimizes'],
+  ['optimised', 'optimized'],
+  ['optimising', 'optimizing'],
+  ['optimisation', 'optimization'],
+  ['optimisations', 'optimizations'],
+  ['minimise', 'minimize'],
+  ['minimises', 'minimizes'],
+  ['minimised', 'minimized'],
+  ['minimising', 'minimizing'],
+  ['maximise', 'maximize'],
+  ['maximises', 'maximizes'],
+  ['maximised', 'maximized'],
+  ['maximising', 'maximizing'],
+  ['characterise', 'characterize'],
+  ['characterises', 'characterizes'],
+  ['characterised', 'characterized'],
+  ['characterising', 'characterizing'],
+  ['characterisation', 'characterization'],
+  ['normalise', 'normalize'],
+  ['normalised', 'normalized'],
+  ['normalising', 'normalizing'],
+  ['normalisation', 'normalization'],
+  ['standardise', 'standardize'],
+  ['standardised', 'standardized'],
+  ['standardising', 'standardizing'],
+  ['standardisation', 'standardization'],
+  ['decarbonise', 'decarbonize'],
+  ['decarbonised', 'decarbonized'],
+  ['decarbonising', 'decarbonizing'],
+  ['decarbonisation', 'decarbonization'],
+  ['visualise', 'visualize'],
+  ['visualised', 'visualized'],
+  ['visualising', 'visualizing'],
+  ['visualisation', 'visualization'],
+  ['parameterise', 'parameterize'],
+  ['parameterised', 'parameterized'],
+  ['parameterisation', 'parameterization'],
+  ['utilised', 'utilized'],
+  ['utilising', 'utilizing'],
+  ['utilise', 'utilize'],
+  ['recognise', 'recognize'],
+  ['recognised', 'recognized'],
+  ['summarised', 'summarized'],
+  ['summarise', 'summarize'],
+  ['prioritise', 'prioritize'],
+  ['prioritised', 'prioritized'],
+  ['modelling', 'modeling'],
+  ['modelled', 'modeled'],
+  ['labelling', 'labeling'],
+  ['labelled', 'labeled'],
+  ['travelling', 'traveling'],
+  ['travelled', 'traveled'],
+  ['behaviour', 'behavior'],
+  ['behaviours', 'behaviors'],
+  ['behavioural', 'behavioral'],
+  ['colour', 'color'],
+  ['colours', 'colors'],
+  ['coloured', 'colored'],
+  ['favour', 'favor'],
+  ['favours', 'favors'],
+  ['favoured', 'favored'],
+  ['favourable', 'favorable'],
+  ['neighbour', 'neighbor'],
+  ['neighbours', 'neighbors'],
+  ['neighbouring', 'neighboring'],
+  ['neighbourhood', 'neighborhood'],
+  ['centre', 'center'],
+  ['centres', 'centers'],
+  ['centred', 'centered'],
+  ['metre', 'meter'],
+  ['metres', 'meters'],
+  ['kilometre', 'kilometer'],
+  ['kilometres', 'kilometers'],
+  ['litre', 'liter'],
+  ['litres', 'liters'],
+  ['fibre', 'fiber'],
+  ['fibres', 'fibers'],
+  ['catalogue', 'catalog'],
+  ['catalogues', 'catalogs'],
+  ['dialogue', 'dialog'],
+  ['analogue', 'analog'],
+  ['programme', 'program'],
+  ['programmes', 'programs'],
+  ['defence', 'defense'],
+  ['offence', 'offense'],
+  ['licence', 'license'],
+  ['grey', 'gray'],
+  ['fulfil', 'fulfill'],
+  ['fulfilment', 'fulfillment'],
+  ['enrolment', 'enrollment'],
+  ['artefact', 'artifact'],
+  ['artefacts', 'artifacts'],
+  ['manoeuvre', 'maneuver'],
+  ['sulphur', 'sulfur'],
+  ['aluminium', 'aluminum'],
+];
+
+export function convertEnglishDialect(source = '', targetDialect = 'en-US') {
+  const input = String(source || '');
+  if (!input) return { text: input, changes: 0, examples: [] };
+  const toUS = targetDialect === 'en-US' || targetDialect === 'us';
+  // Protect LaTeX commands, environments, citations, labels, refs, urls, and math spans
+  const tokens = [];
+  const protectRe = /\\(?:begin|end)\{[^}]+\}(?:\[[^\]]*\])?|\\(?:cite[a-zA-Z*]*|ref|eqref|autoref|cref|Cref|label|includegraphics|input|include|bibliography|bibliographystyle|documentclass|usepackage|url|href|newcommand|renewcommand)(?:\[[^\]]*\])*\{[^{}]*\}(?:\{[^{}]*\})?|\$\$[\s\S]*?\$\$|\$[^$\n]+\$|\\\[[\s\S]*?\\\]|\\\([\s\S]*?\\\)|\\[a-zA-Z@]+/g;
+  const masked = input.replace(protectRe, (m) => {
+    const id = `@@DLX${tokens.length}@@`;
+    tokens.push(m);
+    return id;
+  });
+
+  // Only convert inside document body if \begin{document} exists so preamble stays untouched
+  const docStartMatch = /\\begin\{document\}/.exec(input);
+  let head = '';
+  let body = masked;
+  if (docStartMatch) {
+    const markerIdx = masked.indexOf('@@DLX');
+    const bodyTokenIdx = tokens.findIndex((t) => /^\\begin\{document\}/.test(t));
+    if (bodyTokenIdx >= 0) {
+      const splitToken = `@@DLX${bodyTokenIdx}@@`;
+      const pos = masked.indexOf(splitToken);
+      if (pos >= 0 && markerIdx >= 0) {
+        head = masked.slice(0, pos + splitToken.length);
+        body = masked.slice(pos + splitToken.length);
+      }
+    }
+  }
+
+  let changes = 0;
+  const examples = [];
+  for (const [uk, us] of ENGLISH_DIALECT_PAIRS) {
+    const fromWord = toUS ? uk : us;
+    const toWord = toUS ? us : uk;
+    const re = new RegExp(`\\b${fromWord}\\b`, 'gi');
+    body = body.replace(re, (match) => {
+      let rep = toWord;
+      if (match === match.toUpperCase()) rep = toWord.toUpperCase();
+      else if (/^[A-Z]/.test(match)) rep = toWord[0].toUpperCase() + toWord.slice(1);
+      changes++;
+      if (examples.length < 8) examples.push(`${match} → ${rep}`);
+      return rep;
+    });
+  }
+
+  const restored = (head + body).replace(/@@DLX(\d+)@@/g, (full, idx) => {
+    const n = Number(idx);
+    return Number.isInteger(n) && tokens[n] !== undefined ? tokens[n] : full;
+  });
+
+  return { text: restored, changes, examples, dialect: toUS ? 'en-US' : 'en-GB' };
+}
+

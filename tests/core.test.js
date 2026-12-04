@@ -16,6 +16,8 @@ import {
   importRawBibtex,
   citationForms,
   listReferences,
+  decodeLatexAccents,
+  formatInTextCitation,
 } from '../server/references.js';
 import {
   buildStandalonePdfHtml,
@@ -66,6 +68,7 @@ import {
   callOpenAiCompatible,
   runPaperCritiqueAi,
   answerHelpGuideQuestion,
+  sanitizeModelOutputText,
 } from '../server/language.js';
 import {
   buildOAuthStart,
@@ -165,6 +168,8 @@ import {
 import {
   SUPPORTED_LANGUAGES,
   getLanguagePack,
+  UI_PHRASES_EN,
+  UI_PHRASES_ZH_CN,
 } from '../server/locales.js';
 import {
   importJournalGuidelinesZip,
@@ -176,6 +181,7 @@ import {
   runFullPreFlightReport,
   runDoubleBlindCheck,
   runDeterministicCodebaseAudit,
+  runMandatorySectionsAndLimits,
 } from '../server/preflight.js';
 import {
   parseReviewerEmailLocal,
@@ -185,6 +191,7 @@ import {
   buildTrackedChangesHtml,
 } from '../server/peer_review.js';
 import { getGitHubStatus } from '../server/integrations.js';
+import { buildZenodoMetadata } from '../server/zenodo.js';
 import {
   OFFICIAL_JOURNAL_PROFILES,
   AI_DECLARATION_PRESETS,
@@ -201,6 +208,7 @@ import {
   CLARITY_RULES,
   CONSISTENCY_RULES,
   findConsistencyIssuesInSource,
+  convertEnglishDialect,
 } from '../manuscript_style_rules.mjs';
 
 test('security: assertPathWithin prevents directory traversal', () => {
@@ -2495,6 +2503,147 @@ test('5-category writing rules: clarity & consistency rules produce dedicated ca
   assert.ok(consHits.some((h) => h.type === 'consistency'));
   const mixed = findConsistencyIssuesInSource('We analyse colour behavior and analyze color efficiency in the same paper.');
   assert.ok(mixed.some((h) => h.type === 'consistency'));
+});
+
+test('writing review fixes: plural subject "Key messages of this study are", deduplication, and US/UK English auto-conversion', () => {
+  const pluralStudy = 'Key messages of this study are summarized in the final section.';
+  const hits = applyRuleSet(pluralStudy, pluralStudy, []);
+  const falseSingular = hits.find((h) => /this study is/i.test((h.replacements || []).join(' ')) || /\bstudy are\b/i.test(pluralStudy.slice(h.start, h.end)));
+  assert.equal(falseSingular, undefined, 'Must NOT flag "Key messages of this study are" as singular "is"');
+
+  const deduped = deduplicateIssues([
+    { start: 0, end: 10, type: 'style', message: 'Kürzer formulieren', replacements: ['To show'] },
+    { start: 0, end: 10, type: 'style', message: 'Kürzer formulieren', replacements: ['To show'] },
+    { start: 0, end: 10, type: 'clarity', message: 'Kürzer formulieren', replacements: ['To show'] },
+  ]);
+  assert.equal(deduped.length, 1, 'Duplicate overlapping suggestions on identical span must collapse to 1');
+
+  const toUs = convertEnglishDialect('We analyse the colour behaviour of the optimisation model.', 'en-US');
+  assert.equal(toUs.text, 'We analyze the color behavior of the optimization model.');
+  assert.ok(toUs.changes >= 4);
+
+  const toUk = convertEnglishDialect('We analyze the color behavior of the optimization model.', 'en-GB');
+  assert.equal(toUk.text, 'We analyse the colour behaviour of the optimisation model.');
+  assert.ok(toUk.changes >= 4);
+});
+
+test('references: decodeLatexAccents and formatInTextCitation render clean Harvard, APA, Chicago, IEEE, Vancouver without LaTeX leaks', () => {
+  assert.equal(decodeLatexAccents('M{\\"u}ller and Schr{\\"o}der and Jos{\\\'e} Garc{\\\'i}a'), 'Müller and Schröder and José García');
+
+  const meta = {
+    mueller2024: { number: '1', authors: 'M{\\"u}ller, Anna and Schr{\\"o}der, Max', year: '2024' },
+    garcia2025: { number: '2', authors: 'Garc{\\\'i}a, Jos{\\\'e} and Lee, Min and Patel, Raj', year: '2025' },
+  };
+  const harvard = formatInTextCitation('harvard', ['mueller2024', 'garcia2025'], meta);
+  const apa = formatInTextCitation('apa', ['mueller2024', 'garcia2025'], meta);
+  const chicago = formatInTextCitation('chicago', ['mueller2024', 'garcia2025'], meta);
+  const ieee = formatInTextCitation('ieee', ['mueller2024', 'garcia2025'], meta);
+  const vancouver = formatInTextCitation('vancouver', ['mueller2024', 'garcia2025'], meta);
+
+  assert.equal(harvard, '(Müller & Schröder, 2024; García et al., 2025)');
+  assert.equal(apa, '(Müller & Schröder, 2024; García et al., 2025)');
+  assert.equal(chicago, '(Müller and Schröder 2024; García, Lee, and Patel 2025)');
+  assert.equal(ieee, '[1, 2]');
+  assert.equal(vancouver, '(1, 2)');
+
+  for (const out of [harvard, apa, chicago, ieee, vancouver]) {
+    assert.doesNotMatch(out, /\\cite|\\"|\\'|\\{|}/, `Citation must be free of LaTeX artifacts: ${out}`);
+  }
+});
+
+test('zenodo: buildZenodoMetadata generates valid .zenodo.json and CITATION.cff from LaTeX', () => {
+  const latex = `
+\\title{District Heating Flexibility in {Vienna}}
+\\author{Anna M{\\"u}ller}
+\\author{Max Mustermann}
+\\begin{document}
+\\begin{abstract}We evaluate thermal storage across urban grids.\\end{abstract}
+\\begin{keyword}district heating \\sep sector coupling \\sep flexibility\\end{keyword}
+\\end{document}
+`;
+  const pack = buildZenodoMetadata({ latex });
+  assert.equal(pack.zenodoJson.title, 'District Heating Flexibility in Vienna');
+  assert.equal(pack.zenodoJson.creators.length, 2);
+  assert.equal(pack.zenodoJson.creators[0].name, 'Anna Müller');
+  assert.deepEqual(pack.zenodoJson.keywords, ['district heating', 'sector coupling', 'flexibility']);
+  assert.equal(pack.zenodoJson.prereserve_doi, true);
+  assert.match(pack.citationCff, /cff-version: 1\.2\.0/);
+  assert.match(pack.citationCff, /family-names: "Müller"/);
+  assert.match(pack.citationCff, /given-names: "Anna"/);
+});
+
+test('strict scientific QA: 3-tier strictness increases rigor findings and NEVER emits Gesamturteil/overallVerdict', () => {
+  const weakPaper = `
+\\documentclass{article}
+\\begin{document}
+\\section{Introduction}
+Our novel approach is superior and significantly outperforms previous methods with massive gains.
+\\section{Methods}
+We run a simulation of a thermal grid.
+\\section{Results}
+\\begin{figure}[t]\\caption{Plot}\\label{fig:unused}\\end{figure}
+The output clearly improves performance across all cases.
+\\section{Conclusion}
+The system works dramatically better.
+\\end{document}
+`;
+  const standard = runManuscriptQualityAudit({ latex: weakPaper, strictness: 'standard' });
+  const strict = runManuscriptQualityAudit({ latex: weakPaper, strictness: 'strict' });
+  const topJournal = runManuscriptQualityAudit({ latex: weakPaper, strictness: 'top_journal' });
+
+  assert.equal(standard.strictness, 'standard');
+  assert.equal(strict.strictness, 'strict');
+  assert.equal(topJournal.strictness, 'top_journal');
+  assert.ok(topJournal.rigorFindings.length >= strict.rigorFindings.length);
+  assert.ok(topJournal.rigorFindings.length > standard.rigorFindings.length, 'top_journal must report more rigor issues than standard');
+  assert.ok(topJournal.rigorFindings.some((f) => /fig:unused|Abbildung|Referenz/i.test(`${f.title} ${f.message}`)));
+  assert.equal('overallVerdict' in topJournal, false, 'QA audit must NOT contain overallVerdict');
+  assert.equal('gesamturteil' in topJournal, false, 'QA audit must NOT contain gesamturteil');
+  assert.equal('verdict' in topJournal, false, 'QA audit must NOT contain verdict');
+});
+
+test('preflight: Keywords and Highlights are strictly separated', () => {
+  const onlyKeywords = `
+\\documentclass{elsarticle}
+\\begin{document}
+\\begin{abstract}This manuscript analyzes district heating flexibility in Vienna using hourly optimization across twenty representative years.\\end{abstract}
+\\begin{keyword}district heating \\sep thermal storage \\sep flexibility\\end{keyword}
+\\end{document}
+`;
+  const check = runMandatorySectionsAndLimits(onlyKeywords);
+  const kw = check.sections.find((s) => s.id === 'keywords');
+  const hl = check.sections.find((s) => s.id === 'highlights');
+  assert.equal(kw.present, true, 'Keywords section should be detected');
+  assert.equal(hl.present, false, 'Keywords must NEVER satisfy Highlights requirement');
+
+  const withHighlights = `${onlyKeywords}\n\\begin{highlights}\n\\item Thermal storage cuts peak demand by 18\\%.\n\\end{highlights}`;
+  const check2 = runMandatorySectionsAndLimits(withHighlights);
+  assert.equal(check2.sections.find((s) => s.id === 'highlights').present, true);
+});
+
+test('language: sanitizeModelOutputText and extractJson reject literal "null" responses cleanly', () => {
+  assert.equal(sanitizeModelOutputText(null), '');
+  assert.equal(sanitizeModelOutputText('null'), '');
+  assert.equal(sanitizeModelOutputText('  NULL  '), '');
+  assert.equal(sanitizeModelOutputText('undefined'), '');
+  assert.equal(sanitizeModelOutputText('Valid scientific prose.'), 'Valid scientific prose.');
+  assert.throws(() => extractJson('null'), /leer|kein Objekt|Ungültiges JSON/i);
+  assert.throws(() => extractJson('```json\nnull\n```'), /leer|kein Objekt|Ungültiges JSON/i);
+});
+
+test('i18n: zh-CN provides 100% native Chinese coverage of all UI_PHRASES_EN keys with zero German/English fallback leaks', () => {
+  const zh = getLanguagePack('zh-CN');
+  assert.equal(zh.name, '中文 (简体)');
+  assert.equal(zh.flag, '🇨🇳');
+  const enKeys = Object.keys(UI_PHRASES_EN);
+  assert.ok(enKeys.length >= 200, `Expected full UI dictionary, got ${enKeys.length}`);
+  const missing = enKeys.filter((k) => !UI_PHRASES_ZH_CN[k] || !zh.phrases[k]);
+  assert.deepEqual(missing, [], `Missing zh-CN translations for keys: ${missing.slice(0, 10).join(', ')}`);
+
+  for (const key of ['Design', 'Datenschutz', 'Einreichungs-Check', 'Literaturdatenbanken', 'Schreibprüfung', 'Wörterbuch', 'Gespeichert', 'Wörter']) {
+    const val = zh.phrases[key] || '';
+    assert.match(val, /[\u4e00-\u9fff]/, `Expected Chinese characters for "${key}", got "${val}"`);
+  }
 });
 
 

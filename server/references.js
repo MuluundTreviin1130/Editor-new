@@ -9,6 +9,61 @@ import {
 } from './projects.js';
 import { getSecret } from './services.js';
 
+const LATEX_ACCENT_MAP = {
+  '"': { a: 'ä', e: 'ë', i: 'ï', o: 'ö', u: 'ü', y: 'ÿ', A: 'Ä', E: 'Ë', I: 'Ï', O: 'Ö', U: 'Ü', Y: 'Ÿ' },
+  "'": { a: 'á', c: 'ć', e: 'é', i: 'í', l: 'ĺ', n: 'ń', o: 'ó', r: 'ŕ', s: 'ś', u: 'ú', y: 'ý', z: 'ź', A: 'Á', C: 'Ć', E: 'É', I: 'Í', N: 'Ń', O: 'Ó', S: 'Ś', U: 'Ú', Y: 'Ý', Z: 'Ź' },
+  '`': { a: 'à', e: 'è', i: 'ì', o: 'ò', u: 'ù', A: 'À', E: 'È', I: 'Ì', O: 'Ò', U: 'Ù' },
+  '^': { a: 'â', c: 'ĉ', e: 'ê', g: 'ĝ', h: 'ĥ', i: 'î', j: 'ĵ', o: 'ô', s: 'ŝ', u: 'û', w: 'ŵ', y: 'ŷ', A: 'Â', E: 'Ê', I: 'Î', O: 'Ô', U: 'Û' },
+  '~': { a: 'ã', i: 'ĩ', n: 'ñ', o: 'õ', u: 'ũ', A: 'Ã', N: 'Ñ', O: 'Õ' },
+  '=': { a: 'ā', e: 'ē', i: 'ī', o: 'ō', u: 'ū', A: 'Ā', E: 'Ē', I: 'Ī', O: 'Ō', U: 'Ū' },
+  '.': { c: 'ċ', e: 'ė', g: 'ġ', I: 'İ', z: 'ż', Z: 'Ż' },
+  c: { c: 'ç', C: 'Ç', s: 'ş', S: 'Ş', t: 'ţ', T: 'Ţ' },
+  v: { c: 'č', C: 'Č', d: 'ď', D: 'Ď', e: 'ě', E: 'Ě', n: 'ň', N: 'Ň', r: 'ř', R: 'Ř', s: 'š', S: 'Š', t: 'ť', T: 'Ť', z: 'ž', Z: 'Ž' },
+  u: { a: 'ă', A: 'Ă', g: 'ğ', G: 'Ğ', u: 'ŭ', U: 'Ŭ' },
+  H: { o: 'ő', O: 'Ő', u: 'ű', U: 'Ű' },
+  r: { a: 'å', A: 'Å', u: 'ů', U: 'Ů' },
+  k: { a: 'ą', A: 'Ą', e: 'ę', E: 'Ę' },
+};
+
+export function decodeLatexAccents(val) {
+  let out = String(val || '');
+  // Handle {\i} / \i dotless i inside accents first
+  out = out.replace(/\\(["'`^~=.])\{\\i\}/g, (_, cmd) => LATEX_ACCENT_MAP[cmd]?.i || 'i');
+  out = out.replace(/\\(["'`^~=.])\\i\b/g, (_, cmd) => LATEX_ACCENT_MAP[cmd]?.i || 'i');
+  // Symbol accent commands: {\"u}, \"{u}, \"u, {\'e}, \'{e}, \'e, etc.
+  out = out.replace(/\{\\(["'`^~=.])\s*\{?([A-Za-z])\}?\}/g, (m, cmd, ch) => LATEX_ACCENT_MAP[cmd]?.[ch] || ch);
+  out = out.replace(/\\(["'`^~=.])\s*\{([A-Za-z])\}/g, (m, cmd, ch) => LATEX_ACCENT_MAP[cmd]?.[ch] || ch);
+  out = out.replace(/\\(["'`^~=.])([A-Za-z])/g, (m, cmd, ch) => LATEX_ACCENT_MAP[cmd]?.[ch] || ch);
+  // Letter accent commands: \v{c}, {\v{c}}, {\v c}, \c{c}, \u{g}, \H{o}, \r{a}, \k{a}
+  out = out.replace(/\{\\([cvuHrk])\s*\{?([A-Za-z])\}?\}/g, (m, cmd, ch) => LATEX_ACCENT_MAP[cmd]?.[ch] || ch);
+  out = out.replace(/\\([cvuHrk])\{([A-Za-z])\}/g, (m, cmd, ch) => LATEX_ACCENT_MAP[cmd]?.[ch] || ch);
+  out = out.replace(/\\([cvuHrk])\s+([A-Za-z])/g, (m, cmd, ch) => LATEX_ACCENT_MAP[cmd]?.[ch] || ch);
+  // Special letters & ligatures
+  out = out
+    .replace(/\{\\ss\}|\\ss\{\}|\\ss\b/g, 'ß')
+    .replace(/\{\\aa\}|\\aa\{\}|\\aa\b/g, 'å')
+    .replace(/\{\\AA\}|\\AA\{\}|\\AA\b/g, 'Å')
+    .replace(/\{\\ae\}|\\ae\{\}|\\ae\b/g, 'æ')
+    .replace(/\{\\AE\}|\\AE\{\}|\\AE\b/g, 'Æ')
+    .replace(/\{\\oe\}|\\oe\{\}|\\oe\b/g, 'œ')
+    .replace(/\{\\OE\}|\\OE\{\}|\\OE\b/g, 'Œ')
+    .replace(/\{\\o\}|\\o\{\}|\\o\b/g, 'ø')
+    .replace(/\{\\O\}|\\O\{\}|\\O\b/g, 'Ø')
+    .replace(/\{\\l\}|\\l\{\}|\\l\b/g, 'ł')
+    .replace(/\{\\L\}|\\L\{\}|\\L\b/g, 'Ł')
+    .replace(/\\textendash\{\}|\\textendash\b/g, '–')
+    .replace(/\\textemdash\{\}|\\textemdash\b/g, '—')
+    .replace(/\\(?:textit|textbf|emph|textrm|textsc|textsf|texttt)\{([^{}]*)\}/g, '$1')
+    .replace(/\\([&%$_#])/g, '$1')
+    .replace(/~/g, ' ')
+    .replace(/---/g, '—')
+    .replace(/--/g, '–')
+    .replace(/[{}]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return out;
+}
+
 function cleanBibValue(val) {
   let out = String(val || '').trim();
   while (
@@ -17,15 +72,7 @@ function cleanBibValue(val) {
   ) {
     out = out.slice(1, -1).trim();
   }
-  return out
-    .replace(/\{\\"([aouAOU])\}/g, (_, c) => ({ a: 'ä', o: 'ö', u: 'ü', A: 'Ä', O: 'Ö', U: 'Ü' }[c] || c))
-    .replace(/\\"([aouAOU])/g, (_, c) => ({ a: 'ä', o: 'ö', u: 'ü', A: 'Ä', O: 'Ö', U: 'Ü' }[c] || c))
-    .replace(/\\ss\{\}|\\ss\b/g, 'ß')
-    .replace(/\\&/g, '&')
-    .replace(/--+/g, '–')
-    .replace(/[{}]/g, '')
-    .replace(/\s+/g, ' ')
-    .trim();
+  return decodeLatexAccents(out);
 }
 
 export function parseBibEntriesText(rawText) {
@@ -159,6 +206,113 @@ export function citationForms(sourcePath) {
   const out = {};
   for (const [k, v] of Object.entries(nums)) {
     out[k] = String(v);
+  }
+  return out;
+}
+
+const NAME_PARTICLES = new Set(['van', 'von', 'der', 'den', 'de', 'del', 'della', 'di', 'da', 'dos', 'das', 'du', 'la', 'le', 'st.', 'st', 'al', 'el', 'ben', 'bin', 'ten', 'ter']);
+
+function extractSurname(rawAuthor) {
+  const clean = decodeLatexAccents(rawAuthor).trim();
+  if (!clean) return '';
+  if (clean.includes(',')) {
+    return clean.split(',')[0].trim();
+  }
+  // Corporate / institutional names without personal structure
+  if (/\b(?:Commission|Agency|Ministry|Institute|University|Association|Organization|Organisation|Council|Society|Board|Office|Department|IEA|IRENA|IPCC|OECD|WHO|IEEE|ACM|UN|EU|Eurostat)\b/i.test(clean)) {
+    return clean;
+  }
+  const parts = clean.split(/\s+/).filter(Boolean);
+  if (parts.length <= 1) return clean;
+  const surnameParts = [parts[parts.length - 1]];
+  for (let i = parts.length - 2; i >= 1; i--) {
+    if (NAME_PARTICLES.has(parts[i].toLowerCase())) {
+      surnameParts.unshift(parts[i]);
+    } else {
+      break;
+    }
+  }
+  return surnameParts.join(' ');
+}
+
+export function formatAuthorsShort(rawAuthors, style = 'harvard') {
+  const raw = String(rawAuthors || '').trim();
+  if (!raw) return '';
+  let list = [];
+  if (/\s+and\s+/i.test(raw)) {
+    list = raw.split(/\s+and\s+/i).map((s) => s.trim()).filter(Boolean);
+  } else if (raw.includes(';')) {
+    list = raw.split(';').map((s) => s.trim()).filter(Boolean);
+  } else {
+    // Check if comma-separated full names ("Alice Smith, Bob Jones") vs single "Last, First"
+    const commaParts = raw.split(',').map((s) => s.trim()).filter(Boolean);
+    if (commaParts.length >= 2 && commaParts.every((p) => /\s/.test(p))) {
+      list = commaParts;
+    } else {
+      list = [raw];
+    }
+  }
+  const surnames = list.map(extractSurname).filter(Boolean);
+  if (!surnames.length) return decodeLatexAccents(raw);
+  if (surnames.length === 1) return surnames[0];
+  if (surnames.length === 2) {
+    return style === 'chicago' ? `${surnames[0]} and ${surnames[1]}` : `${surnames[0]} & ${surnames[1]}`;
+  }
+  if (style === 'chicago' && surnames.length === 3) {
+    return `${surnames[0]}, ${surnames[1]}, and ${surnames[2]}`;
+  }
+  return `${surnames[0]} et al.`;
+}
+
+export function formatInTextCitation(style, keys = [], metaMap = {}) {
+  const cleanKeys = (Array.isArray(keys) ? keys : String(keys || '').split(','))
+    .map((k) => String(k || '').trim())
+    .filter(Boolean);
+  if (!cleanKeys.length) return '';
+  if (style === 'harvard' || style === 'apa' || style === 'chicago') {
+    const parts = cleanKeys.map((key) => {
+      const entry = metaMap[key];
+      const row = entry && typeof entry === 'object' ? entry : {};
+      const authors = formatAuthorsShort(row.authors || row.creator || '', style);
+      const year = String(row.year || row.date || '').replace(/[^0-9a-z]/gi, '').slice(0, 5);
+      const label = authors || key;
+      if (!year) return label;
+      return style === 'chicago' ? `${label} ${year}` : `${label}, ${year}`;
+    });
+    return `(${parts.join('; ')})`;
+  }
+  const nums = cleanKeys.map((key, idx) => {
+    const entry = metaMap[key];
+    if (typeof entry === 'string' && entry.trim()) return entry.trim();
+    if (entry && typeof entry === 'object' && entry.number) return String(entry.number);
+    return String(idx + 1);
+  });
+  const body = nums.join(', ');
+  return style === 'vancouver' ? `(${body})` : `[${body}]`;
+}
+
+export function citationMetadata(sourcePath) {
+  const nums = citationNumbers(sourcePath);
+  const bibPath = findBibPath(sourcePath);
+  const entries = parseBibEntries(bibPath);
+  const out = {};
+  for (const e of entries) {
+    out[e.bibkey] = {
+      number: nums[e.bibkey] ? String(nums[e.bibkey]) : '',
+      authors: e.creator || '',
+      creator: e.creator || '',
+      year: String(e.date || '').slice(0, 4),
+      title: e.title || e.bibkey,
+      venue: e.venue || '',
+      doi: e.doi || '',
+    };
+  }
+  for (const [k, v] of Object.entries(nums)) {
+    if (!out[k]) {
+      out[k] = { number: String(v), authors: '', creator: '', year: '', title: k, venue: '', doi: '' };
+    } else if (!out[k].number) {
+      out[k].number = String(v);
+    }
   }
   return out;
 }

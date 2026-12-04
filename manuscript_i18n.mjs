@@ -1,7 +1,7 @@
 // Global 5-region UI internationalization engine with flags, native names, RTL support & 100% UI DOM translation
 
 const STORAGE_KEY = 'manuskript_ui_lang_v2';
-const PACK_CACHE_VERSION = 'v2';
+const PACK_CACHE_VERSION = 'v3';
 
 const DEFAULT_DE = {
   code: 'de',
@@ -32,10 +32,10 @@ const DEFAULT_DE = {
     side_check: 'Prüfung',
     side_ai: 'KI',
     group_submission: 'Einreichung',
-    btn_preflight: 'Pre-Flight-Check',
+    btn_preflight: 'Einreichungs-Check',
     btn_freeze_v1: 'Stand einfrieren (v1)',
     btn_github_templates: 'GitHub Vorlagen-Sync',
-    preflight_title: 'Pre-Flight Einreichungs-Check',
+    preflight_title: 'Einreichungs-Check',
     pf_tab_overview: 'Übersicht',
     pf_tab_journal: 'Journal-Checkliste',
     pf_tab_critique: 'KI-Gutachten',
@@ -85,8 +85,9 @@ let catalogCache = null;
 let currentPack = DEFAULT_DE;
 const listeners = new Set();
 
-// WeakMap preserving original German UI text so switching between any languages (and back to Deutsch) is lossless
+// WeakMaps preserving original German UI text & attributes so switching languages (and back to Deutsch) is lossless
 const origTextMap = new WeakMap();
+const origAttrMap = new WeakMap();
 let domObserver = null;
 let domTranslateTimer = 0;
 
@@ -117,15 +118,33 @@ export function t(key, fallback = '') {
   return currentPack?.strings?.[key] || DEFAULT_DE.strings[key] || fallback || key;
 }
 
+function mapPhraseString(trimmed, phrases) {
+  if (!trimmed) return null;
+  if (phrases[trimmed]) return phrases[trimmed];
+  // Handle counted labels like "Rechtschreibung (4)" or "Alle (12)"
+  const parenM = /^(.+?)\s*(\(\d+(?:\s*%)?\))$/.exec(trimmed);
+  if (parenM && phrases[parenM[1].trim()]) {
+    return `${phrases[parenM[1].trim()]} ${parenM[2]}`;
+  }
+  // Handle colon-prefixed status counters like "Wörter: 1.240" or "Abstract: 210"
+  const colonM = /^([^:]{2,32}):\s*(.+)$/.exec(trimmed);
+  if (colonM && phrases[colonM[1].trim()]) {
+    return `${phrases[colonM[1].trim()]}: ${colonM[2]}`;
+  }
+  // Handle trailing number like "Seiten 8" or "Wörter 420"
+  const numTailM = /^([A-Za-zÄÖÜäöüß&\-\s]{2,28}?)\s+(\d[\d.,]*)$/.exec(trimmed);
+  if (numTailM && phrases[numTailM[1].trim()]) {
+    return `${phrases[numTailM[1].trim()]} ${numTailM[2]}`;
+  }
+  return null;
+}
+
 export function translatePhrase(raw) {
   const s = String(raw ?? '');
   if (!s.trim() || currentPack.code === 'de') return s;
   const trimmed = s.trim();
-  const phrases = currentPack?.phrases || {};
-  if (phrases[trimmed]) {
-    return s.replace(trimmed, phrases[trimmed]);
-  }
-  return s;
+  const mapped = mapPhraseString(trimmed, currentPack?.phrases || {});
+  return mapped ? s.replace(trimmed, mapped) : s;
 }
 
 export function onLanguageChange(fn) {
@@ -238,11 +257,39 @@ function translateUiSubtree(root) {
       continue;
     }
     const trimmed = orig.trim();
-    const mapped = phrases[trimmed];
+    const mapped = mapPhraseString(trimmed, phrases);
     if (mapped) {
       const nextVal = orig.replace(trimmed, mapped);
       if (node.nodeValue !== nextVal) node.nodeValue = nextVal;
     }
+  }
+
+  // Translate placeholder, title & aria-label on UI elements outside manuscript content
+  if (root.querySelectorAll) {
+    root.querySelectorAll('[placeholder], [title], [aria-label]').forEach((elNode) => {
+      if (elNode.id === 'top-lang-btn' || elNode.closest?.(SKIP_SELECTOR)) return;
+      let saved = origAttrMap.get(elNode);
+      if (!saved) {
+        saved = {
+          placeholder: elNode.getAttribute('placeholder'),
+          title: elNode.getAttribute('title'),
+          'aria-label': elNode.getAttribute('aria-label'),
+        };
+        origAttrMap.set(elNode, saved);
+      }
+      for (const attr of ['placeholder', 'title', 'aria-label']) {
+        const origVal = saved[attr];
+        if (!origVal) continue;
+        if (isGerman) {
+          if (elNode.getAttribute(attr) !== origVal) elNode.setAttribute(attr, origVal);
+          continue;
+        }
+        const mapped = mapPhraseString(origVal.trim(), phrases);
+        if (mapped && elNode.getAttribute(attr) !== mapped) {
+          elNode.setAttribute(attr, mapped);
+        }
+      }
+    });
   }
 }
 

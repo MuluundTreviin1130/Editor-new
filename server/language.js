@@ -318,12 +318,28 @@ async function readResponseJsonSafe(res) {
   }
 }
 
+export function sanitizeModelOutputText(val) {
+  const s = String(val == null ? '' : val).trim();
+  if (!s || /^null$/i.test(s) || /^undefined$/i.test(s)) return '';
+  return s;
+}
+
 function extractMessageText(content) {
-  if (typeof content === 'string') return content;
+  if (typeof content === 'string') return sanitizeModelOutputText(content);
   if (Array.isArray(content)) {
-    return content
-      .map((part) => (typeof part === 'string' ? part : typeof part?.text === 'string' ? part.text : ''))
-      .join('');
+    return sanitizeModelOutputText(
+      content
+        .map((part) => {
+          if (typeof part === 'string') return part;
+          if (typeof part?.text === 'string') return part.text;
+          if (typeof part?.content === 'string') return part.content;
+          return '';
+        })
+        .join('')
+    );
+  }
+  if (content && typeof content === 'object' && typeof content.text === 'string') {
+    return sanitizeModelOutputText(content.text);
   }
   return '';
 }
@@ -396,16 +412,15 @@ export async function callOpenAiCompatible({ url, apiKey, model, system, prompt,
         err.rawDetail = errMsg;
         throw err;
       }
-      const msg = data.choices?.[0]?.message || {};
-      let text = extractMessageText(msg.content).trim();
-      if (!text && typeof msg.reasoning === 'string' && msg.reasoning.trim()) {
-        text = msg.reasoning.trim();
-      }
-      if (!text && typeof msg.refusal === 'string' && msg.refusal.trim()) {
-        text = msg.refusal.trim();
-      }
+      const choice = data.choices?.[0] || {};
+      const msg = choice.message || {};
+      let text = extractMessageText(msg.content);
+      if (!text) text = extractMessageText(choice.text);
+      if (!text) text = extractMessageText(msg.reasoning_content);
+      if (!text) text = extractMessageText(msg.reasoning);
+      if (!text) text = extractMessageText(msg.refusal);
       if (!text) {
-        const finish = data.choices?.[0]?.finish_reason || '';
+        const finish = choice.finish_reason || '';
         const err = new Error(
           finish
             ? `Das Modell (${targetModel}) hat keinen Text ausgegeben (Grund: ${finish}). Bitte ein anderes Modell wählen oder Frage präzisieren.`
@@ -444,40 +459,55 @@ export async function callOpenAiCompatible({ url, apiKey, model, system, prompt,
 
   const isRetryableOpenRouterFreeError = (err) => {
     if (!isOpenRouter) return false;
-    if (err?.emptyResponse) return true;
+    if (err?.emptyResponse || err?.isTimeout) return true;
     const status = Number(err?.httpStatus || 0);
     if (status === 401 || status === 402) return false;
     return (
+      status === 400 ||
       status === 404 ||
       status === 429 ||
       status === 500 ||
       status === 502 ||
       status === 503 ||
-      /provider returned error|no endpoints found|temporarily rate-limited|overloaded/i.test(`${err?.rawDetail || ''} ${err?.message || ''}`)
+      /provider returned error|no endpoints found|temporarily rate-limited|overloaded|not a valid model/i.test(`${err?.rawDetail || ''} ${err?.message || ''}`)
     );
   };
+
+  const OPENROUTER_FREE_FALLBACKS = [
+    'openrouter/free',
+    'meta-llama/llama-3.3-70b-instruct:free',
+    'google/gemma-3-27b-it:free',
+    'qwen/qwen3-235b-a22b:free',
+    'mistralai/mistral-small-3.1-24b-instruct:free',
+  ];
+
+  const isFreeModel = isOpenRouter && (model === 'openrouter/free' || /:free$/i.test(model));
 
   try {
     return await invoke(jsonMode, model);
   } catch (firstErr) {
+    let lastErr = firstErr;
     // Retry once without response_format when json_object mode is unsupported by the upstream model
     if (jsonMode && isJsonFormatError(firstErr)) {
       try {
         return await invoke(false, model);
       } catch (noJsonErr) {
-        if (isRetryableOpenRouterFreeError(noJsonErr) && (model === 'openrouter/free' || /:free$/i.test(model))) {
-          const alt = model === 'openrouter/free' ? 'meta-llama/llama-3.3-70b-instruct:free' : 'openrouter/free';
-          return await invoke(false, alt);
-        }
-        throw noJsonErr;
+        lastErr = noJsonErr;
       }
     }
-    // On OpenRouter free models, retry once with an alternate free route if upstream endpoint is busy/unavailable
-    if (isRetryableOpenRouterFreeError(firstErr) && (model === 'openrouter/free' || /:free$/i.test(model))) {
-      const alt = model === 'openrouter/free' ? 'meta-llama/llama-3.3-70b-instruct:free' : 'openrouter/free';
-      return await invoke(false, alt);
+    // On OpenRouter free models, cycle through verified free fallback models so transient upstream failures never return null
+    if (isFreeModel && isRetryableOpenRouterFreeError(lastErr)) {
+      for (const alt of OPENROUTER_FREE_FALLBACKS) {
+        if (alt === model) continue;
+        try {
+          return await invoke(false, alt);
+        } catch (altErr) {
+          lastErr = altErr;
+          if (Number(altErr?.httpStatus || 0) === 401 || Number(altErr?.httpStatus || 0) === 402) break;
+        }
+      }
     }
-    throw firstErr;
+    throw lastErr;
   }
 }
 
@@ -872,18 +902,23 @@ export async function transcribeAudioDictation({ base64Audio, mimeType = 'audio/
 }
 
 export function extractJson(raw) {
-  let trimmed = String(raw || '')
+  let trimmed = String(raw == null ? '' : raw)
     .replace(/<think>[\s\S]*?<\/think>/gi, '')
     .trim();
   const fenced = /```(?:json)?\s*([\s\S]*?)\s*```/i.exec(trimmed);
   if (fenced) trimmed = fenced[1].trim();
   const tryParse = (s) => {
+    let parsed;
     try {
-      return JSON.parse(s);
+      parsed = JSON.parse(s);
     } catch {
       const cleaned = s.replace(/,\s*([}\]])/g, '$1');
-      return JSON.parse(cleaned);
+      parsed = JSON.parse(cleaned);
     }
+    if (parsed === null || typeof parsed !== 'object') {
+      throw new SyntaxError('JSON-Antwort ist leer oder kein Objekt.');
+    }
+    return parsed;
   };
   try {
     return tryParse(trimmed);
@@ -2431,10 +2466,339 @@ export async function answerHelpGuideQuestion({ question = '', model = '' } = {}
     };
   }
   return {
-    answer: '4writing gliedert sich in die linke Projekt-/Hilfe-Leiste, das per Rechtsklick reduzierbare Menüband oben, die synchrone Word-/LaTeX-/PDF-Fläche in der Mitte (mit entkoppeltem Review-Bereich) und die rechte Seitenleiste für KI-Chat, Schreibprüfung und Kommentare. Nutze oben die Register „Oberfläche“ oder „Erklärvideo“ für eine visuelle Tour!',
+    answer: '4writing gliedert sich in die linke Projekt-/Hilfe-Leiste, das per Rechtsklick reduzierbare Menüband oben, die synchrone Word-/LaTeX-/PDF-Fläche in der Mitte (mit entkoppeltem Review-Bereich und SI-Bereich) und die rechte Seitenleiste für KI-Chat, Schreibprüfung und Kommentare. Nutze oben die Register „Oberfläche“ oder „Erklärvideo“ für eine visuelle Tour!',
     source: 'guide',
     model: '4writing Handbuch',
   };
 }
+
+// ---------------- Passage Fact-Check (Stelle prüfen) ----------------
+export async function verifyPassageFactCheck({ passage = '', bibText = '', sourceText = '', model = '' } = {}) {
+  const cleanPassage = String(passage || '').trim();
+  if (!cleanPassage) throw new Error('Bitte zuerst eine Textstelle zum Prüfen markieren.');
+
+  // 1) Extract cited keys in passage and match them in local .bib
+  const citeKeys = [];
+  for (const m of cleanPassage.matchAll(/\\cite[a-zA-Z*]*(?:\[[^\]]*\])*\{([^}]+)\}/g)) {
+    for (const k of m[1].split(',').map((s) => s.trim()).filter(Boolean)) {
+      if (!citeKeys.includes(k)) citeKeys.push(k);
+    }
+  }
+  const bibMatches = [];
+  const missingBibKeys = [];
+  const bibStr = String(bibText || '');
+  for (const key of citeKeys) {
+    const re = new RegExp(`@\\w+\\s*\\{\\s*${key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*,([\\s\\S]*?)(?=\\n@|\\s*$)`, 'i');
+    const m = re.exec(bibStr);
+    if (m) {
+      const body = m[1] || '';
+      const title = (/title\s*=\s*[{"]([^}"]+)[}"]/i.exec(body)?.[1] || '').replace(/\s+/g, ' ').trim();
+      const author = (/author\s*=\s*[{"]([^}"]+)[}"]/i.exec(body)?.[1] || '').replace(/\s+/g, ' ').trim();
+      const year = (/year\s*=\s*[{"]?(\d{4})[}"]?/i.exec(body)?.[1] || '').trim();
+      const doi = (/doi\s*=\s*[{"]([^}"]+)[}"]/i.exec(body)?.[1] || '').trim();
+      bibMatches.push({ key, title, author, year, doi, url: doi ? `https://doi.org/${doi}` : '' });
+    } else {
+      missingBibKeys.push(key);
+    }
+  }
+
+  // 2) Live OpenAlex scholarly corroboration lookup (free, no key needed)
+  const plainQuery = cleanPassage
+    .replace(/\\[a-zA-Z*]+(?:\[[^\]]*\])?(?:\{[^{}]*\})?/g, ' ')
+    .replace(/[{}$\\]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 140);
+  const literatureHits = [];
+  if (plainQuery.length >= 12) {
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 5000);
+      try {
+        const res = await fetch(
+          `https://api.openalex.org/works?search=${encodeURIComponent(plainQuery)}&per-page=4&select=id,doi,title,publication_year,authorships,cited_by_count`,
+          { headers: { Accept: 'application/json', 'User-Agent': '4writing/1.0' }, signal: controller.signal }
+        );
+        if (res.ok) {
+          const data = await res.json().catch(() => ({}));
+          for (const w of data.results || []) {
+            const authors = (w.authorships || []).slice(0, 3).map((a) => a.author?.display_name).filter(Boolean).join(', ');
+            const doiUrl = w.doi ? (w.doi.startsWith('http') ? w.doi : `https://doi.org/${w.doi}`) : w.id || '';
+            literatureHits.push({
+              title: String(w.title || '').trim(),
+              authors,
+              year: w.publication_year || '',
+              citations: Number(w.cited_by_count || 0),
+              url: doiUrl,
+            });
+          }
+        }
+      } finally {
+        clearTimeout(timer);
+      }
+    } catch {
+      // non-fatal offline lookup
+    }
+  }
+
+  // 3) AI Fact & Consistency Check using the centrally selected model
+  const schema = {
+    type: Type.OBJECT,
+    properties: {
+      verdict: { type: Type.STRING, enum: ['supported', 'needs_citation', 'caution', 'questionable'] },
+      confidence: { type: Type.STRING },
+      summary: { type: Type.STRING },
+      findings: { type: Type.ARRAY, items: { type: Type.STRING } },
+      suggestedCheck: { type: Type.STRING },
+    },
+    required: ['verdict', 'summary', 'findings'],
+  };
+
+  let aiResult = null;
+  let aiError = '';
+  const picked = await pickProvider(model, { strict: false }).catch(() => null);
+  if (picked) {
+    try {
+      const ctxSnip = sourceText
+        ? resolveManuscriptContext({ mode: 'selection', task: 'chat', question: cleanPassage, sourceText, modelId: model }).contextText.slice(0, 4500)
+        : '';
+      const prompt = [
+        `Zu prüfende Textstelle:\n${cleanPassage}`,
+        bibMatches.length
+          ? `Zitierte Quellen in .bib:\n${bibMatches.map((b) => `- [${b.key}] ${b.author} (${b.year}): ${b.title}`).join('\n')}`
+          : 'Zitierte Quellen in .bib: Keine Zitat-Keys in dieser Stelle.',
+        missingBibKeys.length ? `FEHLENDE BibTeX-Einträge: ${missingBibKeys.join(', ')}` : '',
+        literatureHits.length
+          ? `Gefundene OpenAlex-Fachliteratur:\n${literatureHits.map((h) => `- ${h.authors} (${h.year}): ${h.title} (${h.citations} Zitationen)`).join('\n')}`
+          : '',
+        ctxSnip ? `Manuskript-Umgebung:\n${ctxSnip}` : '',
+      ].filter(Boolean).join('\n\n');
+      const res = await runStructuredGeminiJson({
+        system: 'Du bist ein strenger wissenschaftlicher Fakten- und Quellenprüfer. Prüfe die markierte Aussage auf fachliche Plausibilität, Quellenabdeckung, Übergeneralisierung, fehlende Statistik/Einheiten und Konsistenz mit dem Manuskript. Antworte auf Deutsch. Wähle verdict: "supported" (gut belegt), "needs_citation" (plausibel, aber Beleg fehlt), "caution" (Ungenauigkeit/Übertreibung/Kontext fehlt) oder "questionable" (widersprüchlich/fragwürdig). Erfinde KEINE Quellen.',
+        prompt,
+        schema,
+        model: model || picked.name,
+        feature: 'fact-check',
+      });
+      aiResult = res;
+    } catch (err) {
+      aiError = err?.message || 'KI-Prüfung nicht erreichbar.';
+    }
+  }
+
+  const verdict = ['supported', 'needs_citation', 'caution', 'questionable'].includes(aiResult?.data?.verdict)
+    ? aiResult.data.verdict
+    : missingBibKeys.length
+      ? 'questionable'
+      : citeKeys.length
+        ? 'supported'
+        : 'needs_citation';
+
+  const findings = Array.isArray(aiResult?.data?.findings) && aiResult.data.findings.length
+    ? aiResult.data.findings.map((x) => String(x || '').trim()).filter(Boolean)
+    : [
+        ...(missingBibKeys.length ? [`Fehlende Einträge in der Bibliografie (.bib): ${missingBibKeys.join(', ')}`] : []),
+        ...(bibMatches.length ? [`${bibMatches.length} zitierte Quelle(n) in deiner .bib verifiziert.`] : ['Diese Aussage enthält derzeit keinen Literaturverweis (\\cite{...}).']),
+        ...(literatureHits.length ? [`${literatureHits.length} thematisch passende Fachartikel über OpenAlex gefunden.`] : []),
+      ];
+
+  return {
+    ok: true,
+    verdict,
+    confidence: String(aiResult?.data?.confidence || (aiResult ? 'KI + Quellenabgleich' : 'Lokaler Quellenabgleich')),
+    summary:
+      String(aiResult?.data?.summary || '').trim() ||
+      (missingBibKeys.length
+        ? `Achtung: ${missingBibKeys.length} zitierte Quelle(n) fehlen in der .bib-Datei.`
+        : citeKeys.length
+          ? 'Die markierte Stelle ist mit vorhandenen .bib-Einträgen verknüpft; prüfe die inhaltliche Deckung anhand der Quellenliste.'
+          : 'Die Aussage enthält noch keine direkte Quellenangabe. Prüfe die unten gefundenen Fachartikel als Beleg.'),
+    findings,
+    suggestedCheck: String(aiResult?.data?.suggestedCheck || '').trim(),
+    bibMatches,
+    missingBibKeys,
+    literatureHits,
+    model: aiResult?.model || 'Lokaler Quellenabgleich',
+    aiError: aiError || '',
+  };
+}
+
+// ---------------- AI Submission Assets (Highlights, Cover Letter, Title, Abstract, SEO Keywords) ----------------
+export async function generateSubmissionAssetsAi({
+  kind = 'highlights',
+  latex = '',
+  profile = null,
+  language = 'en',
+  model = '',
+} = {}) {
+  const src = String(latex || '').trim();
+  if (src.length < 40) throw new Error('Das Manuskript enthält noch zu wenig Text.');
+  const venue = profile?.name || 'Scientific Journal';
+  const publisher = profile?.publisher || 'Academic Publisher';
+  const langLabel = language === 'de' ? 'German' : 'academic English';
+  const ctx = resolveManuscriptContext({
+    mode: 'full',
+    task: 'chat',
+    question: `Generate submission asset: ${kind} for ${venue}`,
+    sourceText: src,
+    modelId: model,
+  }).contextText.slice(0, 14000);
+
+  if (kind === 'highlights') {
+    const schema = {
+      type: Type.OBJECT,
+      properties: {
+        highlights: { type: Type.ARRAY, items: { type: Type.STRING } },
+      },
+      required: ['highlights'],
+    };
+    const res = await runStructuredGeminiJson({
+      system: `You are a managing editor for ${venue} (${publisher}). Write 4 crisp Research Highlights in ${langLabel}. STRICT RULE: Each highlight MUST be <= 85 characters including spaces, summarize a concrete core finding/method/implication strictly present in the manuscript, and NEVER be a keyword list. Do NOT invent results.`,
+      prompt: `Manuscript:\n${ctx}`,
+      schema,
+      model,
+      feature: 'submission-highlights',
+    });
+    const list = (Array.isArray(res.data?.highlights) ? res.data.highlights : [])
+      .map((h) => String(h || '').replace(/^[-•*]\s*/, '').trim().slice(0, 85))
+      .filter((h) => h.length >= 12)
+      .slice(0, 5);
+    return { ok: true, kind, highlights: list, text: list.map((h) => `• ${h}`).join('\n'), model: res.model };
+  }
+
+  if (kind === 'seo_keywords') {
+    const schema = {
+      type: Type.OBJECT,
+      properties: {
+        keywords: { type: Type.ARRAY, items: { type: Type.STRING } },
+        rationale: { type: Type.STRING },
+      },
+      required: ['keywords'],
+    };
+    const res = await runStructuredGeminiJson({
+      system: `You are an academic indexing & SEO specialist for ${venue}. Propose 6 to 8 high-discoverability scholarly keywords / MeSH / IEEE-taxonomy phrases in ${langLabel} that are NOT mere repetitions of generic words and maximize search visibility in Scopus, Web of Science, OpenAlex, and Google Scholar. Return strictly JSON.`,
+      prompt: `Manuscript:\n${ctx}`,
+      schema,
+      model,
+      feature: 'submission-seo-keywords',
+    });
+    const keywords = (Array.isArray(res.data?.keywords) ? res.data.keywords : [])
+      .map((k) => String(k || '').trim())
+      .filter(Boolean)
+      .slice(0, 8);
+    return {
+      ok: true,
+      kind,
+      keywords,
+      rationale: String(res.data?.rationale || '').trim(),
+      text: keywords.join('; '),
+      model: res.model,
+    };
+  }
+
+  if (kind === 'title') {
+    const schema = {
+      type: Type.OBJECT,
+      properties: {
+        titles: { type: Type.ARRAY, items: { type: Type.STRING } },
+      },
+      required: ['titles'],
+    };
+    const res = await runStructuredGeminiJson({
+      system: `Propose 4 strong, precise, searchable scientific paper titles in ${langLabel} tailored for ${venue} (${publisher}): (1) concise descriptive, (2) result-oriented, (3) method-focused, (4) SEO-optimized. Grounded strictly in the manuscript.`,
+      prompt: `Manuscript:\n${ctx}`,
+      schema,
+      model,
+      feature: 'submission-title',
+    });
+    const titles = (Array.isArray(res.data?.titles) ? res.data.titles : []).map((t) => String(t || '').trim()).filter(Boolean).slice(0, 5);
+    return { ok: true, kind, titles, text: titles[0] || '', model: res.model };
+  }
+
+  if (kind === 'abstract') {
+    const maxWords = Number(profile?.abstractMaxWords || 250);
+    const res = await runModel(model, {
+      system: `Write a publication-ready structured scientific abstract in ${langLabel} tailored for ${venue} (${publisher}), strictly under ${maxWords} words (Background, Objective, Methods, Key Quantitative Results, Conclusions). Use ONLY real results and numbers from the manuscript. Output ONLY the abstract prose.`,
+      prompt: `Manuscript:\n${ctx}`,
+      jsonMode: false,
+      actionLabel: 'KI-Abstract',
+      actionType: 'submission-abstract',
+    });
+    return { ok: true, kind, text: cleanContextSuggestion(res.text), model: res.model };
+  }
+
+  // Default: cover_letter
+  const res = await runModel(model, {
+    system: `Write a persuasive, concise, publication-ready submission Cover Letter in ${langLabel} addressed to the Editor-in-Chief of ${venue} (${publisher}). Highlight novelty, fit with journal scope, key verified findings, ethical/originality confirmation, and absence of simultaneous submission. Use ONLY facts present in the manuscript.`,
+    prompt: `Manuscript:\n${ctx}`,
+    jsonMode: false,
+    actionLabel: 'KI-Cover-Letter',
+    actionType: 'submission-cover-letter',
+  });
+  return { ok: true, kind: 'cover_letter', text: cleanContextSuggestion(res.text), model: res.model };
+}
+
+// ---------------- AI Reviewer #2 Simulator (Structured + Exact Quotes for Jump) ----------------
+export async function simulateReviewer2Ai({ latex = '', profile = null, model = '' } = {}) {
+  const venue = profile?.name || 'Top-Tier Scientific Journal';
+  const ctx = resolveManuscriptContext({
+    mode: 'full',
+    task: 'critique',
+    question: 'Identify the toughest Reviewer #2 objections with exact short quotes from the manuscript.',
+    sourceText: String(latex || ''),
+    modelId: model,
+  }).contextText.slice(0, 16000);
+
+  const schema = {
+    type: Type.OBJECT,
+    properties: {
+      aiPerspective: { type: Type.STRING },
+      comments: {
+        type: Type.ARRAY,
+        items: {
+          type: Type.OBJECT,
+          properties: {
+            code: { type: Type.STRING },
+            category: { type: Type.STRING },
+            severity: { type: Type.STRING, enum: ['major', 'minor'] },
+            title: { type: Type.STRING },
+            critique: { type: Type.STRING },
+            quote: { type: Type.STRING },
+            action: { type: Type.STRING },
+          },
+          required: ['category', 'severity', 'title', 'critique', 'action'],
+        },
+      },
+    },
+    required: ['aiPerspective', 'comments'],
+  };
+
+  const res = await runStructuredGeminiJson({
+    system: `Du bist ein kompromisslos gründlicher, aber konstruktiver „Reviewer #2“ für ${venue}. Analysiere das Manuskript streng auf methodische Schwächen, fehlende Statistik/Konfidenzintervalle/Stichprobengrößen, fehlende Baselines/Ablationen, Übergeneralisierungen, Neuheitslücken und unklare Darstellungen. Antworte auf Deutsch. WICHTIG: Gib zu jedem Kritikpunkt im Feld "quote" ein kurzes, EXAKTES wörtliches Zitat (6–16 Wörter) direkt aus dem Manuskript an, damit der Autor per Klick direkt an diese Stelle springen kann.`,
+    prompt: `Manuskript:\n${ctx}`,
+    schema,
+    model,
+    feature: 'reviewer2-ai',
+  });
+
+  const comments = (Array.isArray(res.data?.comments) ? res.data.comments : []).slice(0, 10).map((c, idx) => ({
+    code: String(c.code || `R2-AI.${idx + 1}`).trim(),
+    category: String(c.category || 'Methodik').trim(),
+    severity: c.severity === 'minor' ? 'minor' : 'major',
+    title: String(c.title || 'Gutachter-Einwand').trim(),
+    critique: String(c.critique || '').trim(),
+    quote: String(c.quote || '').trim(),
+    action: String(c.action || '').trim(),
+    source: 'ai',
+  }));
+
+  return {
+    aiPerspective: String(res.data?.aiPerspective || '').trim(),
+    aiComments: comments,
+    model: res.model,
+    provider: res.engine,
+  };
+}
+
 
 

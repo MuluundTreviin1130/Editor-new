@@ -1575,7 +1575,7 @@ export function installShared({editor,save,hint,selectLine,onSelect,onCitation,p
       const result=await projectRequest('/project/layout','word-layout',{text:source});
       if(current!==ticket||!mode||editor.value!==source)return;
       layout=result.blocks;rendered=source;paragraphStyles=result.styles||{};
-      globalThis.manuscriptCitations=result.citations||{};
+      globalThis.manuscriptCitations=result.citationMeta||result.citations||{};
       const counters=[0,0,0,0],levelOf={section:0,subsection:1,subsubsection:2,paragraph:3};
       let equation=0,figure=0,table=0;
       const headings=tex.headingRows(source);
@@ -1618,6 +1618,8 @@ export function installShared({editor,save,hint,selectLine,onSelect,onCitation,p
       mode=next;
       document.body.classList.toggle('word-mode',mode);
       pane.hidden=!mode;
+      pane.spellcheck=false;
+      pane.setAttribute('spellcheck','false');
       pane.contentEditable=mode&&canEdit?'true':'false';
       document.getElementById('word-tools').hidden=!mode;
       (mode?word:texLink).setAttribute('aria-current','page');

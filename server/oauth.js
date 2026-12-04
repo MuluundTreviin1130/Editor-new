@@ -875,6 +875,10 @@ export async function buildConnectionsSummary(sourcePath, caps, origin = '') {
         hasClientSecret: Boolean(getOAuthClientCreds('github').clientSecret),
         callbackUrl: callbackUrlFor('github', origin),
       },
+      zenodo: {
+        connected: Boolean(getSecret('zenodo_token')),
+        sandbox: String(getSecret('zenodo_sandbox') || '').toLowerCase() === 'true',
+      },
       todoist: {
         connected: Boolean(getSecret('todoist')),
         oauthReady: Boolean(getOAuthClientCreds('todoist').clientId && getOAuthClientCreds('todoist').clientSecret),
@@ -951,6 +955,7 @@ export async function buildConnectionsSummary(sourcePath, caps, origin = '') {
     ].filter(Boolean).length,
     connectedAppsCount: [
       gh.connected,
+      Boolean(getSecret('zenodo_token')),
       Boolean(getSecret('todoist')),
       Boolean(getSecret('slack')),
       Boolean(getSecret('zotero_user') && getSecret('zotero_key')),

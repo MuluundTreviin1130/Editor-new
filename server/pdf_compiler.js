@@ -984,10 +984,10 @@ function buildReferencesSectionHtml(sourceText, citations = {}, references = [],
   const items = orderedKeys.map((key, idx) => {
     const r = refByKey.get(key);
     const num = citations[key] || String(idx + 1);
-    const author = sanitizeRenderedText(r.author || '');
+    const author = sanitizeRenderedText(r.author || r.creator || '');
     const title = sanitizeRenderedText(r.title || key);
     const venue = sanitizeRenderedText(r.venue || r.journal || '');
-    const year = sanitizeRenderedText(r.year || '');
+    const year = sanitizeRenderedText(r.year || r.date || '');
     const doi = r.doi ? ` DOI: ${escapeHtml(r.doi)}` : '';
     const line = [author, title, venue, year].filter(Boolean).map(escapeHtml).join('. ');
     return `<li><span class="ref-num">[${escapeHtml(num)}]</span> ${line}.${doi}</li>`;

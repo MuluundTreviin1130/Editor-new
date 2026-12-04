@@ -1400,6 +1400,37 @@ export function initWorkspaceSuite({
         );
       }
 
+      // Section A2: Zenodo (First-class equal to GitHub · DOI & Open Science)
+      const zenSec = el('div', { class: 'ws-pop-section' });
+      const zen = await get('/api/zenodo/status').catch(() => ({ connected: false }));
+      zenSec.append(
+        el(
+          'div',
+          { class: 'ws-pop-sec-head' },
+          el('strong', { text: 'Zenodo (DOI-Archiv)' }),
+          el('span', {
+            class: zen.connected ? 'ws-state-ok' : 'ws-state-off',
+            text: zen.connected ? (zen.sandbox ? 'Sandbox' : 'Verbunden') : 'Nicht verbunden',
+          })
+        )
+      );
+      if (zen.connected) {
+        const pushZenBtn = btn('Auf Zenodo hochladen (DOI)', () => {
+          pop.remove();
+          activePopover = null;
+          window.manuscriptOpenZenodoPush?.();
+        }, { class: 'primary ws-btn-sm' });
+        zenSec.append(
+          el('p', { class: 'muted', text: 'Lädt .tex, .bib, supplementary.tex, .zenodo.json & CITATION.cff als DOI-Entwurf hoch.' }),
+          el('div', { class: 'ws-pop-row' }, pushZenBtn)
+        );
+      } else {
+        zenSec.append(
+          el('p', { class: 'muted', text: 'Gleichwertige Open-Science-Alternative zu GitHub mit automatischer DOI-Reservierung.' }),
+          btn('Zenodo verbinden', () => { pop.remove(); activePopover = null; openConnectionsHub('apps'); }, { class: 'quiet ws-btn-sm' })
+        );
+      }
+
       // Section B: Google Docs (Real Firebase Auth + Google Docs API)
       const gdocsSec = el('div', { class: 'ws-pop-section' });
       const gState = googleClient.state;
@@ -1498,7 +1529,7 @@ export function initWorkspaceSuite({
         );
       }
 
-      body.replaceChildren(ghSec, gdocsSec, cloudSec);
+      body.replaceChildren(ghSec, zenSec, gdocsSec, cloudSec);
     } catch (err) {
       body.replaceChildren(el('p', { class: 'muted', text: err.message }));
     }
@@ -1547,9 +1578,9 @@ export function initWorkspaceSuite({
       'div',
       { class: 'ws-rail-section', id: 'ws-rail-settings' },
       el('div', { class: 'ws-rail-label', text: 'Einstellungen & Design' }),
-      btn('Design & Arbeitsbereich', () => openAppearanceModal(), { class: 'ws-rail-item', id: 'rail-appearance-btn' }),
-      btn('Darstellung & Barrierefreiheit', () => openDarstellungModal(), { class: 'ws-rail-item', id: 'rail-darstellung-btn' }),
-      btn('Allgemeine Einstellungen', () => openGeneralSettingsModal(), { class: 'ws-rail-item', id: 'rail-general-settings-btn' })
+      btn('Design', () => openAppearanceModal('design'), { class: 'ws-rail-item', id: 'rail-design-btn' }),
+      btn('Allgemeine Einstellungen', () => openGeneralSettingsModal(), { class: 'ws-rail-item', id: 'rail-general-settings-btn' }),
+      btn('Datenschutz', () => openPrivacyModal(), { class: 'ws-rail-item', id: 'rail-privacy-btn' })
     );
 
     const helpSection = el(
@@ -1582,7 +1613,53 @@ export function initWorkspaceSuite({
     refreshBilling();
   }
 
-  // Dedicated WCAG 2.2 AA Darstellung modal (Ansicht → Darstellung)
+  function openPrivacyModal() {
+    document.getElementById('ws-privacy-modal')?.remove();
+    const dlg = el('dialog', { class: 'ws-modal', id: 'ws-privacy-modal', 'aria-labelledby': 'ws-privacy-title' });
+    const statusLine = el('div', { class: 'ws-modal-status' });
+    const cards = [
+      ['Lokale Speicherung', 'Manuskripte, Entwürfe, Snapshots, Design-Einstellungen und dein persönliches Wörterbuch bleiben lokal auf diesem Rechner bzw. im Browser gespeichert.'],
+      ['Verschlüsselte Zugangsdaten', 'API-Schlüssel und Tokens (OpenRouter, GitHub, Zenodo, Zotero, Cloud) werden im lokalen Server-Tresor verschlüsselt abgelegt und niemals im Klartext an den Browser gesendet.'],
+      ['Explizite KI-Übertragung', 'Textpassagen werden ausschließlich dann an dein zentral gewähltes KI-Modell gesendet, wenn du eine KI-Funktion bewusst auslöst. Im reinen Schreibmodus und bei lokalem Ollama verlassen keine Daten deinen Rechner.'],
+      ['Wörterbuch & Schreibprüfung', 'Die lokale Schreib- und Stilprüfung läuft im Browser. Wörter, die du ins Projekt-Wörterbuch aufnimmst, werden lokal in data/user_dictionary.json gespeichert.'],
+      ['Literatursuche & Repositories', 'Suchanfragen an OpenAlex, Crossref, Semantic Scholar oder arXiv übertragen nur den jeweiligen Suchbegriff. Uploads zu GitHub, Zenodo oder Cloud erfolgen erst nach deiner ausdrücklichen Bestätigung.'],
+      ['Sprachdiktat & Cookies', 'Das Mikrofon wird nur bei aktivem Klick auf „Diktat“ genutzt. Es werden keine Werbe-Tracker oder Drittanbieter-Analyse-Cookies gesetzt.'],
+    ];
+    const clearCacheBtn = btn('Lokale Caches & Sitzungsdaten zurücksetzen', () => {
+      try {
+        const keepKeys = ['manuscript-ws-appearance', 'manuscript.centralAiModel'];
+        const saved = {};
+        for (const k of keepKeys) {
+          const v = localStorage.getItem(k);
+          if (v !== null) saved[k] = v;
+        }
+        localStorage.clear();
+        for (const [k, v] of Object.entries(saved)) localStorage.setItem(k, v);
+        statusLine.textContent = 'Lokale Zwischenspeicher bereinigt (Design & zentrales KI-Modell behalten).';
+      } catch {
+        statusLine.textContent = 'Lokale Caches konnten im Browser nicht vollständig geleert werden.';
+      }
+    }, { class: 'quiet' });
+    dlg.append(
+      el('div', { class: 'ws-modal-head' },
+        el('div', {},
+          el('h2', { id: 'ws-privacy-title', text: 'Datenschutz & Datentransparenz' }),
+          el('p', { class: 'muted', text: 'Klare Übersicht, welche Daten lokal bleiben und wann externe Dienste genutzt werden.' })
+        ),
+        btn('Schließen', () => dlg.close(), { class: 'quiet' })
+      ),
+      el('div', { class: 'ws-privacy-grid' },
+        ...cards.map(([t, d]) => el('div', { class: 'ws-privacy-card' }, el('h4', { text: t }), el('p', { text: d })))
+      ),
+      statusLine,
+      el('div', { class: 'ws-modal-actions' }, clearCacheBtn, btn('Verstanden', () => dlg.close(), { class: 'primary' }))
+    );
+    dlg.addEventListener('close', () => dlg.remove());
+    document.body.append(dlg);
+    dlg.showModal();
+  }
+
+  // Dedicated WCAG 2.2 AA Darstellung modal (legacy alias -> opens unified Design modal)
   function openDarstellungModal() {
     document.getElementById('ws-darstellung-modal')?.remove();
     const prevFocus = document.activeElement;
@@ -1745,111 +1822,110 @@ export function initWorkspaceSuite({
         selector: '#project-rail',
         tab: null,
         openRail: true,
-        title: '1 / 12 · Auto-Hide Projekt-Seitenleiste',
-        text: 'Die linke Seitenleiste bleibt im Alltag dezent ausgeblendet und gleitet sanft herein, sobald du mit der Maus an den linken Rand fährst.',
-        details: 'Hier wechselst du Manuskripte, öffnest Design & Barrierefreiheit (inkl. Petrol-Standard), Autorenprofil, Tarife und Hilfe. Per Rechtsklick in die Leiste kannst du sie dauerhaft anheften oder wieder lösen.',
-        shortcut: 'Maus an linken Rand · Rechtsklick = Anpinnen',
+        title: 'Projekt- & Navigationsleiste',
+        text: 'Am linken Rand verwaltest du alle deine Manuskripte, dein Autorenprofil, das Design, den Datenschutz und die Hilfe.',
+        details: 'Die Leiste blendet sich bei Bedarf sanft ein, damit dein Text im Mittelpunkt bleibt. Per Rechtsklick kannst du sie jederzeit dauerhaft anheften.',
+        shortcut: 'Maus an den linken Rand · Rechtsklick zum Anheften',
       },
       {
         selector: '#title-row .editor-mode',
         tab: 'Start',
-        title: '2 / 12 · Word, LaTeX & Review-Studio',
-        text: 'Wechsle verzögerungsfrei zwischen sauberer Word-Ansicht und LaTeX-Quelltext – beide bleiben live synchron.',
-        details: 'Direkt daneben liegt das eigenständige Peer-Review-Studio für Gutachter-Runden, Punkt-für-Punkt-Antworten, Diff zu Eingereicht v1 und den neuen Rebuttal-Ton-Check.',
-        shortcut: 'Reiter oben links: LaTeX · Word · Review',
+        title: 'Vier Arbeitsbereiche: Word, LaTeX, Review & SI',
+        text: 'Wechsle mit einem Klick zwischen gewohnter Word-Ansicht, LaTeX-Quelltext, Peer-Review-Studio und eigenem Supplementary-Information-Bereich.',
+        details: 'Alle Ansichten bleiben automatisch synchron. Im SI-Bereich pflegst du zusätzliche Abbildungen und Tabellen (S1, S2 …) sauber getrennt vom Hauptmanuskript.',
+        shortcut: 'Oben links: LaTeX · Word · Review · SI',
+      },
+      {
+        selector: '#central-ai-picker',
+        tab: 'Start',
+        title: 'Zentrale KI-Modellauswahl',
+        text: 'Wähle hier einmal dein bevorzugtes Sprachmodell — alle KI-Funktionen in 4writing nutzen diese Auswahl automatisch.',
+        details: 'Ob Stil-Überarbeitung, Faktenabgleich, Tiefenprüfung, Reviewer-#2-Simulation oder Einreichungspaket: Du musst das Modell nirgends doppelt einstellen.',
+        shortcut: 'Oben in der Menüleiste: KI-Modell',
       },
       {
         selector: '#ribbon',
         tab: 'Start',
-        title: '3 / 12 · Menüband, Suchen & Ersetzen & Diktat',
-        text: 'Im Start-Reiter findest du jetzt alle Formatierungen plus Word-ähnliches „Suchen & Ersetzen“ und kostenloses Live-Diktat direkt am Cursor.',
-        details: '„Suchen & Ersetzen“ bietet 3 Reiter (Suchen, Ersetzen, Gehe zu), Suchverlauf und „Erweitern >>“ mit Platzhaltern, Groß-/Kleinschreibung und Suchrichtung. Per Rechtsklick ins Menüband lässt es sich kompakt reduzieren.',
+        title: 'Formatierung, Suchen & Ersetzen & Sprachdiktat',
+        text: 'Im Start-Reiter stehen dir klassische Textformatierungen, „Suchen & Ersetzen“ und ein direktes Sprachdiktat am Cursor bereit.',
+        details: 'Alle Werkzeuge sind übersichtlich nach Aufgaben gruppiert: Start, Einfügen (inkl. Kommentare, KI-Textentwurf & Übersetzen), Referenzen, Überprüfen, Layout und Ansicht.',
         shortcut: 'Strg+F (Suchen) · Strg+H (Ersetzen) · Strg+G (Gehe zu)',
       },
       {
         selector: '#side',
         tab: 'Überprüfen',
         openSide: 'review',
-        title: '4 / 12 · 5-Kategorien-Schreibprüfung & QA-Suite',
-        text: 'Prüft Rechtschreibung (rot), Grammatik (blau), Stil (ocker), Klarheit (violett) und Konsistenz (petrol) — immer als sauberer Word-Text ohne LaTeX-Zitate.',
-        details: 'Ein Klick auf „Zeigen“ scrollt sanft ins obere Mittelfeld und markiert die Stelle farblich. Über die „Wissenschaftliche QA-Suite“ prüfst du zusätzlich .bib/Refs, undefinierte Abkürzungen (+ Nomenklatur), Beleg-Lücken, Zahlenkonsistenz und den Roten Faden.',
-        shortcut: 'Überprüfen → Schreibprüfung · QA-Suite',
+        title: 'Schreibprüfung, Wörterbuch & Wissenschafts-QA',
+        text: 'Prüfe Rechtschreibung, Grammatik, Stil, Klarheit und Konsistenz nach Kategorien gefiltert — inklusive US-/UK-Englisch-Angleichung und projektübergreifendem Wörterbuch.',
+        details: 'Ein Klick auf „Zeigen“ springt zuverlässig zur Textstelle. Die Wissenschaftliche Qualitäts- & Konsistenzprüfung auditiert zusätzlich Strenge, Belege, Kennzahlen und Roten Faden.',
+        shortcut: 'Überprüfen → Schreibprüfung · Wissenschafts-QA',
       },
       {
-        selector: '#ribbon-guidelines-btn',
-        tab: 'Layout',
-        title: '5 / 12 · 28 Offizielle Journal-Richtlinien & Vollsync',
-        text: 'Greife per Klick auf alle 28 offiziellen Verlags- & Konferenzprofile zu — inklusive anklickbarer Original-Richtlinien und Checklisten.',
-        details: 'Automatisch prüfbare Regeln, manuelle Nachweise und offene Werte werden ehrlich getrennt. Mit „Journal-Vollsynchronisation“ synchronisierst du Zieljournal, Wort-Budget, Pre-Flight, SI-Modus und Einreichungspaket mit einem Klick.',
-        shortcut: 'Layout → Richtlinien (28 Profile)',
+        selector: '#ribbon',
+        tab: 'Überprüfen',
+        title: 'Stelle prüfen vs. Stil überarbeiten',
+        text: 'Zwei klar getrennte Werkzeuge für jede Textstelle: „Stelle prüfen“ gleicht Fakten und Quellen gegen dein Literaturverzeichnis und OpenAlex ab.',
+        details: '„Stil überarbeiten“ schlägt dir direkt anwendbare, sauber lesbare Formulierungsvarianten vor — ohne technische Rohzeichen im Vorschlag.',
+        shortcut: 'Text markieren → Überprüfen → Stelle prüfen / Stil überarbeiten',
       },
       {
-        selector: '#ribbon-si-btn',
-        tab: 'Layout',
-        title: '6 / 12 · Supplementary Information (SI) & AI Declaration',
-        text: 'Verwalte deine Supplementary Information (supplementary.tex) sauber getrennt mit automatischer S1-Nummerierung und 1-Klick-Querverweisen.',
-        details: 'Unter „Einfügen → Bausteine“ fügst du zudem offizielle AI Declaration Statements (Elsevier, Springer Nature, IEEE, Nature, Wiley, ACM, PLOS, ACL) direkt neben der Danksagung ein.',
-        shortcut: 'Layout → SI (Anhang) · Einfügen → Bausteine',
+        selector: '#ribbon-preflight-btn',
+        tab: 'Überprüfen',
+        title: 'Einreichungs-Check & 28 offizielle Richtlinien',
+        text: 'Prüfe dein Manuskript vor der Einreichung gegen 28 offizielle Verlags- und Konferenzprofile (IEEE, Elsevier, Springer Nature, PLOS, ACM, ACL u. a.) mit direkt anklickbaren Originalquellen.',
+        details: 'Technik, Pflichtabschnitte, Double-Blind-Check, Code-Abgleich und KI-SEO-Keywords sind an einem Ort vereint — mit klarer Trennung von Keywords und Highlights.',
+        shortcut: 'Überprüfen → Einreichungs-Check',
       },
       {
         selector: '#ai-detect-btn',
         tab: 'Überprüfen',
-        title: '7 / 12 · Dual-Lens IdeaLens + ProseLens KI-Detektor',
-        text: 'Unterscheidet transparent zwischen Ideen-Herkunft (IdeaLens über de-proste Diskurs-Gliederung) und sprachlicher Polierung (ProseLens).',
-        details: 'So erkennst du sofort, ob nur die Sprache geglättet wurde (menschliche Forschungsidee) oder ob ein Text KI-typisch generiert wirkt. Optional lässt sich unter Verbindungen → KI ein eigener IdeaLens-LoRA-GPU-Server anbinden.',
-        shortcut: 'Überprüfen → IdeaLens KI-Detektor',
+        title: 'IdeaLens KI-Detektor & Plagiatscheck',
+        text: 'Prüfe deinen Text transparent auf sprachliche KI-Auffälligkeiten und Eigenständigkeit der Argumentationsstruktur sowie auf Textähnlichkeiten.',
+        details: 'Unter „Einfügen → Bausteine“ fügst du zudem das passende AI Declaration Statement deines Zielverlags direkt neben der Danksagung ein.',
+        shortcut: 'Überprüfen → IdeaLens KI-Detektor / Plagiatscheck',
       },
       {
         selector: '#ribbon-subkit-btn',
         tab: 'Überprüfen',
-        title: '8 / 12 · Einreichungspaket & Reviewer-#2-Simulator',
-        text: 'Erstelle dein komplettes journalspezifisches Einreichungspaket als ZIP (Cover Letter, Highlights, Title Page, Figures, SI & Suggested Reviewers).',
-        details: 'Der Suggested-Reviewers-Finder schlägt passende Gutachter über OpenAlex vor und filtert Koautoren-Konflikte heraus. Mit dem Reviewer-#2-Simulator testest du dein Paper vorher mit 4 kritischen Gutachter-Personas und legst Punkte per 1-Klick als Aufgaben an.',
-        shortcut: 'Überprüfen → Einreichungspaket / Reviewer-#2',
+        title: 'Einreichungspaket & Reviewer-#2-Simulator',
+        text: 'Stelle dein komplettes Einreichungspaket mit einem Klick zusammen: KI-Titelvorschläge, Abstract, 85-Zeichen-Highlights, Cover Letter, Erklärungen, Abbildungs-Manifest, SI und Gutachtervorschläge.',
+        details: 'Vor dem Versand deckt der Reviewer-#2-Simulator mit deinem gewählten KI-Modell typische Ablehnungsgründe auf — inklusive Direkt-Sprung zur Textstelle.',
+        shortcut: 'Überprüfen → Einreichungspaket / Reviewer-#2-Simulator',
       },
       {
         selector: '#web-research-btn',
         tab: 'Referenzen',
-        title: '9 / 12 · Tiefe Literatursuche & Google KI-Modus',
-        text: 'Durchsuche 10 kostenlose Literaturdatenbanken (bis zu 100 Treffer/Seite, Gesamttreffer-Anzeige & Q1–Q4-Filter) sowie die Internet-Recherche ohne API-Schlüssel.',
-        details: 'In der Internet-Recherche erhältst du kostenlose Live-Treffer von DuckDuckGo & Wikipedia plus den direkten 1-Klick-Start im normalen Google KI-Modus.',
-        shortcut: 'Referenzen → Literatur suchen · Web-Recherche',
+        title: 'Literatursuche & korrekte Zitierstile',
+        text: 'Durchsuche 10 kostenlose Wissenschaftsdatenbanken (OpenAlex, Crossref, IEEE Xplore, ScienceDirect, Springer, arXiv u. a.) und übernimm Quellen direkt ins Literaturverzeichnis.',
+        details: 'Wechsle jederzeit sauber zwischen IEEE, Harvard, APA 7, Chicago und Vancouver — alle Zitate und Umlaute werden exakt dargestellt.',
+        shortcut: 'Referenzen → Literatur suchen · Zitierstil',
       },
       {
         selector: '#connections-tab-btn',
         tab: 'Start',
-        title: '10 / 12 · Verbindungen, 1-Klick-Zotero & Clouds',
-        text: 'Zentrale Anlaufstelle für KI-Modelle, Zitierprogramme (Zotero jetzt exklusiv hier), GitHub sowie Cloud-Speicher.',
-        details: 'Zotero verbindet sich per 1-Klick mit lokalem Zotero / Better BibTeX oder per direktem .bib/.ris-Import — ganz ohne User-ID und Private Key.',
-        shortcut: 'Reiterleiste → Verbindungen',
-      },
-      {
-        selector: '#status-bar',
-        tab: 'Start',
-        title: '11 / 12 · Ruhige Statusleiste, Wort-Budget & Sync',
-        text: 'Unten siehst du live Wortzahl, aktives Journal-Profil, Wort-Budget, Cloud-Sync und Push/Sync — ohne die obere Titelleiste zu überladen.',
-        details: 'Klicke direkt auf den Journal-Chip oder das Wort-Budget, um Limits anzupassen oder den 28-Profile-Katalog zu öffnen.',
-        shortcut: 'Statusleiste am unteren Rand',
+        title: 'Verbindungen: KI, Literaturdatenbanken, GitHub & Zenodo',
+        text: 'Verbinde hier dein KI-Modell, Zotero, deine Cloud-Speicher sowie gleichwertig GitHub und Zenodo (inklusive DOI-Reservierung für Manuskripte und Daten).',
+        details: 'Alle kostenlosen Literaturdatenbanken stehen im eigenen Reiter „Literaturdatenbanken“ dauerhaft ohne Zugangsdaten bereit.',
+        shortcut: 'Oben: Verbindungen',
       },
       {
         selector: '#top-lang-btn',
         tab: 'Start',
-        title: '12 / 12 · 41 Weltsprachen (5 Regionen) & Lesemodus',
-        text: 'Schalte die gesamte Benutzeroberfläche über 5 neutrale Weltregionen mit Fahne und ausgeschriebener Landessprache um — dein Manuskripttext bleibt unangetastet.',
-        details: 'Und wenn du völlig ungestört korrekturlesen möchtest, aktiviere unter „Ansicht → Lesemodus“ die ruhige Leseansicht mit Hover-Menüleiste am oberen Rand.',
-        shortcut: 'Oben rechts: Sprachauswahl · Alt+Umschalt+L = Lesemodus',
+        title: '41 Weltsprachen, Datenschutz & Lesemodus',
+        text: 'Schalte die gesamte Benutzeroberfläche jederzeit auf 41 Sprachen um — dein Manuskripttext bleibt dabei unverändert.',
+        details: 'Im Datenschutz-Center siehst du transparent, was lokal bleibt. Und unter „Ansicht → Lesemodus“ korrigierst du ganz ohne Ablenkung.',
+        shortcut: 'Oben rechts: Sprachauswahl · Ansicht → Lesemodus',
       },
     ];
 
     let idx = 0;
     const backdrop = el('div', { id: 'ws-tour-backdrop', 'aria-hidden': 'true' });
     const card = el('aside', {
-      id: 'ws-tour-card',
+      id: 'ws-tour-popover',
       class: 'ws-tour-card',
       role: 'dialog',
-      'aria-label': 'Interaktive 4writing-Tour (12 Schritte)',
+      'aria-label': 'Geführte Tour durch 4writing',
     });
-    card.id = 'ws-tour-popover';
 
     const updateSpotlightCutout = (target) => {
       if (!target) {
@@ -1865,13 +1941,11 @@ export function initWorkspaceSuite({
       const y1 = Math.max(0, Math.round(r.top - pad));
       const x2 = Math.min(window.innerWidth, Math.round(r.right + pad));
       const y2 = Math.min(window.innerHeight, Math.round(r.bottom + pad));
-      // Polygon cutout with evenodd hole so the highlighted UI element stays razor-sharp while the rest is softly blurred
       backdrop.style.clipPath = `polygon(evenodd, 0 0, 100% 0, 100% 100%, 0 100%, 0 0, ${x1}px ${y1}px, ${x2}px ${y1}px, ${x2}px ${y2}px, ${x1}px ${y2}px, ${x1}px ${y1}px)`;
 
-      // Position card smoothly near the highlighted element without leaving viewport
       card.style.transform = 'none';
-      const cardW = Math.min(400, window.innerWidth - 28);
-      const cardH = 260;
+      const cardW = Math.min(430, window.innerWidth - 28);
+      const cardH = 290;
       let top = y2 + 14;
       let left = x1;
       if (top + cardH > window.innerHeight - 16) {
@@ -1925,21 +1999,28 @@ export function initWorkspaceSuite({
         updateSpotlightCutout(target);
       }, 60);
 
+      const backBtn = btn('← Zurück', () => showStep(idx - 1), { class: 'quiet ws-btn-sm', disabled: idx === 0 });
+      const exitBtn = btn('Tour beenden', cleanup, { class: 'quiet ws-btn-sm' });
+      const nextBtn = idx < steps.length - 1
+        ? btn('Weiter →', () => showStep(idx + 1), { class: 'primary ws-btn-sm' })
+        : btn('Tour abschließen', cleanup, { class: 'primary ws-btn-sm' });
+
       card.replaceChildren(
-        el('div', { class: 'ws-tour-head' },
-          el('strong', { text: st.title }),
+        el('div', { class: 'ws-tour-head', style: 'align-items:flex-start;gap:10px' },
+          el('div', {},
+            el('div', { style: 'font-size:11.5px;font-weight:700;color:#195e54;letter-spacing:0.03em;text-transform:uppercase;margin-bottom:2px', text: `Schritt ${idx + 1} von ${steps.length}` }),
+            el('strong', { style: 'font-size:15px;line-height:1.3;color:#14332f', text: st.title })
+          ),
           btn('×', cleanup, { class: 'quiet ws-btn-sm', 'aria-label': 'Tour beenden' })
         ),
-        el('p', { style: 'margin:6px 0 0;font-size:12.5px;line-height:1.45', text: st.text }),
-        el('div', { class: 'ws-tour-details' },
+        el('p', { style: 'margin:10px 0 0;font-size:13.5px;line-height:1.55;color:#1e2c2a', text: st.text }),
+        el('div', { class: 'ws-tour-details', style: 'margin-top:10px;font-size:12.5px;line-height:1.5' },
           el('div', { text: st.details }),
-          st.shortcut ? el('span', { class: 'ws-tour-shortcut', text: st.shortcut }) : null
+          st.shortcut ? el('span', { class: 'ws-tour-shortcut', style: 'display:inline-block;margin-top:6px', text: st.shortcut }) : null
         ),
-        el('div', { class: 'ws-tour-actions', style: 'margin-top:10px' },
-          idx > 0 ? btn('← Zurück', () => showStep(idx - 1), { class: 'quiet ws-btn-sm' }) : el('span', { class: 'muted', style: 'font-size:11px', text: 'Pfeiltasten / Esc' }),
-          idx < steps.length - 1
-            ? btn('Weiter →', () => showStep(idx + 1), { class: 'primary ws-btn-sm' })
-            : btn('Tour abschließen', cleanup, { class: 'primary ws-btn-sm' })
+        el('div', { class: 'ws-tour-actions', style: 'margin-top:14px;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap' },
+          el('div', { style: 'display:flex;gap:6px' }, backBtn, exitBtn),
+          nextBtn
         )
       );
     };
@@ -2182,50 +2263,50 @@ export function initWorkspaceSuite({
       if (activeTab === 'tour') {
         const cards = [
           {
-            title: 'Auto-Hide Seitenleiste & 5 Designs',
-            desc: 'Links am Rand sanft einblendbar (Rechtsklick = anpinnen) mit Petrol-Standard und 4 weiteren kuratierten Designs.',
-            action: () => { dlg.close(); startInteractiveSpotlightTour(); },
-            cta: '12-Schritte-Live-Tour starten',
+            title: 'Schreiben in Word, LaTeX, Review & SI',
+            desc: 'Arbeite wahlweise im klaren Dokument-Modus oder direkt im LaTeX-Quelltext, organisiere Gutachterrunden im Review-Studio und pflege deine Supplementary Information im eigenen SI-Bereich.',
+            action: () => { dlg.close(); openAppearanceModal('design'); },
+            cta: 'Design & Arbeitsbereich',
           },
           {
-            title: 'Suchen & Ersetzen + Kostenloses Diktat',
-            desc: 'Word-ähnlicher 3-Reiter-Dialog (Strg+F / Strg+H / Strg+G) und sofortiges Browser-Sprachdiktat im Start-Reiter.',
-            action: () => { dlg.close(); window.manuscriptShell?.find?.open?.('replace'); },
-            cta: 'Suchen & Ersetzen öffnen',
+            title: 'Literatursuche, Zitierstile & Zotero',
+            desc: 'Durchsuche 10 kostenlose Wissenschaftsdatenbanken (OpenAlex, Crossref, IEEE Xplore, ScienceDirect, Springer u. a.), verbinde lokales Zotero und wechsle sauber zwischen IEEE, Harvard, APA 7, Chicago und Vancouver.',
+            action: () => { dlg.close(); openConnectionsHub('lit'); },
+            cta: 'Literaturdatenbanken öffnen',
           },
           {
-            title: '5-Kategorien-Schreibprüfung & QA-Suite',
-            desc: 'Rechtschreibung, Grammatik, Stil, Klarheit & Konsistenz in sauberem Word-Text plus Beleg-, Abkürzungs- und Zahlen-Audit.',
-            action: () => { dlg.close(); document.getElementById('spelling')?.click(); },
-            cta: 'Schreibprüfung öffnen',
+            title: 'Schreibprüfung, Wörterbuch & Wissenschafts-QA',
+            desc: 'Kategorisierte Prüfung für Rechtschreibung, Grammatik, Stil, Klarheit und Konsistenz mit US-/UK-Angleichung, projektübergreifendem Wörterbuch sowie strenger Qualitäts- und Belegprüfung.',
+            action: () => { dlg.close(); window.manuscriptOpenQaSuite?.('rigor'); },
+            cta: 'Wissenschafts-QA öffnen',
           },
           {
-            title: '28 Journal-Richtlinien, SI & AI Declaration',
-            desc: 'Offizielle Verlags- & Konferenzquellen per Klick, Journal-Vollsynchronisation, separates SI-Manuskript und AI Declaration Statements.',
-            action: () => { dlg.close(); window.manuscriptEditorial?.openJournalGuidelinesModal?.(); },
-            cta: '28 Richtlinien öffnen',
+            title: 'Stelle prüfen, Stil überarbeiten & KI-Entwürfe',
+            desc: 'Wähle dein KI-Modell zentral in der Kopfleiste: Gleiche Aussagen gegen Literatur ab, verfeinere Formulierungen lesefreundlich oder entwirf und übersetze Abschnitte direkt im Manuskript.',
+            action: () => { dlg.close(); openConnectionsHub('ai'); },
+            cta: 'KI-Modelle verwalten',
           },
           {
-            title: 'IdeaLens KI-Detektor, Einreichungspaket & Reviewer #2',
-            desc: 'Dual-Lens Ideen- vs. Sprachanalyse, komplettes Einreichungs-ZIP mit Suggested Reviewers und 4-Persona-Gutachtersimulator.',
+            title: 'Einreichungs-Check & 28 offizielle Richtlinien',
+            desc: 'Prüfe dein Manuskript vor der Abgabe gegen 28 offizielle Verlags- und Konferenzprofile mit anklickbaren Originalquellen, Double-Blind-Check, Code-Abgleich und SEO-Keywords.',
+            action: () => { dlg.close(); openPreFlightModal(); },
+            cta: 'Einreichungs-Check öffnen',
+          },
+          {
+            title: 'Einreichungspaket, Reviewer #2, GitHub & Zenodo',
+            desc: 'Stelle Titel, Abstract, 85-Zeichen-Highlights, Cover Letter, AI Declaration und Gutachtervorschläge als ZIP zusammen, teste dein Paper mit Reviewer #2 und archiviere es auf GitHub oder Zenodo (DOI).',
             action: () => { dlg.close(); window.manuscriptEditorial?.openSubmissionKitModal?.(); },
             cta: 'Einreichungspaket öffnen',
-          },
-          {
-            title: 'Literatur (Q1–Q4), 1-Klick-Zotero & Google KI-Modus',
-            desc: '10 freie Datenbanken mit bis zu 100 Treffern/Seite, lokales Zotero ohne API-Key sowie Internet-Recherche inkl. Google KI-Modus.',
-            action: () => { dlg.close(); openConnectionsHub('citations'); },
-            cta: 'Zitierprogramme öffnen',
           },
         ];
 
         panel.append(
           el('div', { class: 'ws-help-hero' },
             el('div', {},
-              el('h3', { text: 'Willkommen bei 4writing' }),
-              el('p', { class: 'muted', text: 'Entdecke alle Kern- und Einreichungsfunktionen direkt im Editor mit der neuen 12-Schritte-Blur-Spotlight-Tour.' })
+              el('h3', { text: '4writing — Die Schreib- und Publikationsumgebung für wissenschaftliche Manuskripte' }),
+              el('p', { class: 'muted', text: 'Von der ersten Idee bis zur einreichungsfertigen Journal-Abgabe: 4writing verbindet Word-Komfort, professionellen LaTeX-Satz, Literaturrecherche, strenge Qualitätsprüfung, KI-Assistenz und fertige Einreichungspakete in einer ruhigen Oberfläche.' })
             ),
-            btn('12-Schritte-Live-Tour starten', () => { dlg.close(); startInteractiveSpotlightTour(); }, { class: 'primary' })
+            btn('Live-Tour starten (12 Schritte)', () => { dlg.close(); startInteractiveSpotlightTour(); }, { class: 'primary' })
           ),
           el('div', { class: 'ws-help-grid' },
             ...cards.map((c) =>
@@ -2721,6 +2802,26 @@ export function initWorkspaceSuite({
                 ],
                 appearance.cornerStyle,
                 (val) => { appearance.cornerStyle = val; }
+              )
+            ),
+            el('div', { class: 'ws-ap-row' },
+              el('div', {}, el('strong', { text: 'Größere Oberflächenschrift' }), el('div', { class: 'muted', text: 'Vergrößert Menüs, Leisten und Dialoge für entspannteres Lesen' })),
+              el('input', {
+                type: 'checkbox',
+                checked: Boolean(appearance.largeUiText),
+                onchange: (e) => { appearance.largeUiText = e.target.checked; saveAppearance(); },
+              })
+            ),
+            el('div', { class: 'ws-ap-row' },
+              el('div', {}, el('strong', { text: 'Reduzierte Bewegung' }), el('div', { class: 'muted', text: 'Deaktiviert sanfte Übergänge und Animationen in der Oberfläche' })),
+              makeSeg(
+                [
+                  { label: 'System', value: 'system' },
+                  { label: 'Reduziert', value: 'on' },
+                  { label: 'Normal', value: 'off' },
+                ],
+                appearance.reducedMotion || 'system',
+                (val) => { appearance.reducedMotion = val; }
               )
             )
           )
@@ -3393,14 +3494,15 @@ export function initWorkspaceSuite({
   async function openPreFlightModal() {
     document.getElementById('preflight-modal')?.remove();
     const dlg = el('dialog', { class: 'ws-modal ws-preflight-modal ws-preflight-7pillar', id: 'preflight-modal' });
-    const body = el('div', { class: 'ws-preflight-body' }, el('p', { class: 'muted', text: 'Starte 7-Säulen-Pre-Flight-Analyse …' }));
+    const body = el('div', { class: 'ws-preflight-body' }, el('p', { class: 'muted', text: 'Lade offizielle Autorenrichtlinien (28 Profile) & Einreichungs-Check …' }));
     dlg.append(
       el('div', { class: 'ws-modal-head' },
         el('div', {},
-          el('h2', { text: 'Pre-Flight Einreichungs-Check (7 Säulen)' }),
-          el('p', { class: 'muted', text: 'Technik · Journal-Checkliste · KI-Gesamtgutachten · GitHub Code & Ergebnisse · Team · Double-Blind · Pflichtabschnitte.' })
+          el('h2', { text: 'Einreichungs-Check · Offizielle Richtlinien & Pre-Flight' }),
+          el('p', { class: 'muted', text: '28 offizielle Verlags- & Konferenzprofile mit Original-Links · 4-Stufen-Prüfung · Technik · KI-Gutachten · Code-Abgleich · Team · Double-Blind · Pflichtabschnitte & SEO-Keywords.' })
         ),
         el('div', { class: 'ws-modal-head-actions' },
+          btn('Einreichungspaket', () => { dlg.close(); window.manuscriptEditorial?.openSubmissionKitModal?.(officialProfileId); }, { class: 'primary' }),
           btn('Stand einfrieren (v1)', async () => {
             await window.manuscriptShell?.reviewMode?.freezeSubmission?.();
           }, { class: 'quiet' }),
@@ -3413,8 +3515,12 @@ export function initWorkspaceSuite({
     document.body.append(dlg);
     dlg.showModal();
 
-    let activeTab = 'overview';
+    let activeTab = 'journal';
     let report = null;
+    let officialProfiles = [];
+    let officialProfileId = window.manuscriptEditorial?.getActiveProfileId?.() || localStorage.getItem('manuskript_official_profile') || 'ieee-journals';
+    let officialEval = null;
+    let manualChecks = JSON.parse(localStorage.getItem('manuskript_manual_guideline_checks') || '{}');
     let selectedJournalId = '';
     let customGuidelinesText = '';
     let aiChecklistResult = null;
@@ -3423,7 +3529,11 @@ export function initWorkspaceSuite({
     let aiCritiqueError = '';
     let codeAuditResult = null;
     let codeAuditError = '';
-    const activeAiModel = () => document.getElementById('ai-model')?.value || '';
+    let seoKeywords = [];
+    let seoKeywordsLoading = false;
+    let seoKeywordsError = '';
+
+    const activeAiModel = () => window.manuscriptAiModel?.get?.() || document.getElementById('ai-model')?.value || '';
     const makeErrorBanner = (msg) =>
       el('div', { class: 'ws-pf-item sev-error' },
         el('div', {},
@@ -3439,21 +3549,48 @@ export function initWorkspaceSuite({
     let codeFilesList = [];
     let selectedCodePaths = new Set();
 
+    const loadOfficialEval = async () => {
+      try {
+        const ev = await post('/api/guidelines/evaluate', {
+          profileId: officialProfileId,
+          text: editor.value,
+          manualConfirmations: manualChecks[officialProfileId] || {},
+        }, 'guidelines-eval');
+        officialEval = ev;
+      } catch {
+        officialEval = null;
+      }
+    };
+
     const loadReport = async () => {
-      const res = await post('/project/preflight', {
-        text: editor.value,
-        journalId: selectedJournalId,
-        customGuidelines: customGuidelinesText,
-      }, 'preflight');
+      const [res, catRes] = await Promise.all([
+        post('/project/preflight', {
+          text: editor.value,
+          journalId: selectedJournalId,
+          customGuidelines: customGuidelinesText,
+        }, 'preflight'),
+        officialProfiles.length ? Promise.resolve({ profiles: officialProfiles }) : fetch('/api/guidelines/catalog').then((r) => r.json()).catch(() => ({ profiles: [] })),
+      ]);
       report = res.report;
+      if (Array.isArray(catRes?.profiles) && catRes.profiles.length) {
+        officialProfiles = catRes.profiles;
+        if (!officialProfiles.some((p) => p.id === officialProfileId)) {
+          officialProfileId = officialProfiles[0].id;
+        }
+      }
       if (!selectedJournalId && report?.activeJournal?.id) {
         selectedJournalId = report.activeJournal.id;
       }
+      await loadOfficialEval();
       renderHub();
     };
 
     const jumpToText = (offset = 0, quote = '') => {
       dlg.close();
+      if (typeof window.manuscriptJumpToRange === 'function') {
+        window.manuscriptJumpToRange(offset || 0, (offset || 0) + Math.max(24, (quote || '').length), 'consistency', quote);
+        return;
+      }
       if (quote) {
         const idx = editor.value.indexOf(quote.slice(0, 40));
         if (idx >= 0) {
@@ -3470,6 +3607,48 @@ export function initWorkspaceSuite({
       const teamGate = p.teamGate || { openNotesCount: 0, openTasksCount: 0, pendingChangesCount: 0, openNotes: [], openTasks: [] };
       const blind = p.doubleBlind || { errors: 0, warnings: 0, findings: [] };
       const mandatory = p.mandatory || { sections: [], limitChecks: [], missingRequired: 0, limitViolations: 0 };
+      const activeProf = officialProfiles.find((x) => x.id === officialProfileId) || officialEval?.profile || null;
+
+      // Official profile + clickable original guideline links banner (always visible at top)
+      const profSel = el('select', { class: 'ws-pf-select', 'aria-label': 'Offizielles Journal- oder Konferenzprofil wählen' });
+      for (const pr of officialProfiles) {
+        profSel.add(new Option(`${pr.name} · ${pr.publisher}`, pr.id, false, pr.id === officialProfileId));
+      }
+      profSel.addEventListener('change', async () => {
+        officialProfileId = profSel.value;
+        localStorage.setItem('manuskript_official_profile', officialProfileId);
+        document.dispatchEvent(new CustomEvent('manuscript-profile-changed', { detail: { profileId: officialProfileId } }));
+        await loadOfficialEval();
+        renderHub();
+      });
+
+      const sourceLinks = (activeProf?.sources || []).map((s) =>
+        el('a', {
+          href: s.url,
+          target: '_blank',
+          rel: 'noopener noreferrer',
+          class: 'ws-btn-sm',
+          style: 'text-decoration:none;display:inline-flex;align-items:center;gap:4px;border:1px solid #d5e2df;background:#fff;color:#14332f;border-radius:6px;padding:4px 9px;font-size:12px',
+          text: `↗ ${s.kind}: ${s.label}`,
+        })
+      );
+
+      const officialBar = el('div', { style: 'background:#f4f8f7;border:1px solid #d5e2df;border-radius:10px;padding:12px 14px;margin-bottom:12px;display:flex;flex-direction:column;gap:8px' },
+        el('div', { style: 'display:flex;flex-wrap:wrap;align-items:center;gap:10px;justify-content:space-between' },
+          el('div', { style: 'display:flex;align-items:center;gap:8px;flex-wrap:wrap' },
+            el('strong', { text: 'Offizielles Zielprofil (28 Katalog-Profile):' }),
+            profSel
+          ),
+          activeProf ? el('span', { class: 'muted', style: 'font-size:12px', text: `Stand: ${activeProf.validAsOf || '2026-12-03'} · Zitierstil: ${activeProf.citationStyle || '—'} · Anonymisierung: ${activeProf.anonymization || '—'}` }) : null
+        ),
+        activeProf?.summary ? el('div', { class: 'muted', style: 'font-size:12.5px', text: activeProf.summary }) : null,
+        sourceLinks.length
+          ? el('div', { style: 'display:flex;flex-wrap:wrap;gap:6px;align-items:center' },
+              el('span', { style: 'font-size:12px;font-weight:600;color:#14332f', text: 'Offizielle Originalquellen:' }),
+              ...sourceLinks
+            )
+          : null
+      );
 
       const summary = el('div', { class: 'ws-pf-summary' },
         el('div', { class: 'ws-pf-score ws-num', text: `${report.readinessScore} %` }),
@@ -3482,19 +3661,20 @@ export function initWorkspaceSuite({
           el('span', { class: 'ws-sep', text: '·' }),
           el('span', { class: teamGate.openNotesCount ? 'ws-state-warn ws-num' : 'ws-state-ok ws-num', text: `${teamGate.openNotesCount} offene Kommentare` }),
           el('span', { class: 'ws-sep', text: '·' }),
-          el('span', { class: 'ws-num', text: report.activeJournal ? `Journal: ${report.activeJournal.journal}` : 'Journal: Standard' })
+          el('span', { class: 'ws-num', text: activeProf ? `Profil: ${activeProf.name}` : 'Profil: Standard' })
         ),
         btn('Plagiatscheck', () => { dlg.close(); openPlagiarismModal(); }, { class: 'quiet ws-btn-sm' })
       );
 
+      const officialRulesCount = officialEval?.results?.length || activeProf?.rules?.length || 0;
       const tabs = [
-        ['overview', `Übersicht (${report.issues.length})`],
-        ['journal', `Journal-Checkliste (${(aiChecklistResult?.items || p.journalChecklist?.items || []).length})`],
+        ['journal', `Offizielle Richtlinien & Checkliste (${officialRulesCount})`],
+        ['mandatory', `Pflichtabschnitte & SEO-Keywords (${mandatory.missingRequired})`],
+        ['overview', `Technik (${report.issues.length})`],
         ['critique', 'KI-Gutachten'],
         ['code', `Code & Ergebnisse${codeAuditResult ? ` (${codeAuditResult.mismatches} Abw.)` : ''}`],
         ['team', `Team & Kommentare (${teamGate.openNotesCount + teamGate.openTasksCount})`],
         ['blind', `Double-Blind (${blind.errors + blind.warnings})`],
-        ['mandatory', `Pflichtabschnitte (${mandatory.missingRequired})`],
       ];
 
       const tabsBar = el('div', { class: 'ws-pf-tabs', role: 'tablist' },
@@ -3505,7 +3685,7 @@ export function initWorkspaceSuite({
 
       if (activeTab === 'overview') {
         panel.append(
-          el('h3', { text: 'Säule 1 · Technische Integrität (Zitate, Querverweise, Abbildungen, TODOs)' }),
+          el('h3', { text: 'Technische Integrität (Zitate, Querverweise, Abbildungen, TODOs)' }),
           ...(report.issues.length
             ? report.issues.map((iss) =>
                 el('div', { class: `ws-pf-item sev-${iss.severity}` },
@@ -3516,33 +3696,55 @@ export function initWorkspaceSuite({
             : [el('p', { class: 'ws-state-ok', text: 'Keine technischen Fehler bei Zitaten, Querverweisen oder Abbildungen gefunden.' })])
         );
       } else if (activeTab === 'journal') {
-        const jSelect = el('select', { class: 'ws-pf-select', 'aria-label': 'Journal-Checkliste wählen' });
-        for (const j of report.availableJournals || []) {
-          const prefix = j.imported ? '[ZIP] ' : '[Basis] ';
-          jSelect.add(new Option(`${prefix}${j.publisher} · ${j.journal} (${j.itemsCount})`, j.id, false, j.id === selectedJournalId));
-        }
-        jSelect.addEventListener('change', async () => {
-          selectedJournalId = jSelect.value;
-          aiChecklistResult = null;
-          await loadReport();
+        const evalRules = officialEval?.results || [];
+        const stageLabels = { auto: 'Automatisch gemessen', manual: 'Manuelle Bestätigung', open: 'Offen / Journal-abhängig' };
+        const ruleCards = evalRules.map((r) => {
+          const isManual = r.checkType === 'manual';
+          const checked = Boolean(manualChecks?.[officialProfileId]?.[r.id]);
+          const sevClass = r.status === 'passed' || (isManual && checked) ? 'sev-ok' : r.status === 'failed' ? 'sev-error' : 'sev-warning';
+          const rightEl = isManual
+            ? el('label', { style: 'display:inline-flex;align-items:center;gap:6px;font-size:12px;cursor:pointer;white-space:nowrap' },
+                (() => {
+                  const chk = el('input', { type: 'checkbox', checked });
+                  chk.addEventListener('change', () => {
+                    if (!manualChecks[officialProfileId]) manualChecks[officialProfileId] = {};
+                    manualChecks[officialProfileId][r.id] = chk.checked;
+                    localStorage.setItem('manuskript_manual_guideline_checks', JSON.stringify(manualChecks));
+                    renderHub();
+                  });
+                  return chk;
+                })(),
+                el('span', { text: checked ? 'Bestätigt' : 'Bestätigen' })
+              )
+            : el('span', {
+                class: `ws-pf-status-lbl st-${r.status === 'passed' ? 'passed' : r.status === 'failed' ? 'open' : 'warning'}`,
+                text: r.status === 'passed' ? 'Erfüllt' : r.status === 'failed' ? 'Nicht erfüllt' : 'Offen',
+              });
+          return el('div', { class: `ws-pf-item ${sevClass}` },
+            el('div', {},
+              el('strong', { text: `${r.id} · ${r.title}` }),
+              el('div', { class: 'muted', text: `${stageLabels[r.checkType] || r.checkType} · Abschnitt: ${r.section} · Soll: ${r.expected || '—'} · Befund: ${r.actual || r.note || '—'}` })
+            ),
+            rightEl
+          );
         });
 
         const customArea = el('textarea', {
           rows: 3,
-          placeholder: 'Optional: Zusätzliche Author Guidelines oder Journal-Anforderungen hier einfügen …',
+          placeholder: 'Optional: Zusätzliche Author Guidelines oder spezielle Journal-Vorgaben hier einfügen …',
         });
         customArea.value = customGuidelinesText;
         customArea.addEventListener('change', () => { customGuidelinesText = customArea.value; });
 
-        const aiCheckBtn = btn('Journal-Checkliste mit KI prüfen', async () => {
+        const aiCheckBtn = btn('Zusätzliche KI-Prüfung gegen Richtlinien starten', async () => {
           aiCheckBtn.disabled = true;
           aiCheckBtn.textContent = 'Prüfe gegen Journal-Richtlinien …';
           aiChecklistError = '';
           try {
             const res = await post('/project/preflight/ai-checklist', {
               text: editor.value,
-              journalId: selectedJournalId,
-              customGuidelines: customArea.value,
+              journalId: selectedJournalId || officialProfileId,
+              customGuidelines: [activeProf?.summary || '', customArea.value].filter(Boolean).join('\n'),
               language: document.documentElement.lang || 'de',
               model: activeAiModel(),
             }, 'preflight-ai-checklist');
@@ -3554,23 +3756,19 @@ export function initWorkspaceSuite({
             renderHub();
           } finally {
             aiCheckBtn.disabled = false;
-            aiCheckBtn.textContent = 'Journal-Checkliste mit KI prüfen';
+            aiCheckBtn.textContent = 'Zusätzliche KI-Prüfung gegen Richtlinien starten';
           }
         }, { class: 'primary' });
 
-        const importZipBtn = btn('Journal-Checklisten-ZIP aus GitHub / lokal laden', () => {
-          dlg.close();
-          openGitHubTemplatesSyncModal('guidelines');
-        }, { class: 'quiet' });
-
-        const items = aiChecklistResult?.items || p.journalChecklist?.items || [];
         panel.append(
-          el('div', { class: 'ws-pf-toolbar' }, jSelect, importZipBtn, aiCheckBtn),
-          el('p', { class: 'muted', text: report.activeJournal?.imported ? `Aktive Richtlinie aus deinem importierten Archiv (${report.activeJournal.source}).` : `Standard-Basisprofil aktiv (${report.importedJournalsCount || 0} importierte ZIP-Journals). Importiere dein GitHub-ZIP für exakte Verlagsrichtlinien.` }),
+          el('h3', { text: `4-Stufen-Prüfprofil: ${activeProf?.name || 'Offizielle Richtlinien'}` }),
+          ...(ruleCards.length ? ruleCards : [el('p', { class: 'muted', text: 'Keine Regeln für dieses Profil hinterlegt.' })]),
+          el('h4', { style: 'margin-top:16px', text: 'Optionale eigene Journal-Vorgaben & KI-Check' }),
           customArea,
+          el('div', { class: 'ws-pf-toolbar' }, aiCheckBtn),
           aiChecklistError ? makeErrorBanner(aiChecklistError) : null,
           aiChecklistResult?.summary ? el('div', { class: 'ws-pf-ai-banner', text: `${aiChecklistResult.summary} (${aiChecklistResult.model || 'KI'})` }) : null,
-          ...items.map((it) =>
+          ...(aiChecklistResult?.items || []).map((it) =>
             el('div', { class: `ws-pf-item sev-${it.status === 'passed' ? 'ok' : it.status === 'open' ? 'error' : 'warning'}` },
               el('div', {},
                 el('strong', { text: it.text }),
@@ -3588,7 +3786,7 @@ export function initWorkspaceSuite({
           try {
             const res = await post('/project/preflight/ai-critique', {
               text: editor.value,
-              journalName: report.activeJournal?.journal || '',
+              journalName: activeProf?.name || report.activeJournal?.journal || '',
               language: document.documentElement.lang || 'de',
               model: activeAiModel(),
             }, 'preflight-ai-critique');
@@ -3621,7 +3819,7 @@ export function initWorkspaceSuite({
           ];
           panel.append(
             el('div', { class: 'ws-pf-ai-banner' },
-              el('strong', { text: `Einschätzung: ${c.overallDecision} (${c.model || 'Gemini'})` }),
+              el('strong', { text: `Einschätzung: ${c.overallDecision} (${c.model || 'KI'})` }),
               el('p', { text: c.executiveSummary || '' })
             ),
             el('div', { class: 'ws-pf-dims-grid' },
@@ -3709,7 +3907,7 @@ export function initWorkspaceSuite({
         }, { class: 'primary' });
 
         panel.append(
-          el('p', { class: 'muted', text: 'Säule 7 · Gleicht Zahlen, Stichprobengrößen, Modellparameter, Tabellen und Kennzahlen im Manuskript direkt gegen deine Ergebnisdateien (.csv, .json, .py, .R, .ipynb) auf GitHub ab.' }),
+          el('p', { class: 'muted', text: 'Gleicht Zahlen, Stichprobengrößen, Modellparameter, Tabellen und Kennzahlen im Manuskript direkt gegen deine Ergebnisdateien (.csv, .json, .py, .R, .ipynb) auf GitHub ab.' }),
           el('div', { class: 'ws-gh-grid' },
             el('label', {}, 'GitHub Code-/Ergebnis-Repository', repoInp),
             el('label', {}, 'Branch', branchInp)
@@ -3752,7 +3950,7 @@ export function initWorkspaceSuite({
         }
       } else if (activeTab === 'team') {
         panel.append(
-          el('h3', { text: 'Säule 4 · Kollegen-Kommentare, Freigaben & offene Aufgaben' }),
+          el('h3', { text: 'Kollegen-Kommentare, Freigaben & offene Aufgaben' }),
           el('p', { class: teamGate.passed ? 'ws-state-ok' : 'ws-state-warn', text: teamGate.passed ? 'Alle Team-Kommentare, Aufgaben und verfolgten Änderungen sind abgeschlossen.' : `${teamGate.openNotesCount} offene Kommentare · ${teamGate.openTasksCount} offene Aufgaben · ${teamGate.pendingChangesCount} ausstehende Änderungen.` }),
           ...(teamGate.openNotes || []).map((n) =>
             el('div', { class: 'ws-pf-item sev-warning' },
@@ -3769,7 +3967,7 @@ export function initWorkspaceSuite({
         );
       } else if (activeTab === 'blind') {
         panel.append(
-          el('h3', { text: 'Säule 5 · Double-Blind-Anonymisierungscheck' }),
+          el('h3', { text: 'Double-Blind-Anonymisierungscheck' }),
           el('p', { class: blind.passed ? 'ws-state-ok' : 'ws-state-err', text: blind.passed ? 'Keine offensichtlichen Autoren- oder Institutionshinweise erkannt.' : `${blind.errors} kritische Identifikationsstellen · ${blind.warnings} Hinweise gefunden.` }),
           ...(blind.findings || []).map((f) =>
             el('div', { class: `ws-pf-item sev-${f.severity}` },
@@ -3779,8 +3977,47 @@ export function initWorkspaceSuite({
           )
         );
       } else if (activeTab === 'mandatory') {
+        const genSeoBtn = btn(seoKeywordsLoading ? 'Generiere SEO-Keywords …' : 'KI SEO-Keywords generieren', async () => {
+          seoKeywordsLoading = true;
+          seoKeywordsError = '';
+          renderHub();
+          try {
+            const res = await post('/api/submission/generate-ai', {
+              kind: 'seo_keywords',
+              text: editor.value,
+              profileId: officialProfileId,
+              model: activeAiModel(),
+            }, 'seo-keywords');
+            seoKeywords = Array.isArray(res.items) && res.items.length
+              ? res.items
+              : String(res.text || '').split(/[\n,;]+/).map((s) => s.replace(/^[-*•\d.)\s]+/, '').trim()).filter(Boolean);
+          } catch (err) {
+            seoKeywordsError = err.message || 'SEO-Keywords konnten nicht generiert werden.';
+          } finally {
+            seoKeywordsLoading = false;
+            renderHub();
+          }
+        }, { class: 'primary ws-btn-sm', disabled: seoKeywordsLoading });
+
+        const insertKeywordsBlock = () => {
+          if (!seoKeywords.length) return;
+          const kwLine = `\n\\begin{keyword}\n${seoKeywords.join(' \\sep ')}\n\\end{keyword}\n`;
+          const absEnd = editor.value.indexOf('\\end{abstract}');
+          const next = absEnd >= 0
+            ? editor.value.slice(0, absEnd + '\\end{abstract}'.length) + kwLine + editor.value.slice(absEnd + '\\end{abstract}'.length)
+            : editor.value + kwLine;
+          editor.value = next;
+          editor.dispatchEvent(new Event('input', { bubbles: true }));
+          hint('SEO-Keywords nach dem Abstract eingefügt.');
+          loadReport();
+        };
+
         panel.append(
-          el('h3', { text: 'Säule 6 · Pflichtabschnitte & Journal-Limits' }),
+          el('h3', { text: 'Pflichtabschnitte, Journal-Limits & SEO-Keywords' }),
+          el('div', { style: 'background:#f9f5eb;border:1px solid #e6d5ad;border-radius:8px;padding:9px 12px;margin-bottom:10px;font-size:12.5px;color:#5c4514' },
+            el('strong', { text: 'Wichtig — Keywords ≠ Highlights: ' }),
+            el('span', { text: 'Keywords sind Suchbegriffe für Scopus, Web of Science & Google Scholar. Highlights sind 3–5 eigenständige Kernaussagen (max. 85 Zeichen) und werden separat im Einreichungspaket verwaltet.' })
+          ),
           el('div', { class: 'ws-pf-limits-grid' },
             ...(mandatory.limitChecks || []).map((l) =>
               el('div', { class: `ws-pf-limit-card ${l.ok ? 'is-ok' : 'is-warn'}` },
@@ -3788,6 +4025,21 @@ export function initWorkspaceSuite({
                 el('div', { class: 'ws-num', text: `${l.actual} / ${l.limit} ${l.unit}` })
               )
             )
+          ),
+          el('div', { style: 'background:#f4f8f7;border:1px solid #d5e2df;border-radius:8px;padding:10px 12px;margin:10px 0' },
+            el('div', { style: 'display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap' },
+              el('strong', { text: 'SEO-Keywords für maximale Auffindbarkeit (Scopus / WoS / Google Scholar)' }),
+              el('div', { style: 'display:flex;gap:6px' },
+                genSeoBtn,
+                seoKeywords.length ? btn('Ins Manuskript einfügen', insertKeywordsBlock, { class: 'ws-btn-sm' }) : null
+              )
+            ),
+            seoKeywordsError ? el('p', { class: 'ws-state-err', style: 'margin-top:6px', text: seoKeywordsError }) : null,
+            seoKeywords.length
+              ? el('div', { style: 'display:flex;flex-wrap:wrap;gap:6px;margin-top:8px' },
+                  ...seoKeywords.map((kw) => el('span', { style: 'background:#fff;border:1px solid #195e54;color:#14332f;border-radius:6px;padding:3px 8px;font-size:12px;font-weight:500', text: kw }))
+                )
+              : el('p', { class: 'muted', style: 'margin-top:6px;font-size:12px', text: 'Generiert 5–7 wissenschaftlich präzise Suchbegriffe auf Basis von Titel, Abstract und Kernmethodik.' })
           ),
           ...(mandatory.sections || []).map((s) =>
             el('div', { class: `ws-pf-item ${s.present ? 'sev-ok' : s.required ? 'sev-error' : 'sev-warning'}` },
@@ -3798,7 +4050,7 @@ export function initWorkspaceSuite({
         );
       }
 
-      body.replaceChildren(summary, tabsBar, panel);
+      body.replaceChildren(officialBar, summary, tabsBar, panel);
     };
 
     try {

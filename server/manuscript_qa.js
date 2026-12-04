@@ -226,7 +226,7 @@ export function auditCitationsAndRefs(latex = '', bibText = '', siLatex = '') {
   };
 }
 
-export function auditAbbreviations(latex = '') {
+export function auditAbbreviations(latex = '', strictness = 'strict') {
   const { body, offset } = extractDocumentBody(latex);
   const cleanedBody = body
     .replace(/(?<!\\)%[^\n]*/g, (m) => ' '.repeat(m.length))
@@ -261,6 +261,7 @@ export function auditAbbreviations(latex = '') {
     occurrences.get(abbr).count++;
   }
 
+  const minUndefinedCount = strictness === 'top_journal' ? 1 : 2;
   const undefinedAbbrs = [];
   const usedBeforeDefinition = [];
   const nomenclature = [];
@@ -268,7 +269,7 @@ export function auditAbbreviations(latex = '') {
   for (const [abbr, info] of occurrences.entries()) {
     const def = defined.get(abbr);
     if (!def) {
-      if (info.count >= 2) {
+      if (info.count >= minUndefinedCount) {
         undefinedAbbrs.push({
           abbr,
           count: info.count,
@@ -311,26 +312,29 @@ export function auditAbbreviations(latex = '') {
   };
 }
 
-export function auditClaimsWithoutEvidence(latex = '') {
+export function auditClaimsWithoutEvidence(latex = '', strictness = 'strict') {
   const { body, offset } = extractDocumentBody(latex);
   const cleanBody = body
     .replace(/\\begin\{abstract\}[\s\S]*?\\end\{abstract\}/gi, (m) => ' '.repeat(m.length))
     .replace(/\\begin\{(?:table|figure|equation|align|tabular|verbatim)\*?\}[\s\S]*?\\end\{(?:table|figure|equation|align|tabular|verbatim)\*?\}/gi, (m) => ' '.repeat(m.length))
     .replace(/(?<!\\)%[^\n]*/g, (m) => ' '.repeat(m.length));
 
-  const claimTrigger = /\b(?:studies\s+(?:show|prove|demonstrate|indicate|confirm|reveal|suggest)|research\s+(?:shows|proves|demonstrates|indicates|suggests)|literature\s+(?:shows|reports|suggests|confirms)|previous\s+(?:work|studies|research)|prior\s+(?:studies|work)|it\s+is\s+(?:well\s+known|widely\s+(?:accepted|recognized|reported))|significantly\s+(?:higher|lower|reduces?|increases?|improves?|outperforms?)|outperforms?\s+(?:existing|conventional|baseline|traditional)|proven\s+to|has\s+been\s+shown\s+to|have\s+been\s+shown\s+to|(?:accounts?\s+for|exceeds?|reaches?)\s+\d+(?:\.\d+)?\s*(?:\\?%)|studien\s+(?:zeigen|belegen|beweisen)|in\s+der\s+literatur|bisherige\s+(?:arbeiten|studien)|es\s+ist\s+bekannt|signifikant\s+(?:höher|niedriger|besser|reduziert|erhöht)|übertrifft\s+(?:bestehende|konventionelle)|verursacht\s+(?:rund|etwa|ca\.?)?\s*\d+(?:\.\d+)?\s*(?:\\?%))/i;
+  const baseTrigger = /\b(?:studies\s+(?:show|prove|demonstrate|indicate|confirm|reveal|suggest)|research\s+(?:shows|proves|demonstrates|indicates|suggests)|literature\s+(?:shows|reports|suggests|confirms)|previous\s+(?:work|studies|research)|prior\s+(?:studies|work)|it\s+is\s+(?:well\s+known|widely\s+(?:accepted|recognized|reported))|significantly\s+(?:higher|lower|reduces?|increases?|improves?|outperforms?)|outperforms?\s+(?:existing|conventional|baseline|traditional)|proven\s+to|has\s+been\s+shown\s+to|have\s+been\s+shown\s+to|(?:accounts?\s+for|exceeds?|reaches?)\s+\d+(?:\.\d+)?\s*(?:\\?%)|studien\s+(?:zeigen|belegen|beweisen)|in\s+der\s+literatur|bisherige\s+(?:arbeiten|studien)|es\s+ist\s+bekannt|signifikant\s+(?:höher|niedriger|besser|reduziert|erhöht)|übertrifft\s+(?:bestehende|konventionelle)|verursacht\s+(?:rund|etwa|ca\.?)?\s*\d+(?:\.\d+)?\s*(?:\\?%))/i;
+  const strictTrigger = /\b(?:causes?\s+(?:a|an|the|significant|substantial)|leads?\s+to\s+(?:a|an|higher|lower|major|significant)|confirms?\s+that|demonstrates?\s+that|proves?\s+that|clearly\s+(?:shows?|demonstrates?|indicates?)|strongly\s+(?:suggests?|indicates?|correlates?)|superior\s+to|state-of-the-art|novel\s+(?:approach|method|framework)|most\s+effective|best\s+performing|führt\s+zu\s+(?:einer|einem|deutlichen|signifikanten)|beweist\s*,?\s*dass|bestätigt\s*,?\s*dass|zeigt\s+eindeutig|überlegen|neuartig)/i;
 
   const claims = [];
   const sentenceRe = /[^.!?\n]{28,360}[.!?]/g;
   let m;
+  const maxClaims = strictness === 'top_journal' ? 40 : strictness === 'strict' ? 32 : 25;
   while ((m = sentenceRe.exec(cleanBody)) !== null) {
     const raw = m[0];
     if (/\\(?:section|subsection|title|author|caption|label|documentclass|usepackage)\b/.test(raw)) continue;
     if (/\\(?:[a-zA-Z]*cite[a-zA-Z]*|ref|eqref|autoref|cref)\{/.test(raw)) continue; // Already backed by citation or ref
-    if (!claimTrigger.test(raw)) continue;
+    const hitBase = baseTrigger.test(raw);
+    const hitStrict = strictness !== 'standard' && strictTrigger.test(raw);
+    if (!hitBase && !hitStrict) continue;
     const plain = latexToPlainProse(raw);
     if (plain.length < 28) continue;
-    // Extract 4-6 meaningful keywords for 1-click citation finder
     const keywords = plain
       .replace(/[^A-Za-zÄÖÜäöüß0-9\s-]/g, ' ')
       .split(/\s+/)
@@ -342,11 +346,188 @@ export function auditClaimsWithoutEvidence(latex = '') {
       end: offset + m.index + raw.length,
       excerpt: plain.length > 210 ? plain.slice(0, 207) + '…' : plain,
       query: keywords || plain.slice(0, 60),
-      reason: 'Starke empirische oder vergleichende Aussage ohne Literaturzitat (\\cite) oder Ergebnis-Querverweis (\\ref).',
+      severity: hitBase ? 'major' : 'strict',
+      reason: hitBase
+        ? 'Starke empirische oder vergleichende Aussage ohne Literaturzitat (\\cite) oder Ergebnis-Querverweis (\\ref).'
+        : 'Kausale oder wertende Behauptung ohne direkten Beleg (\\cite / \\ref) – strenger Gutachtermaßstab.',
     });
-    if (claims.length >= 25) break;
+    if (claims.length >= maxClaims) break;
   }
   return claims;
+}
+
+export function auditScientificRigor(latex = '', strictness = 'strict') {
+  const src = String(latex || '');
+  const { body, offset } = extractDocumentBody(src);
+  const sections = splitSections(src);
+  const findings = [];
+  const level = ['standard', 'strict', 'top_journal'].includes(strictness) ? strictness : 'strict';
+
+  // 1. Unreferenced figures & tables + short captions
+  const figTabRe = /\\begin\{(figure|table)\*?\}([\s\S]*?)\\end\{\1\*?\}/gi;
+  let m;
+  while ((m = figTabRe.exec(body)) !== null) {
+    const kind = m[1].toLowerCase() === 'figure' ? 'Abbildung' : 'Tabelle';
+    const block = m[2];
+    const start = offset + m.index;
+    const end = start + Math.min(m[0].length, 80);
+    const labelM = /\\label\{([^}]+)\}/.exec(block);
+    const captionM = /\\caption(?:\[[^\]]*\])?\{([\s\S]*?)\}/.exec(block);
+    if (!labelM) {
+      findings.push({
+        severity: level === 'standard' ? 'minor' : 'major',
+        category: 'Abbildungen & Tabellen',
+        title: `${kind} ohne \\label{...}`,
+        message: `${kind} besitzt kein \\label und kann im Fließtext nicht sauber per \\ref referenziert werden.`,
+        start,
+        end,
+      });
+    } else {
+      const lbl = labelM[1].trim();
+      const refUseRe = new RegExp(`\\\\(?:ref|eqref|autoref|cref|Cref|pageref)\\{${lbl.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\}`);
+      if (!refUseRe.test(body)) {
+        findings.push({
+          severity: 'major',
+          category: 'Abbildungen & Tabellen',
+          title: `${kind} „${lbl}“ wird im Text nie referenziert`,
+          message: `Top-Journals verlangen, dass jede Abbildung/Tabelle explizit im Fließtext diskutiert und per \\ref{${lbl}} verknüpft wird.`,
+          start,
+          end,
+        });
+      }
+    }
+    if (level !== 'standard') {
+      const capWords = captionM ? latexToPlainProse(captionM[1]).split(/\s+/).filter(Boolean).length : 0;
+      if (!captionM || capWords < (level === 'top_journal' ? 8 : 5)) {
+        findings.push({
+          severity: level === 'top_journal' ? 'major' : 'minor',
+          category: 'Abbildungen & Tabellen',
+          title: `${kind} mit zu knapper oder fehlender Beschriftung (${capWords} Wörter)`,
+          message: `Beschriftungen sollten selbstständig verständlich sein (Variable, Einheit, Datenbasis / Stichprobe nennen).`,
+          start,
+          end,
+        });
+      }
+    }
+  }
+
+  // 2. Statistical rigor & uncertainty quantification in Results
+  const resultsSections = sections.filter((s) => s.role === 'results');
+  if (level !== 'standard' && resultsSections.length) {
+    const resText = resultsSections.map((s) => s.raw).join('\n');
+    const hasStats = /(?:p\s*[<>=≤≥]\s*0?\.\d|\bCI\b|\bSD\b|\bIQR\b|\bRMSE\b|\bMAE\b|\bMAPE\b|R\^2|R²|\\pm|±|\bANOVA\b|t-test|Mann-Whitney|Wilcoxon|bootstrap|confidence interval|standard deviation|Standardabweichung|Konfidenzintervall|Signifikanz|Sensitivität|sensitivity)/i.test(resText);
+    if (!hasStats) {
+      findings.push({
+        severity: 'major',
+        category: 'Statistik & Unsicherheit',
+        title: 'Ergebnisteil ohne statistische Streuungs-, Fehler- oder Signifikanzmaße',
+        message: 'Im Abschnitt „Results“ wurden keine Unsicherheits- oder Gütemaße (z. B. p-Wert, Konfidenzintervall, ± SD, RMSE, R², Sensitivitätsanalyse) gefunden. Gutachter monieren bloße Punktwerte ohne Fehlerbalken.',
+        start: resultsSections[0].start,
+        end: resultsSections[0].start + 40,
+      });
+    }
+  }
+
+  // 3. Unquantified superlatives & vague magnitude words
+  if (level !== 'standard') {
+    const cleanBody = body
+      .replace(/(?<!\\)%[^\n]*/g, (x) => ' '.repeat(x.length))
+      .replace(/\\begin\{(?:table|figure|equation|align)\*?\}[\s\S]*?\\end\{(?:table|figure|equation|align)\*?\}/gi, (x) => ' '.repeat(x.length));
+    const vagueRe = /\b(significantly|substantially|dramatically|remarkably|vastly|enormously|hugely|obviously|undoubtedly|clearly\s+superior|groundbreaking|revolutionary|paradigm\s+shift|erheblich|drastisch|enorm|offensichtlich|zweifellos|bahnbrechend)\b/gi;
+    let vagueHits = 0;
+    const maxVague = level === 'top_journal' ? 14 : 8;
+    while ((m = vagueRe.exec(cleanBody)) !== null && vagueHits < maxVague) {
+      const winStart = Math.max(0, m.index - 80);
+      const winEnd = Math.min(cleanBody.length, m.index + m[0].length + 90);
+      const windowStr = cleanBody.slice(winStart, winEnd);
+      const hasQuant = /\d+(?:[.,]\d+)?\s*(?:\\?%|p\s*[<>=]|MW|GW|kW|ms|s\b|kg|°C|±|\\pm)|\\cite\{|\\ref\{/.test(windowStr);
+      if (!hasQuant) {
+        vagueHits++;
+        findings.push({
+          severity: level === 'top_journal' ? 'major' : 'minor',
+          category: 'Präzision & Quantifizierung',
+          title: `Unquantifiziertes Steigerungs-/Wertwort „${m[0]}“`,
+          message: `Wissenschaftliche Gutachter fordern statt vager Verstärker („${m[0]}“) konkrete Effektgrößen, Prozentwerte, Konfidenzintervalle oder einen Beleg.`,
+          start: offset + m.index,
+          end: offset + m.index + m[0].length,
+        });
+      }
+    }
+  }
+
+  // 4. Mandatory rigor sections (Limitations, Data/Code Availability, Comparative Baseline)
+  const fullPlain = latexToPlainProse(body);
+  if (fullPlain.split(/\s+/).length >= 180) {
+    if (level !== 'standard' && !/\b(?:limitation(?:s)?|threats?\s+to\s+validity|einschränkung(?:en)?|grenzen\s+der\s+(?:studie|methodik|arbeit)|caveats?)\b/i.test(body)) {
+      findings.push({
+        severity: 'major',
+        category: 'Methodische Transparenz',
+        title: 'Kein expliziter Abschnitt zu Limitationen / Threats to Validity',
+        message: 'Strenge Gutachter erwarten eine offene Diskussion methodischer Grenzen, Annahmen und potenzieller Verzerrungen.',
+        start: Math.max(0, src.indexOf('\\end{document}') - 120),
+        end: Math.max(0, src.indexOf('\\end{document}') - 60),
+      });
+    }
+    if (level !== 'standard' && !/\b(?:data\s+availability|code\s+availability|reproducib|datenverfügbarkeit|zenodo|github\.com|gitlab\.com|osf\.io|open\s+data)\b/i.test(src)) {
+      findings.push({
+        severity: level === 'top_journal' ? 'major' : 'minor',
+        category: 'Reproduzierbarkeit',
+        title: 'Fehlender Nachweis zu Daten- & Code-Verfügbarkeit',
+        message: 'Für replizierbare Forschung sollte angegeben werden, wo Datensätze, Parameter und Auswerteskripte (z. B. Zenodo DOI oder GitHub) zugänglich sind.',
+        start: Math.max(0, src.indexOf('\\end{document}') - 120),
+        end: Math.max(0, src.indexOf('\\end{document}') - 60),
+      });
+    }
+    if (level === 'top_journal' && !/\b(?:baseline|benchmark|ablation|comparison\s+with|compared\s+(?:to|with)|reference\s+(?:case|model|scenario)|vergleich\s+mit|referenzszenario|sensitivitätsanalyse)\b/i.test(body)) {
+      findings.push({
+        severity: 'major',
+        category: 'Top-Journal-Strenge',
+        title: 'Keine explizite Baseline-, Benchmark- oder Sensitivitätsprüfung erkannt',
+        message: 'Top-Journals lehnen Manuskripte häufig ab, wenn Ergebnisse nicht gegen eine klare Baseline, Referenzmethode oder Sensitivitätsanalyse abgesichert sind.',
+        start: resultsSections[0]?.start || offset,
+        end: (resultsSections[0]?.start || offset) + 40,
+      });
+    }
+  }
+
+  // 5. Missing Abstract / Methods / Conclusion structure in strict modes
+  if (level !== 'standard' && fullPlain.split(/\s+/).length >= 250) {
+    const hasMethods = sections.some((s) => s.role === 'methods');
+    const hasResults = sections.some((s) => s.role === 'results');
+    const hasConcl = sections.some((s) => s.role === 'conclusion');
+    if (!hasMethods) {
+      findings.push({
+        severity: 'major',
+        category: 'Struktur & Nachvollziehbarkeit',
+        title: 'Kein klar erkennbarer Methoden-/Daten-Abschnitt',
+        message: 'Ein eigener Abschnitt (z. B. Methodology / Materials & Methods) ist für die Reproduzierbarkeit zwingend.',
+        start: offset,
+        end: offset + 40,
+      });
+    }
+    if (!hasResults) {
+      findings.push({
+        severity: 'minor',
+        category: 'Struktur & Nachvollziehbarkeit',
+        title: 'Kein klar erkennbarer Ergebnis-Abschnitt',
+        message: 'Ergebnisse sollten klar von Methodik und Diskussion abgegrenzt sein.',
+        start: offset,
+        end: offset + 40,
+      });
+    }
+    if (!hasConcl) {
+      findings.push({
+        severity: 'minor',
+        category: 'Struktur & Nachvollziehbarkeit',
+        title: 'Kein explizites Fazit / Conclusion erkannt',
+        message: 'Ein Abschlussabschnitt sollte Forschungsfragen direkt beantworten und den Mehrwert präzise zusammenfassen.',
+        start: offset,
+        end: offset + 40,
+      });
+    }
+  }
+
+  return findings;
 }
 
 export function auditNumericConsistency(latex = '') {
@@ -365,7 +546,6 @@ export function auditNumericConsistency(latex = '') {
       const ctxStart = Math.max(0, m.index - 45);
       const ctxEnd = Math.min(sec.text.length, m.index + m[0].length + 45);
       const context = sec.text.slice(ctxStart, ctxEnd).trim();
-      // Extract anchor nouns near the number to detect same-concept numbers across sections
       const anchorWords = context
         .toLowerCase()
         .replace(/[^a-zäöüß\s]/g, ' ')
@@ -386,7 +566,6 @@ export function auditNumericConsistency(latex = '') {
     }
   }
 
-  // Flag potential conflicts: same unit + shared anchor keyword across Abstract/Conclusion vs Results/Methods with different values
   const conflicts = [];
   const seenPairs = new Set();
   for (let i = 0; i < entries.length; i++) {
@@ -403,7 +582,7 @@ export function auditNumericConsistency(latex = '') {
       const sameSample = a.unit === 'n=';
       if (!sameSample && sharedAnchors.length < 1) continue;
       const ratio = Math.max(a.value, b.value) / Math.max(1e-6, Math.min(a.value, b.value));
-      if (!sameSample && ratio > 2.5) continue; // Likely unrelated quantities
+      if (!sameSample && ratio > 2.5) continue;
       const pairKey = [a.sectionTitle, b.sectionTitle, a.unit, Math.min(a.value, b.value), Math.max(a.value, b.value)].join('|');
       if (seenPairs.has(pairKey)) continue;
       seenPairs.add(pairKey);
@@ -500,10 +679,12 @@ export function buildRedThreadMatrix(latex = '') {
   };
 }
 
-export function runManuscriptQualityAudit({ latex = '', bibText = '', siLatex = '', project = null } = {}) {
+export function runManuscriptQualityAudit({ latex = '', bibText = '', siLatex = '', project = null, strictness = 'strict' } = {}) {
+  const level = ['standard', 'strict', 'top_journal'].includes(strictness) ? strictness : 'strict';
   const citations = auditCitationsAndRefs(latex, bibText, siLatex);
-  const abbreviations = auditAbbreviations(latex);
-  const claims = auditClaimsWithoutEvidence(latex);
+  const abbreviations = auditAbbreviations(latex, level);
+  const claims = auditClaimsWithoutEvidence(latex, level);
+  const rigorFindings = auditScientificRigor(latex, level);
   const numbers = auditNumericConsistency(latex);
   const redThread = buildRedThreadMatrix(latex);
 
@@ -540,9 +721,11 @@ export function runManuscriptQualityAudit({ latex = '', bibText = '', siLatex = 
   }
 
   return {
+    strictness: level,
     citations,
     abbreviations,
     claims,
+    rigorFindings,
     numbers,
     redThread,
     consistencyIssues,
@@ -554,6 +737,8 @@ export function runManuscriptQualityAudit({ latex = '', bibText = '', siLatex = 
       brokenSi: citations.brokenSiMentions.length,
       undefinedAbbrs: abbreviations.undefinedAbbrs.length,
       unsupportedClaims: claims.length,
+      rigorIssues: rigorFindings.length,
+      rigorMajor: rigorFindings.filter((r) => r.severity === 'major').length,
       numberConflicts: numbers.conflicts.length,
       redThreadItems: redThread.items.length,
       redThreadCoverage: redThread.coveragePercent,

@@ -381,7 +381,7 @@ body.closed :is(main,.editor-tools,.word-count,.editor-mode,header>button,header
     </div>
   </div>
 </div>
-<nav id="word-outline" aria-label="Abschnitte"></nav><div id="outline-size" title="Navigationsbreite ziehen"></div><article id="word-prose" aria-label="Word-Schreibansicht" hidden></article></div><div id="pane-split" role="separator" aria-orientation="vertical" aria-label="Breite von Text und PDF" title="Ziehen verschiebt die Grenze. Die Pfeile klappen eine Seite auf."><button type="button" id="show-editor" title="Nur Text">◀</button><button type="button" id="show-preview" title="Nur PDF">▶</button></div><section id="pages" aria-label="PDF-Vorschau" title="Text zum Kommentieren markieren. Doppelklick öffnet die Quellzeile."></section></main>
+<nav id="word-outline" aria-label="Abschnitte"></nav><div id="outline-size" title="Navigationsbreite ziehen"></div><article id="word-prose" aria-label="Word-Schreibansicht" spellcheck="false" autocorrect="off" autocapitalize="off" hidden></article></div><div id="pane-split" role="separator" aria-orientation="vertical" aria-label="Breite von Text und PDF" title="Ziehen verschiebt die Grenze. Die Pfeile klappen eine Seite auf."><button type="button" id="show-editor" title="Nur Text">◀</button><button type="button" id="show-preview" title="Nur PDF">▶</button></div><section id="pages" aria-label="PDF-Vorschau" title="Text zum Kommentieren markieren. Doppelklick öffnet die Quellzeile."></section></main>
 <dialog id="word-insert" aria-labelledby="word-insert-title">
   <form id="word-insert-form"><h2 id="word-insert-title"></h2><div id="word-insert-body"></div>
     <p id="word-insert-status" role="status"></p>
@@ -421,6 +421,7 @@ body.closed :is(main,.editor-tools,.word-count,.editor-mode,header>button,header
   <nav class="editor-mode" aria-label="Schreibmodus">
     <a id="switch-to-tex" aria-current="page" href="?ansicht=manuskript">LaTeX</a>
     <a id="switch-to-word" href="?ansicht=manuskript&amp;mode=word">Word</a>
+    <a id="switch-to-si" href="#si" title="Supplementary Information (SI) Arbeitsbereich">SI</a>
   </nav>
 </template>
 <dialog id="draft-dialog" aria-labelledby="draft-title">
@@ -457,14 +458,16 @@ body.closed :is(main,.editor-tools,.word-count,.editor-mode,header>button,header
   <div id="thesaurus-results"></div>
 </div>
 <dialog id="wording-dialog" aria-labelledby="wording-title">
-  <h2 id="wording-title">Formulierung prüfen</h2>
-  <p>Kopiere die markierte Stelle mit der Anfrage und füge sie in diesen Chat ein.</p>
-  <pre id="wording-original" aria-label="Markierte Stelle"></pre>
-  <button id="wording-copy">Anfrage für Chat kopieren</button>
-  <label for="wording-result">Vorschlag aus dem Chat</label>
-  <textarea id="wording-result" lang="en-GB" spellcheck="false"></textarea>
+  <h2 id="wording-title">Stelle prüfen · Fakten- &amp; Quellenabgleich</h2>
+  <p id="wording-subtitle" class="muted">Prüft die ausgewählte Aussage gegen dein Literaturverzeichnis (.bib), OpenAlex-Fachliteratur und das gewählte KI-Modell.</p>
+  <pre id="wording-original" aria-label="Geprüfte Textstelle"></pre>
+  <div id="wording-fact-results" aria-live="polite"></div>
   <p id="wording-status" role="status"></p>
-  <div class="actions"><button id="wording-cancel">Schließen</button><button id="wording-apply" disabled>In Auswahl übernehmen</button></div>
+  <div class="actions">
+    <button type="button" id="wording-recheck">Erneut prüfen</button>
+    <button type="button" id="wording-to-style">Stil stattdessen umformulieren →</button>
+    <button type="button" id="wording-cancel" class="primary">Schließen</button>
+  </div>
 </dialog>
 <dialog id="authoring-dialog" aria-labelledby="authoring-title">
   <h2 id="authoring-title"></h2>
@@ -1706,8 +1709,8 @@ const writingReview=import('/writing/writing_review.mjs').then(({installWritingR
 });
 
 const wording=document.querySelector('#wording'), wordingDialog=document.querySelector('#wording-dialog');
-const wordingResult=document.querySelector('#wording-result'), wordingCopy=document.querySelector('#wording-copy');
-const wordingApply=document.querySelector('#wording-apply'), wordingStatus=document.querySelector('#wording-status');
+const wordingStatus=document.querySelector('#wording-status');
+const wordingResults=document.querySelector('#wording-fact-results');
 let wordingSelection=null;
 
 function wordingRange(value, start, end) {
@@ -1716,22 +1719,145 @@ function wordingRange(value, start, end) {
   const startOfText=start+raw.length-raw.trimStart().length;
   return {start:startOfText,end:startOfText+text.length,text};
 }
-function wordingPrompt(text) {
-  return [
-    'Bitte prüfe nur die folgende Auswahl aus meinem englischsprachigen Paper.',
-    'Korrigiere Tippfehler und Grammatik und verbessere bei Bedarf die Verständlichkeit. Bleib nah an meiner Wortwahl. Schreib sachlich und wissenschaftlich, ohne Füllwörter, Modebegriffe oder unnötigen Fachjargon.',
-    'Bewahre Inhalt, Zahlen, Einheiten, LaTeX-Befehle, Gleichungen und Zitatschlüssel. Ändere keine Datei. Antworte mit genau einem Vorschlag als LaTeX-Text zum Kopieren.',
-    'Auswahl:',
-    text,
-  ].join('\n\n');
+
+async function runPassageFactCheck(selection){
+  if(!selection||!wordingResults)return;
+  const activeModel=window.manuscriptAiModel?.get?.()||document.querySelector('#ai-model')?.value||'';
+  const activeLabel=window.manuscriptAiModel?.label?.()||activeModel||'Lokale Prüfung';
+  wordingResults.replaceChildren();
+  wordingStatus.textContent=`Prüfe Aussage gegen .bib, OpenAlex und ${activeLabel} …`;
+  try{
+    const res=await fetch(scoped('/api/authoring/fact-check'),{
+      method:'POST',
+      headers:{'Content-Type':'application/json','X-Editor-Action':'fact-check'},
+      body:JSON.stringify({text:selection.text,sourceText:editor.value,model:activeModel}),
+    });
+    const data=await readJsonSafe(res);
+    if(!res.ok)throw Error(modelNotice(data.message,res.status));
+    if(wordingSelection?.text!==selection.text)return;
+    wordingResults.replaceChildren();
+    const verdict=String(data.verdict||'needs_check').toLowerCase();
+    const verdictMap={
+      supported:{cls:'ok',label:'✓ Inhaltlich plausibel / Belegt'},
+      partially_supported:{cls:'warn',label:'⚠ Teilweise belegt · Quellen ergänzen'},
+      needs_check:{cls:'warn',label:'⚠ Beleg / Zahl prüfen'},
+      unsupported:{cls:'err',label:'✕ Widerspruch oder unbelegte Behauptung'},
+    };
+    const vm=verdictMap[verdict]||verdictMap.needs_check;
+    const box=document.createElement('div');
+    box.className='fact-verdict-box '+vm.cls;
+    const badge=document.createElement('div');
+    badge.className='fact-verdict-badge';
+    badge.textContent=vm.label+(data.modelLabel?' · '+data.modelLabel:'');
+    const summary=document.createElement('p');
+    summary.className='fact-verdict-summary';
+    summary.textContent=(data.summary&&!/^(?:null|undefined)$/i.test(String(data.summary).trim()))
+      ? String(data.summary)
+      : 'Prüfung abgeschlossen. Beachte die konkreten Hinweise und Literaturtreffer unten.';
+    box.append(badge,summary);
+    if(Array.isArray(data.findings)&&data.findings.length){
+      const ul=document.createElement('ul');ul.className='fact-findings';
+      for(const f of data.findings){
+        const text=typeof f==='string'?f:(f.message||f.detail||f.claim||'');
+        if(!text||/^(?:null|undefined)$/i.test(text.trim()))continue;
+        const li=document.createElement('li');li.textContent=text;
+        ul.append(li);
+      }
+      if(ul.children.length)box.append(ul);
+    }
+    wordingResults.append(box);
+
+    // Cited / matched project .bib sources
+    const bibMatches=Array.isArray(data.citedSources)?data.citedSources:[];
+    if(bibMatches.length){
+      const sec=document.createElement('section');sec.className='fact-sources';
+      const h=document.createElement('h4');h.textContent='Zugeordnete Projekt-Quellen (.bib)';
+      sec.append(h);
+      for(const src of bibMatches){
+        const row=document.createElement('div');row.className='fact-source-row';
+        const title=document.createElement('strong');title.textContent=src.title||src.bibkey;
+        const meta=document.createElement('div');meta.className='muted';
+        meta.textContent=[src.creator||src.authors,src.date||src.year,src.venue,src.bibkey?`[${src.bibkey}]`:''].filter(Boolean).join(' · ');
+        row.append(title,meta);
+        if(src.doi){
+          const a=document.createElement('a');
+          a.href=src.doi.startsWith('http')?src.doi:'https://doi.org/'+src.doi;
+          a.target='_blank';a.rel='noopener noreferrer';a.textContent='DOI öffnen ↗';
+          row.append(a);
+        }
+        sec.append(row);
+      }
+      wordingResults.append(sec);
+    }
+
+    // OpenAlex external literature verification hits
+    const litHits=Array.isArray(data.literatureHits)?data.literatureHits:[];
+    if(litHits.length){
+      const sec=document.createElement('section');sec.className='fact-sources';
+      const h=document.createElement('h4');h.textContent='Passende Fachliteratur zur Gegenprüfung (OpenAlex)';
+      sec.append(h);
+      for(const hit of litHits.slice(0,5)){
+        const row=document.createElement('div');row.className='fact-source-row';
+        const title=document.createElement('strong');title.textContent=hit.title||'Quelle';
+        const meta=document.createElement('div');meta.className='muted';
+        meta.textContent=[hit.authors,hit.year,hit.journal||hit.source].filter(Boolean).join(' · ');
+        const act=document.createElement('div');act.className='fact-source-actions';
+        if(hit.url||hit.doi){
+          const a=document.createElement('a');
+          a.href=hit.url||('https://doi.org/'+hit.doi);
+          a.target='_blank';a.rel='noopener noreferrer';a.textContent='Quelle öffnen ↗';
+          act.append(a);
+        }
+        const citeBtn=document.createElement('button');citeBtn.type='button';citeBtn.textContent='+ In .bib & zitieren';
+        citeBtn.onclick=async()=>{
+          citeBtn.disabled=true;
+          try{
+            const r=await fetch(scoped('/references/add'),{
+              method:'POST',headers:{'Content-Type':'application/json','X-Editor-Action':'add-to-bib'},
+              body:JSON.stringify({type:hit.type||'article',title:hit.title,authors:hit.authors,year:hit.year,journal:hit.journal,doi:hit.doi,url:hit.url}),
+            });
+            const saved=await r.json();
+            if(!r.ok)throw Error(saved.message||'Konnte Quelle nicht hinzufügen.');
+            if(saved.key){
+              const citeTag=` \\cite{${saved.key}}`;
+              if(editor.value===selection.source){
+                const insertPos=Math.max(selection.start,selection.end-1);
+                const charAtEnd=editor.value[selection.end-1];
+                const at=/[.!?]/.test(charAtEnd)?selection.end-1:selection.end;
+                if(shared?.active){
+                  await shared.editMarkup({source:editor.value},{start:at,end:at,text:citeTag});
+                }else{
+                  editor.setRangeText(citeTag,at,at,'end');
+                  editor.dispatchEvent(new Event('input',{bubbles:true}));
+                }
+                selection.source=editor.value;
+              }
+              citeBtn.textContent=`✓ Zitiert (${saved.key})`;
+              hint(`Quelle ${saved.key} in .bib aufgenommen und eingefügt.`);
+            }
+          }catch(err){citeBtn.disabled=false;hint(err.message);}
+        };
+        act.append(citeBtn);
+        row.append(title,meta,act);
+        sec.append(row);
+      }
+      wordingResults.append(sec);
+    }
+
+    wordingStatus.textContent=data.aiUsed
+      ? `Fakten- & Quellenprüfung abgeschlossen (${data.modelLabel||'KI'} + OpenAlex).`
+      : 'Quellenabgleich abgeschlossen (für KI-Tiefenprüfung oben ein Sprachmodell wählen).';
+  }catch(error){
+    if(wordingSelection?.text===selection.text)wordingStatus.textContent=error.message;
+  }
 }
+
 wording.addEventListener('click',async()=>{
   const marked=shared?.currentSelection?.();
   let start=marked?marked.start:editor.selectionStart;
   let end=marked?marked.end:editor.selectionEnd;
   let selection=wordingRange(editor.value,start,end);
   if(!selection){
-    // Auto-select enclosing sentence at cursor if nothing was dragged; skip preamble if cursor is at start.
     const val=editor.value;
     let pos=start;
     const absM=/\\begin\{abstract\}\s*/.exec(val);
@@ -1746,56 +1872,19 @@ wording.addEventListener('click',async()=>{
   }
   if(!selection){hint('Markiere einen Satz oder setze den Cursor in einen Absatz.');return}
   wordingSelection={...selection,source:editor.value};
-  document.querySelector('#wording-original').textContent=selection.text;
-  wordingResult.value='';wordingApply.disabled=true;
-  wordingStatus.textContent='Die Schreibhilfe prüft die Stelle …';
+  document.querySelector('#wording-original').textContent=latexToWordDisplay(selection.text);
   wordingDialog.showModal();
-  try{
-    const response=await fetch('/authoring/generate',{method:'POST',headers:{'Content-Type':'application/json','X-Editor-Action':'generate-selection'},body:JSON.stringify({feature:'wording',model:document.querySelector('#ai-model').value,contextMode:'selection',sourceText:editor.value,selection:{text:selection.text,start:selection.start,end:selection.end},text:wordingPrompt(selection.text)})});
-    const data=await readJsonSafe(response);
-    if(!response.ok)throw Error(modelNotice(data.message,response.status));
-    if(wordingSelection?.text!==selection.text)return;
-    const suggestion=String(data.suggestion||data.answer||'').trim().replace(/^```[a-z]*\n?|\n?```$/gi,'');
-    wordingResult.value=suggestion;
-    wordingApply.disabled=!suggestion;
-    const noteSuffix=data._note?' ('+data._note+')':'';
-    wordingStatus.textContent=suggestion?('Vorschlag steht im Feld. Übernehmen ersetzt nur die markierte Stelle.'+noteSuffix):'Kein Vorschlag. Anderes Modell wählen oder die Stelle kürzer markieren.';
-  }catch(error){
-    if(wordingSelection?.text===selection.text)wordingStatus.textContent=error.message;
-  }
+  await runPassageFactCheck(wordingSelection);
 });
-wordingCopy.addEventListener('click',async()=>{
-  const selection=wordingSelection;
-  try {
-    await navigator.clipboard.writeText(wordingPrompt(selection.text));
-    if(wordingSelection===selection)wordingStatus.textContent='Kopiert. Jetzt in diesen Chat einfügen.';
-  } catch {
-    if(wordingSelection===selection)wordingStatus.textContent='Kopieren nicht möglich. Du kannst die Stelle direkt im Editor kopieren.';
-  }
+document.querySelector('#wording-recheck')?.addEventListener('click',()=>{if(wordingSelection)runPassageFactCheck(wordingSelection);});
+document.querySelector('#wording-to-style')?.addEventListener('click',()=>{
+  const sel=wordingSelection;
+  wordingDialog.close();
+  if(sel&&window.manuscriptRewriteRange)window.manuscriptRewriteRange({start:sel.start,end:sel.end,text:sel.text});
+  else document.getElementById('open-style')?.click();
 });
-wordingResult.addEventListener('input',()=>{wordingApply.disabled=!wordingResult.value.trim()});
 document.querySelector('#wording-cancel').addEventListener('click',()=>wordingDialog.close());
 wordingDialog.addEventListener('close',()=>{wordingSelection=null});
-wordingApply.addEventListener('click',async()=>{
-  const {source,start,end}=wordingSelection;
-  if(editor.value!==source){wordingStatus.textContent='Der Text hat sich geändert. Bitte die Stelle erneut auswählen.';return}
-  const suggestion=wordingResult.value.trim();
-  if(!suggestion || suggestion.startsWith('```')){
-    wordingStatus.textContent='Bitte nur den LaTeX-Text ohne Markdown-Codeblock einfügen.';return;
-  }
-  if(!wordingRange(suggestion,0,suggestion.length)){
-    wordingStatus.textContent='Der Vorschlag darf höchstens einen Absatz umfassen.';return;
-  }
-  wordingDialog.close();
-  if(shared?.active){
-    await shared.editMarkup({source},{start,end,text:suggestion,position:start+suggestion.length});
-  }else{
-    editor.setRangeText(suggestion,start,end,'select');
-    editor.dispatchEvent(new Event('input',{bubbles:true}));
-    editor.focus({preventScroll:true});
-  }
-  hint('Formulierung übernommen.');
-});
 window.addEventListener('beforeunload',e=>{if(!switchingMode&&(dirty||busy)){e.preventDefault();e.returnValue=''}});
 async function save(rebuild=false){
   if(busy || reloading || !revision)return false;
@@ -1963,13 +2052,91 @@ document.querySelector('#word-outline-toggle').onclick=()=>{
   document.querySelector('#word-outline-toggle')?.setAttribute('aria-pressed',String(shown));
   if(shown)renderOutline();
 };
+const CITE_ACCENTS={
+  '"':{a:'ä',e:'ë',i:'ï',o:'ö',u:'ü',y:'ÿ',A:'Ä',E:'Ë',I:'Ï',O:'Ö',U:'Ü',Y:'Ÿ'},
+  "'":{a:'á',c:'ć',e:'é',i:'í',l:'ĺ',n:'ń',o:'ó',r:'ŕ',s:'ś',u:'ú',y:'ý',z:'ź',A:'Á',C:'Ć',E:'É',I:'Í',N:'Ń',O:'Ó',S:'Ś',U:'Ú',Y:'Ý',Z:'Ź'},
+  '`':{a:'à',e:'è',i:'ì',o:'ò',u:'ù',A:'À',E:'È',I:'Ì',O:'Ò',U:'Ù'},
+  '^':{a:'â',c:'ĉ',e:'ê',g:'ĝ',h:'ĥ',i:'î',j:'ĵ',o:'ô',s:'ŝ',u:'û',w:'ŵ',y:'ŷ',A:'Â',E:'Ê',I:'Î',O:'Ô',U:'Û'},
+  '~':{a:'ã',i:'ĩ',n:'ñ',o:'õ',u:'ũ',A:'Ã',N:'Ñ',O:'Õ'},
+  '=':{a:'ā',e:'ē',i:'ī',o:'ō',u:'ū',A:'Ā',E:'Ē',I:'Ī',O:'Ō',U:'Ū'},
+  '.':{c:'ċ',e:'ė',g:'ġ',I:'İ',z:'ż',Z:'Ż'},
+  c:{c:'ç',C:'Ç',s:'ş',S:'Ş',t:'ţ',T:'Ţ'},
+  v:{c:'č',C:'Č',d:'ď',D:'Ď',e:'ě',E:'Ě',n:'ň',N:'Ň',r:'ř',R:'Ř',s:'š',S:'Š',t:'ť',T:'Ť',z:'ž',Z:'Ž'},
+  u:{a:'ă',A:'Ă',g:'ğ',G:'Ğ',u:'ŭ',U:'Ŭ'},
+  H:{o:'ő',O:'Ő',u:'ű',U:'Ű'},
+  r:{a:'å',A:'Å',u:'ů',U:'Ů'},
+  k:{a:'ą',A:'Ą',e:'ę',E:'Ę'},
+};
+const CITE_PARTICLES=new Set(['van','von','der','den','de','del','della','di','da','dos','das','du','la','le','st.','st','al','el','ben','bin','ten','ter']);
+function decodeCitationLatex(val){
+  let out=String(val||'');
+  out=out.replace(/\\(["'`^~=.])\{\\i\}/g,(_,c)=>CITE_ACCENTS[c]?.i||'i');
+  out=out.replace(/\\(["'`^~=.])\\i\b/g,(_,c)=>CITE_ACCENTS[c]?.i||'i');
+  out=out.replace(/\{\\(["'`^~=.])\s*\{?([A-Za-z])\}?\}/g,(_,c,ch)=>CITE_ACCENTS[c]?.[ch]||ch);
+  out=out.replace(/\\(["'`^~=.])\s*\{([A-Za-z])\}/g,(_,c,ch)=>CITE_ACCENTS[c]?.[ch]||ch);
+  out=out.replace(/\\(["'`^~=.])([A-Za-z])/g,(_,c,ch)=>CITE_ACCENTS[c]?.[ch]||ch);
+  out=out.replace(/\{\\([cvuHrk])\s*\{?([A-Za-z])\}?\}/g,(_,c,ch)=>CITE_ACCENTS[c]?.[ch]||ch);
+  out=out.replace(/\\([cvuHrk])\{([A-Za-z])\}/g,(_,c,ch)=>CITE_ACCENTS[c]?.[ch]||ch);
+  out=out.replace(/\\([cvuHrk])\s+([A-Za-z])/g,(_,c,ch)=>CITE_ACCENTS[c]?.[ch]||ch);
+  return out
+    .replace(/\{\\ss\}|\\ss\{\}|\\ss\b/g,'ß')
+    .replace(/\{\\aa\}|\\aa\{\}|\\aa\b/g,'å').replace(/\{\\AA\}|\\AA\{\}|\\AA\b/g,'Å')
+    .replace(/\{\\ae\}|\\ae\{\}|\\ae\b/g,'æ').replace(/\{\\AE\}|\\AE\{\}|\\AE\b/g,'Æ')
+    .replace(/\{\\oe\}|\\oe\{\}|\\oe\b/g,'œ').replace(/\{\\OE\}|\\OE\{\}|\\OE\b/g,'Œ')
+    .replace(/\{\\o\}|\\o\{\}|\\o\b/g,'ø').replace(/\{\\O\}|\\O\{\}|\\O\b/g,'Ø')
+    .replace(/\{\\l\}|\\l\{\}|\\l\b/g,'ł').replace(/\{\\L\}|\\L\{\}|\\L\b/g,'Ł')
+    .replace(/\\(?:textit|textbf|emph|textrm|textsc|textsf|texttt)\{([^{}]*)\}/g,'$1')
+    .replace(/\\([&%$_#])/g,'$1').replace(/~/g,' ').replace(/--+/g,'–')
+    .replace(/[{}]/g,'').replace(/\s+/g,' ').trim();
+}
+function extractCiteSurname(raw){
+  const clean=decodeCitationLatex(raw).trim();
+  if(!clean)return '';
+  if(clean.includes(','))return clean.split(',')[0].trim();
+  if(/\b(?:Commission|Agency|Ministry|Institute|University|Association|Organization|Organisation|Council|Society|Board|Office|Department|IEA|IRENA|IPCC|OECD|WHO|IEEE|ACM|UN|EU|Eurostat)\b/i.test(clean))return clean;
+  const parts=clean.split(/\s+/).filter(Boolean);
+  if(parts.length<=1)return clean;
+  const out=[parts[parts.length-1]];
+  for(let i=parts.length-2;i>=1;i--){
+    if(CITE_PARTICLES.has(parts[i].toLowerCase()))out.unshift(parts[i]);
+    else break;
+  }
+  return out.join(' ');
+}
+function formatCiteAuthors(rawAuthors, style){
+  const raw=String(rawAuthors||'').trim();
+  if(!raw)return '';
+  let list=[];
+  if(/\s+and\s+/i.test(raw))list=raw.split(/\s+and\s+/i).map(s=>s.trim()).filter(Boolean);
+  else if(raw.includes(';'))list=raw.split(';').map(s=>s.trim()).filter(Boolean);
+  else{
+    const cp=raw.split(',').map(s=>s.trim()).filter(Boolean);
+    list=(cp.length>=2&&cp.every(p=>/\s/.test(p)))?cp:[raw];
+  }
+  const names=list.map(extractCiteSurname).filter(Boolean);
+  if(!names.length)return decodeCitationLatex(raw);
+  if(names.length===1)return names[0];
+  if(names.length===2)return style==='chicago'?`${names[0]} and ${names[1]}`:`${names[0]} & ${names[1]}`;
+  if(style==='chicago'&&names.length===3)return `${names[0]}, ${names[1]}, and ${names[2]}`;
+  return `${names[0]} et al.`;
+}
 function citationText(style, keys){
   const forms=globalThis.manuscriptCitations||{};
-  const item=key=>forms[key]||{number:'',authors:'',year:''};
+  const item=key=>{
+    const v=forms[key];
+    if(typeof v==='string')return {number:v,authors:'',year:''};
+    return v||{number:'',authors:'',year:''};
+  };
   if(style==='harvard'||style==='apa'||style==='chicago'){
-    const clean=value=>String(value||'').replace(/\\[a-zA-Z]+\*?(?:\[[^\]]*\])?(?:\{[^}]*\})?/g,'').replace(/[{}\\]/g,'').trim();
-    const parts=keys.map(key=>{const row=item(key);return (clean(row.authors)||key)+(row.year?(style==='chicago'?' ':', ')+row.year:'');});
-    return '('+parts.join(style==='chicago'?'; ':'; ')+')';
+    const parts=keys.map(key=>{
+      const row=item(key);
+      const authors=formatCiteAuthors(row.authors||row.creator||'',style);
+      const year=String(row.year||row.date||'').replace(/[^0-9a-z]/gi,'').slice(0,5);
+      const label=authors||key;
+      if(!year)return label;
+      return style==='chicago'?`${label} ${year}`:`${label}, ${year}`;
+    });
+    return '('+parts.join('; ')+')';
   }
   const used=[];
   document.querySelectorAll('#word-prose .citation-link').forEach(span=>{(span.dataset.keys||'').split(',').forEach(key=>{key=key.trim();if(key&&!used.includes(key))used.push(key);});});
@@ -1979,12 +2146,14 @@ function citationText(style, keys){
 }
 function applyCitationStyle(){
   const style=localStorage.getItem('manuscript.citationStyle')||'ieee';
-  document.querySelector('#cite-style').value=style;
+  const sel=document.querySelector('#cite-style');
+  if(sel)sel.value=style;
   for(const span of document.querySelectorAll('#word-prose .citation-link')){
     const keys=(span.dataset.keys||'').split(',').map(key=>key.trim()).filter(Boolean);
     if(keys.length)span.textContent=citationText(style,keys);
   }
 }
+document.querySelector('#word-prose')?.addEventListener('manuscript-layout-rendered',applyCitationStyle);
 document.querySelector('#cite-style').onchange=event=>{
   localStorage.setItem('manuscript.citationStyle',event.target.value);applyCitationStyle();
 };
@@ -2108,6 +2277,183 @@ let lastReviewPack=null;
 let focusedIssueKey='';
 const issueKeyOf=issue=>issue?`${issue.type}:${issue.start}:${issue.end}`:'';
 
+// Unified reliable jump-to-passage engine (works across Word mode, LaTeX mode, Writing Review & Reviewer #2)
+function findOffsetByQuote(src, quote){
+  const q=String(quote||'').trim();
+  if(!q||q.length<3)return null;
+  let idx=src.indexOf(q);
+  if(idx>=0)return {start:idx,end:idx+q.length};
+  const lowSrc=src.toLowerCase(), lowQ=q.toLowerCase();
+  idx=lowSrc.indexOf(lowQ);
+  if(idx>=0)return {start:idx,end:idx+q.length};
+  const cleanWords=latexToWordDisplay(q).split(/\s+/).filter(w=>w.length>=3);
+  if(cleanWords.length>=2){
+    const anchor=cleanWords.slice(0,5).map(w=>w.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).join('[\\s\\S]{0,40}');
+    const m=new RegExp(anchor,'i').exec(src);
+    if(m)return {start:m.index,end:m.index+m[0].length};
+  }
+  if(cleanWords.length>=1){
+    const w=cleanWords.sort((a,b)=>b.length-a.length)[0];
+    idx=lowSrc.indexOf(w.toLowerCase());
+    if(idx>=0)return {start:idx,end:idx+w.length};
+  }
+  return null;
+}
+
+function pulseWordNode(node){
+  if(!node)return;
+  const target=node.nodeType===1?node:node.parentElement;
+  const block=target?.closest?.('#word-prose p, #word-prose h1, #word-prose h2, #word-prose h3, #word-prose h4, #word-prose li, #word-prose blockquote, #word-prose [data-block]')||target;
+  if(!block)return;
+  block.classList.remove('review-jump-pulse');
+  void block.offsetWidth;
+  block.classList.add('review-jump-pulse');
+  setTimeout(()=>block.classList.remove('review-jump-pulse'),2300);
+}
+
+function jumpWordByPlainQuote(rawQuote,highlightType='style'){
+  const pane=document.querySelector('#word-prose');
+  if(!pane||pane.hidden)return false;
+  const plain=latexToWordDisplay(rawQuote||'').trim();
+  if(!plain||plain.length<2)return false;
+  const needle=plain.toLowerCase();
+  const blocks=[...pane.querySelectorAll('p, h1, h2, h3, h4, li, blockquote, figcaption, caption, td, th, [data-block]')];
+  let bestEl=null;
+  for(const b of blocks){
+    const txt=(b.innerText||b.textContent||'').replace(/\s+/g,' ').trim().toLowerCase();
+    if(txt&&txt.includes(needle)){bestEl=b;break;}
+  }
+  if(!bestEl){
+    const shortNeedle=plain.split(/\s+/).slice(0,5).join(' ').toLowerCase();
+    if(shortNeedle.length>=4){
+      bestEl=blocks.find(b=>(b.innerText||b.textContent||'').replace(/\s+/g,' ').toLowerCase().includes(shortNeedle))||null;
+    }
+  }
+  if(!bestEl)return false;
+  const walker=document.createTreeWalker(bestEl,NodeFilter.SHOW_TEXT);
+  let node,foundRange=null;
+  const token=plain.split(/\s+/)[0]?.toLowerCase()||needle;
+  while((node=walker.nextNode())){
+    const val=node.nodeValue||'';
+    const low=val.toLowerCase();
+    let idx=low.indexOf(needle);
+    let len=needle.length;
+    if(idx<0&&token.length>=3){idx=low.indexOf(token);len=Math.min(val.length-idx,Math.max(token.length,plain.length));}
+    if(idx>=0){
+      const r=document.createRange();
+      r.setStart(node,idx);
+      r.setEnd(node,Math.min(val.length,idx+len));
+      foundRange=r;
+      break;
+    }
+  }
+  const rect=(foundRange||bestEl).getBoundingClientRect();
+  const scRect=pane.getBoundingClientRect();
+  const nextTop=Math.max(0,pane.scrollTop+(rect.top-scRect.top)-pane.clientHeight*0.32);
+  try{pane.scrollTo({top:nextTop,behavior:'smooth'});}catch{pane.scrollTop=nextTop;}
+  if(foundRange){
+    try{
+      pane.focus({preventScroll:true});
+      const sel=window.getSelection();sel.removeAllRanges();sel.addRange(foundRange);
+      if(globalThis.CSS?.highlights&&globalThis.Highlight){
+        const safeType=['spelling','grammar','style','clarity','consistency'].includes(highlightType)?highlightType:'style';
+        CSS.highlights.set('manuscript-active-'+safeType,new Highlight(foundRange.cloneRange()));
+      }
+    }catch{}
+  }
+  pulseWordNode(bestEl);
+  return true;
+}
+
+window.manuscriptJumpToRange=function(start,end,type='style',fallbackQuote=''){
+  // Close any open modal dialogs and exit SI view so the target passage is immediately visible
+  document.querySelectorAll('dialog[open]').forEach(d=>{try{d.close();}catch{}});
+  if(document.body.classList.contains('si-mode'))window.manuscriptSetSiMode?.(false);
+  const src=editor.value||'';
+  let s=typeof start==='number'&&start>=0?start:-1;
+  let e=typeof end==='number'&&end>s?end:s;
+  if(s<0||s>=src.length){
+    const located=findOffsetByQuote(src,fallbackQuote);
+    if(located){s=located.start;e=located.end;}
+  }
+  const quoteText=fallbackQuote||(s>=0&&e>s?src.slice(s,e):'');
+  if(shared?.active){
+    if(s>=0&&e>s){
+      const ok=shared.focusRange(s,e,true,type||'style');
+      if(ok){
+        const selNode=window.getSelection()?.anchorNode;
+        pulseWordNode(selNode);
+        return true;
+      }
+    }
+    if(jumpWordByPlainQuote(quoteText,type))return true;
+    if(s>=0){shared.revealOffset?.(s);return true;}
+    return false;
+  }
+  if(s<0)return false;
+  e=Math.min(src.length,Math.max(s+1,e));
+  editor.focus({preventScroll:true});
+  editor.setSelectionRange(s,e);
+  // Accurate wrapped-line pixel measurement via offscreen mirror
+  try{
+    const m=document.createElement('div');
+    const cs=getComputedStyle(editor);
+    Object.assign(m.style,{position:'fixed',visibility:'hidden',left:'-10000px',top:'0',width:editor.clientWidth+'px',font:cs.font,lineHeight:cs.lineHeight,letterSpacing:cs.letterSpacing,padding:cs.padding,tabSize:cs.tabSize,whiteSpace:'pre-wrap',overflowWrap:'break-word',boxSizing:'border-box'});
+    m.textContent=src.slice(0,s);
+    const marker=document.createElement('span');marker.textContent='\u200b';
+    m.append(marker);
+    document.body.append(m);
+    const targetY=marker.offsetTop;
+    m.remove();
+    const nextTop=Math.max(0,targetY-editor.clientHeight*0.32);
+    try{editor.scrollTo({top:nextTop,behavior:'smooth'});}catch{editor.scrollTop=nextTop;}
+  }catch{
+    const line=src.slice(0,s).split('\n').length;
+    const lh=parseFloat(getComputedStyle(editor).lineHeight)||20;
+    editor.scrollTop=Math.max(0,line*lh-editor.clientHeight*0.32);
+  }
+  return true;
+};
+
+let reviewDialectPref=localStorage.getItem('manuscript.englishDialect')||'en-US';
+function openDictionaryManagerModal(){
+  document.getElementById('ws-dict-modal')?.remove();
+  const dlg=document.createElement('dialog');
+  dlg.id='ws-dict-modal';dlg.className='ws-modal';
+  const render=()=>{
+    const words=window.manuscriptReview?.getDictionary?.()||[];
+    dlg.replaceChildren();
+    const head=document.createElement('div');head.className='ws-modal-head';
+    const h2=document.createElement('h2');h2.textContent=`Persönliches Wörterbuch (${words.length})`;
+    const close=document.createElement('button');close.type='button';close.className='quiet';close.textContent='Schließen';close.onclick=()=>dlg.close();
+    head.append(h2,close);
+    const note=document.createElement('p');note.className='muted';note.textContent='Diese Wörter gelten dauerhaft und projektübergreifend für alle Manuskripte.';
+    const addRow=document.createElement('div');addRow.className='tools';addRow.style.margin='8px 0';
+    const input=document.createElement('input');input.type='text';input.placeholder='Fachbegriff oder Eigenname hinzufügen …';input.style.flex='1';
+    const addBtn=document.createElement('button');addBtn.type='button';addBtn.className='primary';addBtn.textContent='+ Hinzufügen';
+    addBtn.onclick=async()=>{if(!input.value.trim())return;await window.manuscriptReview?.addToDictionary?.(input.value.trim());input.value='';render();};
+    addRow.append(input,addBtn);
+    const list=document.createElement('div');list.style.display='flex';list.style.flexWrap='wrap';list.style.gap='6px';list.style.marginTop='10px';
+    if(!words.length){
+      const p=document.createElement('p');p.className='muted';p.textContent='Noch keine eigenen Wörter gespeichert.';list.append(p);
+    }else{
+      for(const w of words){
+        const chip=document.createElement('span');
+        chip.style.cssText='display:inline-flex;align-items:center;gap:6px;padding:3px 8px;border:1px solid var(--border,#d2dbd8);border-radius:4px;font-size:12px;background:var(--surface,#fff)';
+        const lbl=document.createElement('span');lbl.textContent=w;
+        const del=document.createElement('button');del.type='button';del.textContent='×';del.title='Aus Wörterbuch entfernen';del.style.cssText='border:0;background:transparent;padding:0 2px;cursor:pointer;min-height:0;font-weight:700';
+        del.onclick=async()=>{await window.manuscriptReview?.removeFromDictionary?.(w);render();};
+        chip.append(lbl,del);list.append(chip);
+      }
+    }
+    dlg.append(head,note,addRow,list);
+  };
+  dlg.addEventListener('close',()=>dlg.remove());
+  document.body.append(dlg);
+  render();
+  dlg.showModal();
+}
+
 function renderReviewDock(pack,ensureIssue=null){
   const rawIssues=Array.isArray(pack)?pack:(pack?.issues||[]);
   const source=Array.isArray(pack)?editor.value:(pack?.source||editor.value);
@@ -2129,7 +2475,16 @@ function renderReviewDock(pack,ensureIssue=null){
   }
   const running=Boolean(pack?.running);
   const on=document.querySelector('#spelling').getAttribute('aria-pressed')==='true';
-  const variantCards=[...reviewDock.querySelectorAll('[data-variant-card="1"]')];
+  // Keep variant cards deduplicated and ONLY show them when no filter or 'style' filter is active
+  const seenVariants=new Set();
+  const variantCards=(!reviewFilter||reviewFilter==='style')
+    ?[...reviewDock.querySelectorAll('[data-variant-card="1"]')].filter(n=>{
+      const key=(n.textContent||'').replace(/\s+/g,' ').trim().slice(0,90).toLowerCase();
+      if(!key||seenVariants.has(key))return false;
+      seenVariants.add(key);
+      return true;
+    })
+    :[];
   const filtered=reviewFilter?issues.filter(i=>i.type===reviewFilter):issues;
   const maxShow=reviewFilter?Math.max(filtered.length,150):60;
   let visible=filtered.slice(0,maxShow);
@@ -2143,10 +2498,40 @@ function renderReviewDock(pack,ensureIssue=null){
   reviewDock.hidden=!variantCards.length&&(reviewClosed||!on||(!issues.length&&!running));
   reviewDock.replaceChildren();
   const head=document.createElement('div');head.className='reply-bar';
-  const title=document.createElement('strong');title.textContent='Schreibvorschläge';
+  const title=document.createElement('strong');
+  const activeMeta=reviewFilter?REVIEW_CATEGORY_META[reviewFilter]:null;
+  title.textContent=activeMeta?`Schreibvorschläge · ${activeMeta.label} (${filtered.length})`:`Schreibvorschläge (${issues.length})`;
   const close=document.createElement('button');close.type='button';close.textContent='Schließen';
   close.onclick=()=>{reviewClosed=true;reviewDock.hidden=true;};
-  head.append(title,close);reviewDock.append(head,...variantCards);
+  head.append(title,close);
+
+  // Dialect auto-fix bar (US ↔ UK English) + Project-wide Dictionary manager
+  const dialectBar=document.createElement('div');dialectBar.className='review-dialect-bar';
+  const dialectSel=document.createElement('select');dialectSel.setAttribute('aria-label','Englische Sprachvariante');
+  dialectSel.innerHTML='<option value="en-US">American English (US)</option><option value="en-GB">British English (UK)</option>';
+  dialectSel.value=reviewDialectPref;
+  dialectSel.onchange=()=>{reviewDialectPref=dialectSel.value;localStorage.setItem('manuscript.englishDialect',reviewDialectPref);};
+  const applyDialectBtn=document.createElement('button');applyDialectBtn.type='button';applyDialectBtn.className='primary';
+  applyDialectBtn.textContent='Alle angleichen';
+  applyDialectBtn.title='Alle britischen/amerikanischen Schreibweisen im gesamten Manuskript automatisch vereinheitlichen (LaTeX-Befehle bleiben unberührt)';
+  applyDialectBtn.onclick=async()=>{
+    try{
+      const mod=await import('/writing/style_rules.mjs');
+      const res=mod.convertEnglishDialect(editor.value,reviewDialectPref);
+      if(!res.changes){hint(`Alle Schreibweisen entsprechen bereits ${reviewDialectPref==='en-US'?'American English':'British English'}.`);return;}
+      if(shared?.active){await shared.patchSource(res.text);}else{editor.value=res.text;editor.dispatchEvent(new Event('input',{bubbles:true}));}
+      hint(`${res.changes} Schreibweise(n) auf ${reviewDialectPref==='en-US'?'American English':'British English'} vereinheitlicht (${res.examples.slice(0,3).join(', ')}).`);
+      window.manuscriptReview?.schedule?.();
+    }catch(err){hint('Sprachabgleich fehlgeschlagen: '+(err?.message||''));}
+  };
+  const dictCount=(window.manuscriptReview?.getDictionary?.()||[]).length;
+  const dictBtn=document.createElement('button');dictBtn.type='button';
+  dictBtn.textContent=`Wörterbuch (${dictCount})`;
+  dictBtn.title='Projektübergreifendes Wörterbuch verwalten';
+  dictBtn.onclick=openDictionaryManagerModal;
+  dialectBar.append(dialectSel,applyDialectBtn,dictBtn);
+
+  reviewDock.append(head,dialectBar,...variantCards);
   if(running&&!issues.length){
     const info=document.createElement('p');info.className='muted';info.textContent='Schreibprüfung analysiert Rechtschreibung, Grammatik, Stil, Klarheit und Konsistenz …';
     reviewDock.append(info);
@@ -2190,7 +2575,7 @@ function renderReviewDock(pack,ensureIssue=null){
         if(window.manuscriptRewriteRange){
           window.manuscriptRewriteRange({start:issue.start,end:issue.end,text:source.slice(issue.start,issue.end)});
         }else{
-          selectLine(issue.start,issue.end);
+          window.manuscriptJumpToRange(issue.start,issue.end,issue.type,originalRaw);
           document.getElementById('open-style')?.click();
         }
       };
@@ -2209,10 +2594,27 @@ function renderReviewDock(pack,ensureIssue=null){
       tools.append(apply);
     }
     const look=document.createElement('button');look.type='button';look.textContent='Zeigen';
-    look.onclick=()=>{focusedIssueKey=key;reviewDock.querySelectorAll('.card.now').forEach(c=>c.classList.remove('now'));card.classList.add('now');window.manuscriptReview?.reveal(issue);};
+    look.onclick=()=>{
+      focusedIssueKey=key;
+      reviewDock.querySelectorAll('.card.now').forEach(c=>c.classList.remove('now'));
+      card.classList.add('now');
+      window.manuscriptJumpToRange(issue.start,issue.end,issue.type,originalRaw);
+    };
     const ignore=document.createElement('button');ignore.type='button';ignore.textContent='Ignorieren';
     ignore.onclick=()=>window.manuscriptReview?.dismiss?.(issue);
-    tools.append(look,ignore);card.append(headerRow,text,why,tools);reviewDock.append(card);
+    tools.append(look,ignore);
+    // Add "+ Wörterbuch" button directly next to Ignorieren for spelling & single-word issues
+    const singleToken=originalWord.replace(/[.,;:!?()[\]{}"'«»„“‚‘]/g,'').trim();
+    if((issue.type==='spelling'||(!issue.sentenceLevel&&singleToken&&!/\s/.test(singleToken)))&&singleToken.length>=2){
+      const addDict=document.createElement('button');addDict.type='button';addDict.textContent='+ Wörterbuch';
+      addDict.title=`„${singleToken}“ dauerhaft und projektübergreifend ins Wörterbuch aufnehmen`;
+      addDict.onclick=async()=>{
+        await window.manuscriptReview?.addToDictionary?.(singleToken);
+        hint(`„${singleToken}“ wurde projektübergreifend ins Wörterbuch aufgenommen.`);
+      };
+      tools.append(addDict);
+    }
+    card.append(headerRow,text,why,tools);reviewDock.append(card);
   }
   if(filtered.length>visible.length){
     const more=document.createElement('p');more.textContent='Weitere '+(filtered.length-visible.length)+' Vorschläge stehen als Markierung im Text.';
@@ -2763,7 +3165,7 @@ editor.addEventListener('input',()=>{
 });
 async function loadModels(){
   const select=document.querySelector('#ai-model'),note=document.querySelector('#ai-model-note');
-  const prev=select.value;
+  const prev=localStorage.getItem('manuscript.centralAiModel')||select.value;
   try{
     const data=await readJsonSafe(await fetch('/authoring/capabilities',{cache:'no-store'}));
     localLangs=data.translations||localLangs;
@@ -2780,6 +3182,7 @@ async function loadModels(){
       }else{
         select.value=readyModels[0].id;
       }
+      localStorage.setItem('manuscript.centralAiModel',select.value);
       select.disabled=false;
     }else{
       const opt=new Option('Kein Modell verbunden – „Verbindungen“ öffnen','');
@@ -2990,7 +3393,7 @@ document.querySelector('#ai-chat-send').onclick=async()=>{
       headers:{'Content-Type':'application/json','X-Editor-Action':'generate-selection'},
       body:JSON.stringify({
         feature,
-        model:document.querySelector('#ai-model').value,
+        model:window.manuscriptAiModel?.get?.()||document.querySelector('#ai-model').value,
         useGoogleSearch,
         contextMode,
         question,
@@ -3006,9 +3409,10 @@ document.querySelector('#ai-chat-send').onclick=async()=>{
     });
     const data=await readJsonSafe(response);
     pending.remove();
-    if(!response.ok)throw Error(modelNotice(data.message||data.error,response.status));
-    const answer=typeof data==='string'?data:(data.answer||data.text||data.suggestion||data.note||'');
-    if(!String(answer).trim())throw Error('Das Modell hat keine Antwort geliefert. Bitte kurz erneut versuchen oder unter „Verbindungen“ ein aktives Modell wählen.');
+    if(!response.ok)throw Error(modelNotice(data?.message||data?.error,response.status));
+    const rawAns=typeof data==='string'?data:(data?.answer||data?.text||data?.suggestion||data?.note||'');
+    const answer=(rawAns&&!/^(?:null|undefined)$/i.test(String(rawAns).trim()))?String(rawAns).trim():'';
+    if(!answer)throw Error('Das Modell hat keine gültige Antwort geliefert. Bitte ein anderes Modell im oberen Modellwähler probieren.');
     chatTurns.push({role:'Modell',text:answer});
     chatLine(answer,'reply');
 

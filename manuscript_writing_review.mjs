@@ -19,6 +19,23 @@ export function installWritingReview({editor,toggle,canvas,popup,project=()=>'',
     schedule();
   };
   const dismissKey=()=>'manuscript.review.dismissed:'+project();
+  const DICT_CACHE_KEY='manuscript.userDictionary.v1';
+  let userDict=new Set((()=>{try{return (JSON.parse(localStorage.getItem(DICT_CACHE_KEY)||'[]')||[]).map(w=>String(w).trim().toLowerCase()).filter(Boolean);}catch{return [];}})());
+  let userDictList=[...userDict];
+  const syncDictCache=(words)=>{
+    userDictList=(Array.isArray(words)?words:[]).map(w=>String(w).trim()).filter(Boolean);
+    userDict=new Set(userDictList.map(w=>w.toLowerCase()));
+    try{localStorage.setItem(DICT_CACHE_KEY,JSON.stringify(userDictList));}catch{}
+  };
+  fetch('/api/dictionary',{cache:'no-store'}).then(r=>r.ok?r.json():null).then(d=>{
+    if(d?.ok&&Array.isArray(d.words)){syncDictCache(d.words);if(enabled)schedule();}
+  }).catch(()=>{});
+  const normalizeWordToken=w=>String(w||'').replace(/[.,;:!?()[\]{}"'«»„“‚‘]/g,'').trim();
+  const isInDictionary=(source,issue)=>{
+    if(!issue||issue.type!=='spelling')return false;
+    const tok=normalizeWordToken(source.slice(issue.start,issue.end)).toLowerCase();
+    return Boolean(tok&&userDict.has(tok));
+  };
   const signature=(source,issue)=>JSON.stringify([issue.type,issue.message,source.slice(Math.max(0,issue.start-30),issue.end+30)]);
   function dismissed(){try{return new Set(JSON.parse(localStorage.getItem(dismissKey())||'[]'));}catch{return new Set();}}
   const selections=new Map();
@@ -127,7 +144,7 @@ export function installWritingReview({editor,toggle,canvas,popup,project=()=>'',
     }
     checkedSource=editor.value;
     const hidden=dismissed();
-    issues=data.issues.filter(issue=>appearance[issue.type] && !hidden.has(signature(checkedSource,issue)) && issue.start>=0 &&
+    issues=data.issues.filter(issue=>appearance[issue.type] && !hidden.has(signature(checkedSource,issue)) && !isInDictionary(checkedSource,issue) && issue.start>=0 &&
       issue.end<=checkedSource.length && issue.start<issue.end);
     const totals={spelling:0,grammar:0,style:0,clarity:0,consistency:0};
     for(const issue of issues)if(totals[issue.type]!=null)totals[issue.type]++;
@@ -156,13 +173,18 @@ export function installWritingReview({editor,toggle,canvas,popup,project=()=>'',
     if(!issue)return;
     currentIssue=issue;
     closePopup();
+    const quote=checkedSource?checkedSource.slice(issue.start,issue.end):editor.value.slice(issue.start,issue.end);
+    if(window.manuscriptJumpToRange){
+      window.manuscriptJumpToRange(issue.start,issue.end,issue.type||'style',quote);
+      requestRedraw();
+      return;
+    }
     if(rich()?.active){
       rich().focusRange(issue.start,issue.end,true,issue.type||'style');
       return;
     }
     editor.focus({preventScroll:true});
     editor.setSelectionRange(issue.start,issue.end);
-    // Smoothly scroll source editor to upper-middle (~32% from top) instead of jumping harshly to the top edge
     const line=editor.value.slice(0,issue.start).split('\n').length;
     const lh=parseFloat(getComputedStyle(editor).lineHeight)||20;
     const targetTop=Math.max(0,line*lh - editor.clientHeight*0.32);
@@ -315,7 +337,35 @@ export function installWritingReview({editor,toggle,canvas,popup,project=()=>'',
     const ignored=dismissed();
     ignored.add(signature(checkedSource,issue));
     try{localStorage.setItem(dismissKey(),JSON.stringify([...ignored]));}catch{return;}
-    schedule();
+    const remaining=issues.filter(i=>i!==issue);
+    handleResult({data:{id,issues:remaining}});
   }
-  return {schedule,inspect,redraw:requestRedraw,reveal,dismiss,applyReplacement,setCategoryFilter,focusIssueInSidebar,isPublicLanguageTool,setPublicLanguageTool,current:()=>issues.slice()};
+  async function addToDictionary(rawWord){
+    const clean=normalizeWordToken(rawWord);
+    if(!clean||clean.length<2)return false;
+    userDict.add(clean.toLowerCase());
+    if(!userDictList.some(w=>w.toLowerCase()===clean.toLowerCase()))userDictList.push(clean);
+    syncDictCache(userDictList);
+    try{
+      const res=await fetch('/api/dictionary',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({word:clean})});
+      const d=await res.json().catch(()=>({}));
+      if(d?.ok&&Array.isArray(d.words))syncDictCache(d.words);
+    }catch{}
+    const remaining=issues.filter(i=>!isInDictionary(checkedSource||editor.value,i));
+    handleResult({data:{id,issues:remaining}});
+    return true;
+  }
+  async function removeFromDictionary(rawWord){
+    const clean=normalizeWordToken(rawWord);
+    if(!clean)return false;
+    syncDictCache(userDictList.filter(w=>w.toLowerCase()!==clean.toLowerCase()));
+    try{
+      const res=await fetch('/api/dictionary/'+encodeURIComponent(clean),{method:'DELETE'});
+      const d=await res.json().catch(()=>({}));
+      if(d?.ok&&Array.isArray(d.words))syncDictCache(d.words);
+    }catch{}
+    schedule();
+    return true;
+  }
+  return {schedule,inspect,redraw:requestRedraw,reveal,dismiss,addToDictionary,removeFromDictionary,getDictionary:()=>userDictList.slice(),applyReplacement,setCategoryFilter,focusIssueInSidebar,isPublicLanguageTool,setPublicLanguageTool,current:()=>issues.slice()};
 }

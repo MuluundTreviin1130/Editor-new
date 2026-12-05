@@ -1,0 +1,349 @@
+[
+  {
+    "ordner": "Elsevier-CAS",
+    "einstieg": "Elsevier-CAS/cas-sc-template.tex",
+    "arbeitsverzeichnis": "Elsevier-CAS",
+    "compiler": "pdflatex",
+    "bibliografie": "BibTeX",
+    "status": "PDF erzeugt",
+    "detail": ""
+  },
+  {
+    "ordner": "Elsevier-CAS",
+    "einstieg": "Elsevier-CAS/cas-dc-template.tex",
+    "arbeitsverzeichnis": "Elsevier-CAS",
+    "compiler": "pdflatex",
+    "bibliografie": "BibTeX",
+    "status": "PDF erzeugt",
+    "detail": ""
+  },
+  {
+    "ordner": "Elsevier-elsarticle",
+    "einstieg": "Elsevier-elsarticle/elsarticle-template-num.tex",
+    "arbeitsverzeichnis": "Elsevier-elsarticle",
+    "compiler": "pdflatex",
+    "bibliografie": "—",
+    "status": "PDF erzeugt",
+    "detail": ""
+  },
+  {
+    "ordner": "Elsevier-elsarticle",
+    "einstieg": "Elsevier-elsarticle/elsarticle-template-num-names.tex",
+    "arbeitsverzeichnis": "Elsevier-elsarticle",
+    "compiler": "pdflatex",
+    "bibliografie": "—",
+    "status": "PDF erzeugt",
+    "detail": ""
+  },
+  {
+    "ordner": "Elsevier-elsarticle",
+    "einstieg": "Elsevier-elsarticle/elsarticle-template-harv.tex",
+    "arbeitsverzeichnis": "Elsevier-elsarticle",
+    "compiler": "pdflatex",
+    "bibliografie": "—",
+    "status": "PDF erzeugt",
+    "detail": ""
+  },
+  {
+    "ordner": "IEEE",
+    "einstieg": "IEEE/bare_jrnl.tex",
+    "arbeitsverzeichnis": "IEEE",
+    "compiler": "pdflatex",
+    "bibliografie": "—",
+    "status": "PDF erzeugt",
+    "detail": ""
+  },
+  {
+    "ordner": "IEEE",
+    "einstieg": "IEEE/bare_conf.tex",
+    "arbeitsverzeichnis": "IEEE",
+    "compiler": "pdflatex",
+    "bibliografie": "—",
+    "status": "PDF erzeugt",
+    "detail": ""
+  },
+  {
+    "ordner": "IEEE",
+    "einstieg": "IEEE/bare_jrnl_compsoc.tex",
+    "arbeitsverzeichnis": "IEEE",
+    "compiler": "pdflatex",
+    "bibliografie": "—",
+    "status": "PDF erzeugt",
+    "detail": ""
+  },
+  {
+    "ordner": "IEEE",
+    "einstieg": "IEEE/bare_conf_compsoc.tex",
+    "arbeitsverzeichnis": "IEEE",
+    "compiler": "pdflatex",
+    "bibliografie": "—",
+    "status": "PDF erzeugt",
+    "detail": ""
+  },
+  {
+    "ordner": "IEEE",
+    "einstieg": "IEEE/bare_jrnl_comsoc.tex",
+    "arbeitsverzeichnis": "IEEE",
+    "compiler": "pdflatex",
+    "bibliografie": "—",
+    "status": "PDF erzeugt",
+    "detail": ""
+  },
+  {
+    "ordner": "IEEE",
+    "einstieg": "IEEE/bare_jrnl_transmag.tex",
+    "arbeitsverzeichnis": "IEEE",
+    "compiler": "pdflatex",
+    "bibliografie": "—",
+    "status": "PDF erzeugt",
+    "detail": ""
+  },
+  {
+    "ordner": "ACM",
+    "einstieg": "ACM/samples/sigconf.tex",
+    "arbeitsverzeichnis": "ACM/samples",
+    "compiler": "pdflatex",
+    "bibliografie": "—",
+    "status": "Compilerfehler",
+    "detail": "latex-lab-testphase-block.sty:169: Undefined control sequence."
+  },
+  {
+    "ordner": "ACM",
+    "einstieg": "ACM/samples/acmmanuscript.tex",
+    "arbeitsverzeichnis": "ACM/samples",
+    "compiler": "pdflatex",
+    "bibliografie": "—",
+    "status": "Compilerfehler",
+    "detail": "latex-lab-testphase-block.sty:169: Undefined control sequence."
+  },
+  {
+    "ordner": "ACM",
+    "einstieg": "ACM/samples/acmsmall.tex",
+    "arbeitsverzeichnis": "ACM/samples",
+    "compiler": "pdflatex",
+    "bibliografie": "—",
+    "status": "Compilerfehler",
+    "detail": "latex-lab-testphase-block.sty:169: Undefined control sequence."
+  },
+  {
+    "ordner": "ACM",
+    "einstieg": "ACM/samples/acmsmall-submission.tex",
+    "arbeitsverzeichnis": "ACM/samples",
+    "compiler": "pdflatex",
+    "bibliografie": "—",
+    "status": "Compilerfehler",
+    "detail": "latex-lab-testphase-block.sty:169: Undefined control sequence."
+  },
+  {
+    "ordner": "REVTeX",
+    "einstieg": "REVTeX/sample/aps/apstemplate.tex",
+    "arbeitsverzeichnis": "REVTeX/sample/aps",
+    "compiler": "pdflatex",
+    "bibliografie": "BibTeX",
+    "status": "PDF erzeugt",
+    "detail": ""
+  },
+  {
+    "ordner": "REVTeX",
+    "einstieg": "REVTeX/sample/aip/aiptemplate.tex",
+    "arbeitsverzeichnis": "REVTeX/sample/aip",
+    "compiler": "pdflatex",
+    "bibliografie": "BibTeX",
+    "status": "PDF erzeugt",
+    "detail": ""
+  },
+  {
+    "ordner": "REVTeX",
+    "einstieg": "REVTeX/sample/aapm/aapmtemplate.tex",
+    "arbeitsverzeichnis": "REVTeX/sample/aapm",
+    "compiler": "pdflatex",
+    "bibliografie": "—",
+    "status": "Compilerfehler",
+    "detail": "aapmtemplate.tex:58: You can't use `\\unskip' in vertical mode.",
+    "hinweis": "Historisches REVTeX-Beispiel. Für Medical Physics das vom Journal verlinkte Paket Medical-Physics-offiziell wählen."
+  },
+  {
+    "ordner": "REVTeX",
+    "einstieg": "REVTeX/sample/sor/sortemplate.tex",
+    "arbeitsverzeichnis": "REVTeX/sample/sor",
+    "compiler": "pdflatex",
+    "bibliografie": "BibTeX",
+    "status": "Compilerfehler",
+    "detail": "I couldn't open style file sornum4-2.bst"
+  },
+  {
+    "ordner": "ACS",
+    "einstieg": "ACS/achemso-demo.tex",
+    "arbeitsverzeichnis": "ACS",
+    "compiler": "pdflatex",
+    "bibliografie": "BibTeX",
+    "status": "PDF erzeugt",
+    "detail": ""
+  },
+  {
+    "ordner": "AAS-7.0.1",
+    "einstieg": "AAS-7.0.1/aastex701-sample.tex",
+    "arbeitsverzeichnis": "AAS-7.0.1",
+    "compiler": "pdflatex",
+    "bibliografie": "BibTeX",
+    "status": "PDF erzeugt",
+    "detail": "Warnungen im letzten Lauf, siehe Compilerprotokoll"
+  },
+  {
+    "ordner": "AAS-7.0.2",
+    "einstieg": "AAS-7.0.2/sample702.tex",
+    "arbeitsverzeichnis": "AAS-7.0.2",
+    "compiler": "pdflatex",
+    "bibliografie": "BibTeX",
+    "status": "PDF erzeugt",
+    "detail": "Warnungen im letzten Lauf, siehe Compilerprotokoll"
+  },
+  {
+    "ordner": "OUP",
+    "einstieg": "OUP/oup-authoring-template.tex",
+    "arbeitsverzeichnis": "OUP",
+    "compiler": "pdflatex",
+    "bibliografie": "—",
+    "status": "PDF erzeugt",
+    "detail": "Warnungen im letzten Lauf, siehe Compilerprotokoll"
+  },
+  {
+    "ordner": "PLOS-ONE",
+    "einstieg": "PLOS-ONE/plos_latex_template.tex",
+    "arbeitsverzeichnis": "PLOS-ONE",
+    "compiler": "pdflatex",
+    "bibliografie": "BibTeX",
+    "status": "PDF erzeugt",
+    "detail": ""
+  },
+  {
+    "ordner": "ACL",
+    "einstieg": "ACL/acl_latex.tex",
+    "arbeitsverzeichnis": "ACL",
+    "compiler": "pdflatex",
+    "bibliografie": "BibTeX",
+    "status": "PDF erzeugt",
+    "detail": ""
+  },
+  {
+    "ordner": "ACL",
+    "einstieg": "ACL/acl_lualatex.tex",
+    "arbeitsverzeichnis": "ACL",
+    "compiler": "lualatex",
+    "bibliografie": "—",
+    "status": "Compilerlauf nicht abgeschlossen",
+    "detail": "Zeitlimit im Compilerlauf"
+  },
+  {
+    "ordner": "ICML-2026",
+    "einstieg": "ICML-2026/example_paper.tex",
+    "arbeitsverzeichnis": "ICML-2026",
+    "compiler": "pdflatex",
+    "bibliografie": "BibTeX",
+    "status": "PDF erzeugt",
+    "detail": ""
+  },
+  {
+    "ordner": "UAI-2026",
+    "einstieg": "UAI-2026/uai2026-template.tex",
+    "arbeitsverzeichnis": "UAI-2026",
+    "compiler": "pdflatex",
+    "bibliografie": "BibTeX",
+    "status": "PDF erzeugt",
+    "detail": ""
+  },
+  {
+    "ordner": "COLT-2026",
+    "einstieg": "COLT-2026/colt2026-sample.tex",
+    "arbeitsverzeichnis": "COLT-2026",
+    "compiler": "pdflatex",
+    "bibliografie": "—",
+    "status": "PDF erzeugt",
+    "detail": ""
+  },
+  {
+    "ordner": "RSS-2026",
+    "einstieg": "RSS-2026/paper_template.tex",
+    "arbeitsverzeichnis": "RSS-2026",
+    "compiler": "pdflatex",
+    "bibliografie": "BibTeX",
+    "status": "PDF erzeugt",
+    "detail": ""
+  },
+  {
+    "ordner": "PVLDB",
+    "einstieg": "PVLDB/main.tex",
+    "arbeitsverzeichnis": "PVLDB",
+    "compiler": "pdflatex",
+    "bibliografie": "BibTeX",
+    "status": "PDF erzeugt",
+    "detail": ""
+  },
+  {
+    "ordner": "USENIX",
+    "einstieg": "USENIX/USENIX-2019-v3.2.tex",
+    "arbeitsverzeichnis": "USENIX",
+    "compiler": "pdflatex",
+    "bibliografie": "BibTeX",
+    "status": "PDF erzeugt",
+    "detail": ""
+  },
+  {
+    "ordner": "MDPI",
+    "einstieg": "MDPI/template.tex",
+    "arbeitsverzeichnis": "MDPI",
+    "compiler": "pdflatex",
+    "bibliografie": "—",
+    "status": "PDF erzeugt",
+    "detail": ""
+  },
+  {
+    "ordner": "Springer-Nature",
+    "einstieg": "Springer-Nature/sn-article.tex",
+    "arbeitsverzeichnis": "Springer-Nature",
+    "compiler": "pdflatex",
+    "bibliografie": "BibTeX",
+    "status": "PDF erzeugt",
+    "detail": "Warnungen im letzten Lauf, siehe Compilerprotokoll"
+  },
+  {
+    "ordner": "Springer-Nature",
+    "einstieg": "Springer-Nature/sn-article-nature-portfolio.tex",
+    "arbeitsverzeichnis": "Springer-Nature",
+    "compiler": "pdflatex",
+    "bibliografie": "BibTeX",
+    "status": "PDF erzeugt",
+    "detail": "Warnungen im letzten Lauf, siehe Compilerprotokoll"
+  },
+  {
+    "ordner": "Springer-LNCS",
+    "einstieg": "Springer-LNCS/samplepaper.tex",
+    "arbeitsverzeichnis": "Springer-LNCS",
+    "compiler": "pdflatex",
+    "bibliografie": "—",
+    "status": "PDF erzeugt",
+    "detail": ""
+  },
+  {
+    "ordner": "Wiley-NJD-v5",
+    "einstieg": "Wiley-NJD-v5/wileyNJDv5_AMA.tex",
+    "arbeitsverzeichnis": "Wiley-NJD-v5",
+    "compiler": "xelatex",
+    "bibliografie": "—",
+    "status": "Compilerfehler",
+    "detail": "WileyNJDv5.cls:356: Undefined control sequence. Tectonic mit LaTeX 2021 erzeugt ein PDF, meldet aber fehlende Schriftzeichen. Kein bestandener Test."
+  },
+  {
+    "ordner": "Medical-Physics-offiziell",
+    "einstieg": "Medical-Physics-offiziell/latex_template_MedPhys_2021.tex",
+    "arbeitsverzeichnis": "Medical-Physics-offiziell",
+    "compiler": "pdflatex",
+    "bibliografie": "BibTeX",
+    "status": "PDF erzeugt",
+    "detail": "Warnungen im letzten Lauf, siehe Compilerprotokoll",
+    "quelle": "https://medphys.msubmit.net/cgi-bin/main.plex?file_nm=medphys_latex_template.html&form_type=do_cat",
+    "ziel": "Medical Physics",
+    "phase": "Ersteinreichung",
+    "hinweis": "Separates Titelblatt und anonymisiertes Manuskript mit Seiten- und durchgehenden Zeilennummern. PDF-Test am Originalbeispiel."
+  }
+]

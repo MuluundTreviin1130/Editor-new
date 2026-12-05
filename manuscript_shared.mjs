@@ -1488,11 +1488,13 @@ export function installShared({editor,save,hint,selectLine,onSelect,onCitation,p
     p.className='word-editable';
     p.spellcheck=true;p.lang='en-GB';
     if(block.kind==='item'){
-      p.classList.add('word-item');p.dataset.list=block.list;
+      p.classList.add('word-item');p.dataset.list=block.list||'bullet';
       if(block.first)p.classList.add('item-first');
       if(block.last)p.classList.add('item-last');
       const mark=document.createElement('span');mark.className='item-mark';mark.contentEditable='false';
-      mark.textContent=tex.listMarkText(block);p.append(mark);
+      const resolvedMark=(tex.listMarkText(block)||block.mark||'').trim();
+      mark.textContent=resolvedMark||(block.list==='number'?'1.':block.list==='letter'?'a)':block.list==='arrow'?'→':'•');
+      p.append(mark);
       if(!block.runs.some(run=>run[1])){
         // Empty items need a mapped text node so typing is written back into the \\item body.
         const span=document.createElement('span');span.className='empty-paragraph';
@@ -1530,23 +1532,67 @@ export function installShared({editor,save,hint,selectLine,onSelect,onCitation,p
       if(!raw&&!display)return;
       const span=document.createElement('span');
       const citation=/^\\(?:[A-Za-z]*cite[A-Za-z]*)\*?(?:\s*\[[^\]]*\])*\s*\{([^{}]+)\}$/.exec(raw);
-      const reference=/^\\(?:eq|auto|page|[cC])?ref\*?(?:\[[^\]]*\])?\{/.test(raw);
+      const refMatch=/^\\(eq|auto|page|[cC])?ref\*?(?:\[[^\]]*\])?\{([^{}]+)\}$/.exec(raw);
+      const reference=Boolean(refMatch);
       const fmt=simpleFormat(run);
-      const isTextStyleToken=/^\{\\(?:fontsize|fontfamily|footnotesize|small|normalsize|large|Large|LARGE|huge|Huge)\b/.test(raw);
+      const isTextStyleToken=/^\{\\(?:fontsize|fontfamily|footnotesize|small|normalsize|large|Large|LARGE|huge|Huge)\b/.test(raw)||/^\\(?:textbf|textit|emph|underline|uline|sout|hl|textsubscript|textsuperscript|textcolor|colorbox|textsf|texttt|textrm|textsc)\b/.test(raw);
       const math=!citation&&!reference&&!fmt&&!isTextStyleToken&&/^(?:\$|\\\(|\\\[|\\ensuremath\{)/.test(raw);
-      if(math)span.append(renderTex(raw));
-      else span.append(document.createTextNode(display));
+      if(math){
+        span.append(renderTex(raw));
+      }else if(refMatch){
+        const refPrefix=refMatch[1]||'';
+        const refKey=refMatch[2]||'';
+        let label=String(display||refKey).replace(/^\[|\]$/g,'');
+        if(refPrefix==='eq'&&!label.startsWith('('))label=`(${label})`;
+        else if(/^fig:/i.test(refKey)&&!/^(?:Abb|Fig)/i.test(label))label=`Abb. ${label}`;
+        else if(/^tab:/i.test(refKey)&&!/^Tab/i.test(label))label=`Tab. ${label}`;
+        else if(/^sec:/i.test(refKey)&&!/^(?:Abschn|Sec)/i.test(label))label=`Abschn. ${label}`;
+        span.append(document.createTextNode(label));
+        span.classList.add('word-ref-chip');
+        span.title=`Querverweis: ${refKey}`;
+      }else{
+        // Guard against any accidental raw LaTeX macro leaking into Word-mode display text
+        let cleanDisplay=String(display??'');
+        if(isTextStyleToken&&/\\(?:textbf|textit|emph|underline|uline|sout|hl|textsubscript|textsuperscript|textcolor|colorbox)\b/.test(cleanDisplay)){
+          cleanDisplay=cleanDisplay
+            .replace(/\\(?:textcolor|colorbox)(?:\[[^\]]*\])?\{[^{}]*\}\{([^{}]*)\}/g,'$1')
+            .replace(/\\(?:textbf|textit|emph|underline|uline|sout|hl|textsubscript|textsuperscript|textsf|texttt|textrm|textsc)\{([^{}]*)\}/g,'$1');
+        }
+        span.append(document.createTextNode(cleanDisplay));
+      }
       sourceRuns.set(span,run);
-      const style=fmt?.[1]||/^(\{)?\\([A-Za-z]+)/.exec(raw)?.[2];
-      if(String(style||'').startsWith('fontsize:'))span.style.fontSize=style.slice(9)+'pt';
-      else if(String(style||'').startsWith('family:'))span.style.fontFamily=cssFamily[style.slice(7)]||'serif';
-      else if(String(style||'').startsWith('color:'))span.style.color=style.slice(6);
-      else if(String(style||'').startsWith('bg:')){span.style.backgroundColor=style.slice(3);span.style.padding='0 2px';span.style.borderRadius='2px';}
-      else if(String(style||'').startsWith('href:')){span.style.color='#1b5e91';span.style.textDecoration='underline';span.title=style.slice(5);}
-      else if(appearance[style])Object.assign(span.style,appearance[style]);
-      if(kind!=='text'&&!fmt){
+      // Apply ALL nested inline formatting tokens present in raw (so e.g. \textbf{\textit{...}} shows bold+italic cleanly)
+      const applyStyleToken=st=>{
+        if(!st)return;
+        if(st.startsWith('fontsize:'))span.style.fontSize=st.slice(9)+'pt';
+        else if(st.startsWith('family:'))span.style.fontFamily=cssFamily[st.slice(7)]||'serif';
+        else if(st.startsWith('color:'))span.style.color=st.slice(6);
+        else if(st.startsWith('bg:')){span.style.backgroundColor=st.slice(3);span.style.padding='0 2px';span.style.borderRadius='2px';}
+        else if(st.startsWith('href:')){span.style.color='#1b5e91';span.style.textDecoration='underline';span.title=st.slice(5);}
+        else if(appearance[st])Object.assign(span.style,appearance[st]);
+      };
+      if(fmt?.[1]){
+        applyStyleToken(fmt[1]);
+      }else if(isTextStyleToken){
+        for(const m of raw.matchAll(/\\(textbf|textit|emph|underline|uline|sout|hl|textsubscript|textsuperscript|textsf|texttt|textrm|textsc|footnotesize|small|normalsize|large|Large|LARGE|huge|Huge)\b/g)){
+          const cmd=m[1]==='uline'?'underline':m[1];
+          applyStyleToken(cmd);
+        }
+        const tc=/\\textcolor(?:\[HTML\])?\{([#A-Za-z0-9]+)\}/.exec(raw);
+        if(tc)applyStyleToken('color:'+(/^[0-9a-f]{6}$/i.test(tc[1])?'#'+tc[1]:tc[1]));
+        const cb=/\\colorbox(?:\[HTML\])?\{([#A-Za-z0-9]+)\}/.exec(raw);
+        if(cb)applyStyleToken('bg:'+(/^[0-9a-f]{6}$/i.test(cb[1])?'#'+cb[1]:cb[1]));
+        const fs=/\\fontsize\{(\d+(?:\.\d+)?)(?:pt)?\}/.exec(raw);
+        if(fs)applyStyleToken('fontsize:'+fs[1]);
+        const ff=/\\fontfamily\{([a-z0-9]+)\}/.exec(raw);
+        if(ff)applyStyleToken('family:'+ff[1]);
+      }else{
+        const fallbackStyle=/^(\{)?\\([A-Za-z]+)/.exec(raw)?.[2];
+        if(fallbackStyle)applyStyleToken(fallbackStyle);
+      }
+      if(kind!=='text'&&!fmt&&!isTextStyleToken){
         span.contentEditable='false';
-        span.className='word-token';
+        span.classList.add('word-token');
         if(citation){
           span.dataset.keys=citation[1];
           span.classList.add('citation-link');

@@ -77,6 +77,8 @@ import {
   buildConnectionsSummary,
   ensureFreshCloudToken,
   OPENROUTER_MODELS,
+  CURATED_OPENAI_MODELS,
+  fetchOpenAiLiveModels,
 } from '../server/oauth.js';
 import {
   runOpenSciencePlagiarismCheck,
@@ -107,6 +109,7 @@ import {
   listTemplates,
   importTemplateBundle,
   createProjectFromTemplate,
+  buildTemplateSubmissionBundle,
 } from '../server/templates.js';
 import {
   DEFAULT_ACADEMIC_STYLES,
@@ -141,6 +144,7 @@ import {
   findHardSentences,
   splitSentenceGrammatically,
   buildLocalStyleVariants,
+  sanitizeStyleVariantText,
 } from '../manuscript_style_rules.mjs';
 import {
   browserBlocks,
@@ -200,6 +204,7 @@ import {
 import { runManuscriptQualityAudit } from '../server/manuscript_qa.js';
 import {
   buildSubmissionKit,
+  exportSubmissionKitZip,
   filterConflictedReviewers,
   simulateReviewer2Local,
   analyzeRebuttalToneLocal,
@@ -475,7 +480,8 @@ test('templates: detectDocumentColumns and setDocumentColumns toggle 1- and 2-co
   assert.equal(detectDocumentColumns(els1), 1);
   const els2 = setDocumentColumns(els1, 2);
   assert.equal(els2.columns, 2);
-  assert.match(els2.text, /\\documentclass\[5p,12pt,times,numbers\]\{elsarticle\}/);
+  assert.match(els2.text, /\\documentclass\[final,5p,twocolumn,12pt,times,numbers\]\{elsarticle\}/);
+  assert.equal(detectDocumentColumns(els2.text), 2);
   const elsBack = setDocumentColumns(els2.text, 1);
   assert.equal(elsBack.columns, 1);
   assert.match(elsBack.text, /\\documentclass\[preprint,12pt,times,numbers\]\{elsarticle\}/);
@@ -808,7 +814,7 @@ test('projection: complex tabularx, cmidrule, multirow, display equations, and c
 test('templates: all major scientific publisher templates, float span controls, and custom imports work cleanly', async () => {
   assert.ok(TEMPLATES.length >= 20, `Expected full scientific publisher catalog, got ${TEMPLATES.length}`);
   const publishers = new Set(TEMPLATES.map((t) => t.publisher));
-  for (const pub of ['Elsevier', 'IEEE', 'Springer Nature', 'Nature Portfolio', 'ACM', 'MDPI', 'Wiley', 'APS (Physical Review)', 'ACS (Chemistry)']) {
+  for (const pub of ['Elsevier', 'IEEE', 'Springer Nature', 'Nature Portfolio', 'ACM', 'MDPI', 'Wiley', 'APS / AIP (REVTeX 4.2)', 'ACS (Chemistry)', 'AAPM · Medical Physics']) {
     assert.ok(publishers.has(pub), `Expected publisher template for ${pub}`);
   }
 
@@ -892,7 +898,7 @@ test('pdf_compiler: full manuscript HTML has zero LaTeX leaks and built-in compi
   const ieeeHtml = buildStandalonePdfHtml(DEFAULT_SOURCE, sourceText, { template: 'ieee-journal', citations, references });
   assert.match(ieeeHtml, /class="pdf-sheet tpl-ieee cols-2"/);
   assert.match(ieeeHtml, /<h2>I\. /);
-  assert.match(ieeeHtml, /IEEE TRANSACTIONS/);
+  assert.doesNotMatch(ieeeHtml, /IEEE TRANSACTIONS/, 'IEEE template must not inject an invented IEEE TRANSACTIONS journal name');
   assert.match(ieeeHtml, /<em>Abstract<\/em>—/);
 
   const natureHtml = buildStandalonePdfHtml(DEFAULT_SOURCE, sourceText, { template: 'nature-2col', citations, references });
@@ -2375,8 +2381,8 @@ test('context_engine & wcag: MathML conversion, accessible HTML export, help gui
   }
 });
 
-test('official guidelines catalog: all 28 profiles have valid URLs and honest 4-stage evaluation', () => {
-  assert.equal(OFFICIAL_JOURNAL_PROFILES.length, 28, 'Catalog must contain all 28 official profiles (26 catalog + 2 local)');
+test('official guidelines catalog: all 29 profiles have valid URLs and honest 4-stage evaluation', () => {
+  assert.equal(OFFICIAL_JOURNAL_PROFILES.length, 29, 'Catalog must contain all 29 official profiles (incl. Medical Physics 2021)');
   for (const p of OFFICIAL_JOURNAL_PROFILES) {
     assert.ok(p.id && p.name && p.category, `Profile missing metadata: ${p.id}`);
     assert.ok(Array.isArray(p.sources) && p.sources.length >= 1, `${p.id} must have official source URLs`);
@@ -2645,6 +2651,177 @@ test('i18n: zh-CN provides 100% native Chinese coverage of all UI_PHRASES_EN key
     assert.match(val, /[\u4e00-\u9fff]/, `Expected Chinese characters for "${key}", got "${val}"`);
   }
 });
+
+test('templates: 38 official publisher catalog marks 7 open native TeX variants honestly and splits Medical Physics export', () => {
+  assert.ok(TEMPLATES.length >= 42, `Expected >= 42 templates (38 official + base layouts), got ${TEMPLATES.length}`);
+  const openIds = TEMPLATES.filter((t) => t.verified === false).map((t) => t.id).sort();
+  assert.deepEqual(openIds, [
+    'acl-lualatex',
+    'acmart-acmsmall',
+    'acmart-acmsmall-submission',
+    'acmart-manuscript',
+    'acmart-sigconf',
+    'revtex-sor',
+    'wiley-njd-v5',
+  ]);
+  for (const id of openIds) {
+    const tpl = TEMPLATES.find((t) => t.id === id);
+    assert.equal(tpl.nativeCompileStatus, 'needs_native_check');
+  }
+  const medphys = TEMPLATES.find((t) => t.id === 'medphys-2021');
+  assert.ok(medphys && medphys.verified === true, 'Medical Physics 2021 official package must be marked verified');
+
+  const sampleTex = [
+    '\\documentclass[12pt]{article}',
+    '\\title{Monte Carlo Dose Verification in Proton Therapy}',
+    '\\author{Dr. Jane Doe\\\\Department of Medical Physics, Vienna}',
+    '\\begin{document}',
+    '\\maketitle',
+    '\\begin{abstract}We evaluate proton beam dose accuracy across phantom measurements.\\end{abstract}',
+    '\\section{Introduction}',
+    'This work builds on our previous clinical study at Vienna General Hospital.',
+    '\\end{document}',
+  ].join('\n');
+  const bundle = buildTemplateSubmissionBundle(sampleTex, 'medphys-2021');
+  assert.ok(bundle && bundle.separateFiles === true && Array.isArray(bundle.files) && bundle.files.length >= 2, 'Medical Physics bundle must emit split files');
+  const titleFile = bundle.files.find((f) => /title_page/i.test(f.name));
+  const anonFile = bundle.files.find((f) => /blinded|anonymized/i.test(f.name));
+  assert.ok(titleFile && /Dr\. Jane Doe/.test(titleFile.content), 'Separate title page must retain author details');
+  assert.ok(anonFile && /\\linenumbers/.test(anonFile.content), 'Anonymized manuscript must include continuous \\linenumbers');
+  assert.doesNotMatch(anonFile.content, /Dr\. Jane Doe/, 'Anonymized manuscript must strip author names');
+});
+
+test('preflight: never fabricates 8000/250 word limits and emits zero raw LaTeX in figure/table warnings', () => {
+  const sampleLatex = [
+    '\\documentclass[conference]{IEEEtran}',
+    '\\title{Grid Optimization}',
+    '\\begin{document}',
+    '\\begin{abstract}We optimize district heating grids.\\end{abstract}',
+    '\\section{Introduction}',
+    'Thermal storage improves operational flexibility.',
+    '\\begin{figure}[t]\\includegraphics[width=0.8\\linewidth]{missing_plot.pdf}\\caption{Load profile}\\label{fig:load}\\end{figure}',
+    '\\begin{table}[t]\\caption{Summary}\\label{tab:sum}\\begin{tabular}{cc}a&b\\\\\\end{tabular}\\end{table}',
+    '\\end{document}',
+  ].join('\n');
+
+  const ieeeReport = runFullPreFlightReport({ sourceText: sampleLatex, officialProfileId: 'ieee-conferences' });
+  const ieeeWords = ieeeReport.pillars.mandatory.limitChecks.find((c) => c.id === 'total-words');
+  assert.ok(ieeeWords, 'Expected word limit check entry');
+  assert.equal(ieeeWords.limit, null, 'IEEE Conferences must NOT fabricate an 8000-word limit');
+  assert.equal(ieeeWords.status, 'unverified');
+  assert.notEqual(ieeeWords.limit, 8000);
+  assert.ok(typeof ieeeReport.passedChecks === 'number' && typeof ieeeReport.totalChecks === 'number');
+
+  const elsReport = runFullPreFlightReport({ sourceText: sampleLatex, officialProfileId: 'elsevier-cas' });
+  const elsWords = elsReport.pillars.mandatory.limitChecks.find((c) => c.id === 'total-words');
+  assert.ok(elsWords, 'Expected word limit check entry for Elsevier CAS');
+  assert.equal(elsWords.limit, null, 'Elsevier CAS must NOT fabricate a global word limit');
+  assert.notEqual(elsWords.limit, 8000);
+
+  const tech = runPreFlightCheck(DEFAULT_SOURCE, sampleLatex);
+  for (const issue of tech.issues || []) {
+    const combined = `${issue.title || ''} ${issue.detail || ''}`;
+    assert.doesNotMatch(combined, /\\label\{|\\ref\{|\\includegraphics|\\begin\{/, `Technical issue must not leak raw LaTeX: ${combined}`);
+  }
+});
+
+test('style rules: sanitizeStyleVariantText repairs ext%/\\text{%} artifacts and strips null/nullnull', () => {
+  assert.equal(sanitizeStyleVariantText('Efficiency increased by 18ext% in winter.'), 'Efficiency increased by 18\\% in winter.');
+  assert.equal(sanitizeStyleVariantText('Peak load fell by 24\\text{%} overall.'), 'Peak load fell by 24\\% overall.');
+  assert.equal(sanitizeStyleVariantText('nullnull'), '');
+  assert.equal(sanitizeStyleVariantText('null'), '');
+
+  const variants = buildLocalStyleVariants('In order to improve efficiency by 18%, it is important to note that storage helps.');
+  assert.ok(variants.concise && variants.plain && variants.academic);
+  for (const v of [variants.concise, variants.plain, variants.academic]) {
+    assert.doesNotMatch(v, /ext%|\\text\{%\}|nullnull/i);
+  }
+});
+
+test('submission kit: produces 5 separate standalone statements, excludes reviewers from Cover Letter, and exports clean ZIP', async () => {
+  const latex = [
+    '\\documentclass{elsarticle}',
+    '\\title{Surrogate Optimization of Energy Systems}',
+    '\\author{Anna M{\\"u}ller}',
+    '\\begin{document}',
+    '\\begin{abstract}We compare surrogate models for district heating optimization.\\end{abstract}',
+    '\\begin{keyword}surrogate \\sep optimization \\sep energy\\end{keyword}',
+    '\\section{Introduction}District heating optimization reduces emissions by 18\\%.',
+    '\\end{document}',
+  ].join('\n');
+
+  const kit = buildSubmissionKit({
+    latex,
+    journalName: 'Applied Energy',
+    manuscriptType: 'Original Research Article',
+    authorName: 'Anna Müller',
+    affiliation: 'TU Wien',
+    email: 'anna@example.edu',
+    suggestedReviewers: [
+      { name: 'Prof. Ralph Evins', affiliation: 'University of Victoria', rationale: 'Surrogate expert' },
+    ],
+  });
+
+  assert.ok(kit.coverLetter && kit.coverLetter.length > 100);
+  assert.ok(kit.declarationOfInterests && /Competing|Interests/i.test(kit.declarationOfInterests));
+  assert.ok(kit.fundingDataStatement && /Funding|Data Availability/i.test(kit.fundingDataStatement));
+  assert.ok(kit.creditStatement && /CRediT|Conceptualization/i.test(kit.creditStatement));
+  assert.ok(kit.aiDeclarationStatement && /Generative AI|AI/i.test(kit.aiDeclarationStatement));
+  assert.doesNotMatch(kit.coverLetter, /Ralph Evins|Recommended reviewers/i, 'Cover Letter must NEVER auto-insert suggested reviewers');
+  assert.doesNotMatch(kit.coverLetter, /\\cite|\\ref|nullnull/i);
+
+  const zipBuf = await exportSubmissionKitZip(kit, { latex, templateId: 'medphys-2021' });
+  const zip = await JSZip.loadAsync(zipBuf);
+  const names = Object.keys(zip.files);
+  for (const required of [
+    '02_Cover_Letter.txt',
+    '05_Declaration_of_Interests.txt',
+    '06_Funding_and_Data_Availability.txt',
+    '07_CRediT_Author_Statement.txt',
+    '08_AI_Declaration_Statement.txt',
+    '01_Title_Page.tex',
+    '02_Manuscript_Blinded_LineNumbers.tex',
+  ]) {
+    assert.ok(names.includes(required), `Submission ZIP must include standalone file ${required}, found: ${names.join(', ')}`);
+  }
+});
+
+test('services & oauth: OpenAI curated/live models and full reasoning/verbosity/token/temperature settings persist', async () => {
+  saveSecret('openai_model', 'gpt-5.4');
+  saveSecret('openai_reasoning_effort', 'xhigh');
+  saveSecret('openai_verbosity', 'high');
+  saveSecret('openai_max_tokens', '32768');
+  saveSecret('openai_temperature', '0.4');
+  assert.equal(getSecret('openai_model'), 'gpt-5.4');
+  assert.equal(getSecret('openai_reasoning_effort'), 'xhigh');
+  assert.equal(getSecret('openai_verbosity'), 'high');
+  assert.equal(getSecret('openai_max_tokens'), '32768');
+  assert.equal(getSecret('openai_temperature'), '0.4');
+
+  const ids = CURATED_OPENAI_MODELS.map((m) => m.id);
+  for (const expected of ['gpt-5.4', 'gpt-5.4-pro', 'gpt-5.4-mini', 'o3-pro', 'o3', 'o4-mini', 'gpt-4.1']) {
+    assert.ok(ids.includes(expected), `Expected ${expected} in CURATED_OPENAI_MODELS`);
+  }
+
+  const prevKey = process.env.OPENAI_API_KEY;
+  delete process.env.OPENAI_API_KEY;
+  saveSecret('openai', '');
+  try {
+    const res = await fetchOpenAiLiveModels({ force: true });
+    assert.equal(res.source, 'curated');
+    assert.equal(res.connected, false);
+    assert.equal(res.currentModel, 'gpt-5.4');
+    assert.equal(res.currentEffort, 'xhigh');
+    assert.equal(res.currentVerbosity, 'high');
+    assert.equal(res.currentMaxTokens, '32768');
+    assert.equal(res.currentTemperature, '0.4');
+    assert.ok(res.models.length >= 15);
+  } finally {
+    if (prevKey !== undefined) process.env.OPENAI_API_KEY = prevKey;
+  }
+});
+
+
 
 
 

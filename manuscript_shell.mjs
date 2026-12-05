@@ -405,7 +405,7 @@ export function installShell(ctx){
         button('Auf Zenodo veröffentlichen (DOI)',()=>openZenodoPushModal(),{id:'ribbon-zenodo-btn',title:'Manuskript, .bib, SI, .zenodo.json & CITATION.cff auf Zenodo hochladen und DOI reservieren'})),
       group('Verlauf',take('#drafts','Lokale Entwürfe'),take('#reload','Neu laden')),
     ],
-    Start:[
+    Formatierung:[
       twoRowGroup('Zwischenablage',[
         wordIconBtn('<rect x="4" y="3" width="8" height="11" rx="1"/><path d="M6 3V2h4v1M6.5 7.5h3M6.5 10h3"/>','Einfügen (Strg+V)',doClipboardPaste,{id:'word-paste-btn',label:'Einfügen',class:'word-clip-btn'}),
         wordIconBtn('<circle cx="4.5" cy="11.5" r="2"/><circle cx="11.5" cy="11.5" r="2"/><path d="M5.8 9.8L11 3M10.2 9.8L5 3"/>','Ausschneiden (Strg+X)',()=>doClipboardCopy(true),{id:'word-cut-btn',ariaLabel:'Ausschneiden'}),
@@ -561,47 +561,57 @@ export function installShell(ctx){
       group('Zitieren',take('#open-zotero','Zitat aus Zotero'),citeLabel,take('#open-references','Zitierte Quellen'),take('#refresh-bibliography','Literaturverzeichnis aktualisieren')),
       group('Verweise',button('Querverweis',()=>dialogs.crossReference(),{title:'Verweis auf Abbildung, Tabelle, Formel oder Abschnitt'}),wordOnly(take('#eq-numbers','Formelnummern'))),
       group('Nachschlagen',button('Web-Recherche',()=>openWebResearch(),{id:'web-research-btn',title:'Internet-Recherche & Google KI-Modus ohne API-Schlüssel (DuckDuckGo, Wikipedia, Google KI-Modus u. a.)'}),
-        button('Quelle suchen',()=>searchSources(),{title:'Markierten Satz mit Perplexity nach Quellen durchsuchen'}),
-        button('Literatur suchen',()=>openLiterature(),{title:'OpenAlex, Crossref, Semantic Scholar, DBLP, DOAB eBooks, IEEE Xplore, ScienceDirect, Springer, arXiv, Open Library & Scopus'})),
+        button('Quelle suchen',()=>searchSources(),{title:'Markierten Satz mit aktivem KI-Modell & OpenAlex/Crossref (oder Perplexity) auf Fachquellen prüfen'}),
+        button('Literatur suchen',()=>openLiterature(),{title:'KI-gestützte Literatursuche in OpenAlex, Crossref, Semantic Scholar, DBLP, DOAB eBooks, IEEE Xplore, ScienceDirect, Springer, arXiv, Open Library & Scopus'})),
     ],
-    'Überprüfen':[
+    Prüfen:[
       group('Sprache & Fakten',
         take('#spelling','Schreibprüfung'),
         take('#word-thesaurus','Thesaurus','Wort markieren, dann Synonyme zeigen'),
         take('#wording','Stelle prüfen','Markierte Aussage gegen Quellen, Literaturdatenbanken und KI auf Korrektheit prüfen'),
         take('#open-style','Stil überarbeiten','Markierte Stelle in mehreren klaren, akademischen Stilvarianten umformulieren')),
-      group('Änderungen',trackButton,button('Änderungen ansehen',()=>side.show('changes'))),
-      group('KI-Prüfung',button('KI-Chat',()=>side.show('chat'),{title:'Frage an das zentral gewählte KI-Modell'}),
+      group('Wissenschaft & Gutachten',
+        button('Qualität & Konsistenz',()=>openScientificQaSuite('rigor'),{id:'ribbon-qa-btn',title:'Wissenschaftliche Qualitäts- & Konsistenzprüfung (Methodik, Zitate & SI, Abkürzungen, Beleg-Audit, Zahlen-Konsistenz & Tiefenprüfung)'}),
+        button('Reviewer #2',()=>window.manuscriptEditorial?.openReviewer2SimulatorModal?.(),{id:'ribbon-rev2-btn',title:'Strenger KI-Peer-Review-Stresstest vor Einreichung mit Sprung direkt zur Textstelle'}),
+        button('KI-Chat',()=>side.show('chat'),{title:'Frage an das aktiv gewählte KI-Modell'})),
+      group('Originalität & Änderungen',
+        trackButton,
+        button('Änderungen ansehen',()=>side.show('changes')),
         button('IdeaLens KI-Detektor',()=>openAiDetector(),{id:'ai-detect-btn',title:'Dual-Lens IdeaLens (Ideen-Herkunft) + ProseLens (Sprachstil) Analyse mit Diskurs-Gliederung'}),
         button('Plagiatscheck',()=>window.manuscriptWorkspace?.openPlagiarismModal?.(),{id:'plagiarism-check-btn',title:'Plagiats- & Ähnlichkeitsprüfung (Open-Science & Selbstplagiat kostenlos + optional Turnitin / iThenticate Core API)'})),
-      group('Einreichung & Versionen',
-        button('Einreichungs-Check',()=>window.manuscriptWorkspace?.openPreFlightModal?.(),{id:'ribbon-preflight-btn','data-i18n':'btn_preflight',title:'Vereinter Einreichungs-Check: 28 offizielle Autorenrichtlinien mit Original-Links, 4-Stufen-Prüfung, Keywords ≠ Highlights & SEO-Keywords'}),
-        button('Einreichungspaket',()=>window.manuscriptEditorial?.openSubmissionKitModal?.(),{id:'ribbon-subkit-btn',title:'Komplettes journalspezifisches Einreichungspaket (KI-Highlights, Cover Letter, Titel, Abstract, Title Page, Figures, SI, Reviewer & Zenodo/ZIP)'}),
-        button('Reviewer-#2-Simulator',()=>window.manuscriptEditorial?.openReviewer2SimulatorModal?.(),{id:'ribbon-rev2-btn',title:'Strenger KI-Peer-Review-Stresstest vor Einreichung mit Sprung direkt zur Textstelle'}),
+    ],
+    Einreichen:[
+      group('Journal-Prüfung & Paket',
+        button('Einreichungs-Check',()=>window.manuscriptWorkspace?.openPreFlightModal?.(),{id:'ribbon-preflight-btn','data-i18n':'btn_preflight',title:'Journalspezifischer Einreichungs-Check mit GitHub-Richtlinien-Sync, Technik-Prüfung und konkretem KI-Gutachten'}),
+        button('Einreichungspaket',()=>window.manuscriptEditorial?.openSubmissionKitModal?.(),{id:'ribbon-subkit-btn',title:'Komplettes Einreichungspaket: Titel, Abstract, Highlights, SEO-Keywords, Cover Letter, 4 Verlagserklärungen, Gutachter-Liste & Export'}),
         button('Snapshots (Zeitreise)',()=>window.manuscriptWorkspace?.openSnapshotsModal?.(),{id:'ribbon-snapshots-btn',title:'Automatische und manuelle Wiederherstellungspunkte vergleichen oder wiederherstellen'})),
     ],
     Layout:[
-      group('LaTeX-Vorlage',take('#word-page-layout'),button('Verlagsvorlagen',()=>dialogs.applyTemplate(),{title:'Alle wissenschaftlichen Verlagsvorlagen durchsuchen, übernehmen oder als neues Word-Dokument starten (synchronisiert alle Richtlinien automatisch)'}),
+      group('LaTeX-Vorlage',take('#word-page-layout'),button('Verlagsvorlagen',()=>dialogs.applyTemplate(),{title:'Alle 38 wissenschaftlichen Verlagsvorlagen durchsuchen, übernehmen oder als neues Word-Dokument starten'}),
         button('SI-Bereich öffnen',()=>window.manuscriptSetSiMode?.(true),{id:'ribbon-si-btn',title:'Separaten Supplementary-Information-Arbeitsbereich (supplementary.tex) mit S1-Nummerierung öffnen'}),
         button('Vorlage importieren',()=>dialogs.importTemplate(),{title:'Eigene LaTeX-Vorlage einer Zeitschrift (.zip, .tex oder .cls) einlesen'}),
         button('Zurücksetzen',()=>dialogs.resetTemplate(),{id:'template-reset',title:'Stand vor der Umstellung wiederherstellen',hidden:true})),
       group('PDF',take('#update','PDF aktualisieren'),button('Build-Protokoll',()=>dialogs.buildLog(),{title:'Ausgabe des letzten LaTeX-Laufs'})),
     ],
     Ansicht:[
-      group('Bereiche',...paneButtons,button('Lesemodus',()=>toggleReadingMode(),{id:'reading-mode-btn',title:'Ruhige Schreib- und Leseansicht (Alt+Umschalt+L)'}),take('#word-outline-toggle','Gliederung','Navigation und Abschnittsgliederung ein- oder ausblenden'),button('Seitenleiste',()=>side.toggle())),
+      group('Bereiche',...paneButtons,button('Lesemodus',()=>toggleReadingMode(),{id:'reading-mode-btn',title:'Ruhige Schreib- und Leseansicht (Alt+Umschalt+L)'}),take('#word-outline-toggle','Gliederung','Navigation und Abschnittsgliederung ein- oder ausblenden')),
       group('PDF',button('Vorschau aktualisieren',()=>$('#update')?.click(),{title:'Vorschau / PDF aktualisieren'}),
-        button('PDF-Protokoll',()=>dialogs.buildLog(),{title:'Protokoll des letzten LaTeX-Laufs'}),take('#fix'),take('#jump')),
+        button('PDF-Protokoll',()=>dialogs.buildLog(),{title:'Protokoll des letzten LaTeX-Laufs'}),take('#jump')),
       group('Zoom',button('−',()=>setZoom(zoom-.1),{'aria-label':'Verkleinern',title:'Text und PDF verkleinern'}),zoomValue,button('+',()=>setZoom(zoom+.1),{'aria-label':'Vergrößern',title:'Text und PDF vergrößern'}),button('100 %',()=>setZoom(1),{title:'Zoom auf 100 % zurücksetzen'})),
     ],
   };
+  const legacyTabMap={Start:'Formatierung','Überprüfen':'Prüfen'};
   const panels={};
-  let currentTab=localStorage.getItem('shell-tab')||'Start';
-  if(!tabs[currentTab])currentTab='Start';
+  const savedTab=localStorage.getItem('shell-tab')||'Formatierung';
+  let currentTab=legacyTabMap[savedTab]||savedTab;
+  if(!tabs[currentTab])currentTab='Formatierung';
   const openTab=name=>{
+    const resolved=legacyTabMap[name]||name;
+    if(!tabs[resolved])return;
     closeRibbonMenu();
-    currentTab=name;localStorage.setItem('shell-tab',name);
-    for(const [key,node] of Object.entries(panels))node.hidden=key!==name;
-    tabRow.querySelectorAll('[role=tab]').forEach(node=>node.setAttribute('aria-selected',String(node.dataset.tab===name)));
+    currentTab=resolved;localStorage.setItem('shell-tab',resolved);
+    for(const [key,node] of Object.entries(panels))node.hidden=key!==resolved;
+    tabRow.querySelectorAll('[role=tab]').forEach(node=>node.setAttribute('aria-selected',String(node.dataset.tab===resolved)));
   };
   for(const [name,groups] of Object.entries(tabs)){
     const panel=el('div',{style:'display:contents'},...groups.filter(Boolean));
@@ -614,51 +624,124 @@ export function installShell(ctx){
     connDot,el('span',{text:'Verbindungen'}),connCount);
   connectionsTabBtn.addEventListener('click',()=>openConnectionsHub('ai'));
 
-  // Central AI Model Quick-Switcher (single source of truth for ALL AI features)
+  // Central AI Model state & quiet status-bar quick-switcher (no broken top-header select)
   const CENTRAL_AI_KEY='manuscript.centralAiModel';
-  const centralAiSelect=el('select',{id:'central-ai-select','aria-label':'Zentrales KI-Modell für alle Funktionen',title:'Aktives KI-Modell für Chat, Reviewer #2, Einreichungspaket, Faktenprüfung & Stil'});
-  const centralAiPicker=el('label',{id:'central-ai-picker',title:'Zentrales KI-Modell wechseln (gilt automatisch für alle KI-Funktionen)'},
-    el('span',{class:'ai-badge',text:'KI'}),
-    centralAiSelect);
+  let centralReadyModels=[];
+  const statusAiChip=el('button',{
+    type:'button',
+    id:'status-ai-chip',
+    class:'status-ai-chip',
+    text:'KI: verbinden …',
+    title:'Aktives KI-Modell für Chat, Prüfen, Reviewer #2, Faktenprüfung & Einreichungspaket wechseln',
+  });
+  const updateStatusAiChip=()=>{
+    const current=window.manuscriptAiModel?.get?.()||'';
+    const found=centralReadyModels.find(m=>m.id===current);
+    if(found){
+      statusAiChip.textContent='KI: '+(found.label||found.id);
+      statusAiChip.dataset.connected='true';
+    }else if(centralReadyModels.length){
+      statusAiChip.textContent='KI: '+(centralReadyModels[0].label||centralReadyModels[0].id);
+      statusAiChip.dataset.connected='true';
+    }else{
+      statusAiChip.textContent='KI: verbinden …';
+      statusAiChip.dataset.connected='false';
+    }
+  };
+  let cachedOpenAiQuick=null;
+  statusAiChip.addEventListener('click',event=>{
+    event.stopPropagation();
+    if(!centralReadyModels.length){openConnectionsHub('ai');return;}
+    if(activeRibbonMenu?.trigger===statusAiChip){closeRibbonMenu();return;}
+    closeRibbonMenu();
+    const cur=window.manuscriptAiModel?.get?.()||'';
+    const menu=el('div',{class:'ribbon-dd-menu status-ai-menu',role:'menu',style:'min-width:290px;max-width:360px'});
+    for(const m of centralReadyModels){
+      const item=el('button',{type:'button',role:'menuitem',class:m.id===cur?'is-active':''},
+        el('span',{text:(m.id===cur?'✓ ':'')+m.label}));
+      item.addEventListener('click',()=>{
+        closeRibbonMenu();
+        window.manuscriptAiModel.set(m.id);
+        hint('Aktives KI-Modell gewechselt: '+m.label);
+      });
+      menu.append(item);
+    }
+    const hasOpenAi=centralReadyModels.some(m=>m.id==='openai');
+    if(hasOpenAi){
+      const quickWrap=el('div',{style:'padding:8px 10px;border-top:1px solid var(--border);display:grid;gap:6px'});
+      quickWrap.addEventListener('click',e=>e.stopPropagation());
+      const modelSel=el('select',{'aria-label':'OpenAI-Modell schnell wechseln',style:'width:100%;font-size:12px;padding:4px 6px;border:1px solid var(--border);border-radius:6px;background:var(--surface);color:var(--ink)'});
+      const effortSel=el('select',{'aria-label':'OpenAI Reasoning-Stufe',style:'width:100%;font-size:12px;padding:4px 6px;border:1px solid var(--border);border-radius:6px;background:var(--surface);color:var(--ink)'});
+      for(const [val,lbl] of [
+        ['none','Reasoning: none (Aus)'],
+        ['minimal','Reasoning: minimal (Ultraschnell)'],
+        ['low','Reasoning: low (Schnell)'],
+        ['medium','Reasoning: medium (Ausgewogen)'],
+        ['high','Reasoning: high (Tiefes Denken)'],
+        ['xhigh','Reasoning: xhigh (Maximal)'],
+      ]){effortSel.append(new Option(lbl,val));}
+      const statusMsg=el('div',{style:'font-size:11px;color:var(--muted)',text:'Lade OpenAI-Modelle …'});
+      const populateQuick=(data)=>{
+        const models=Array.isArray(data?.models)&&data.models.length?data.models:[
+          {id:'gpt-5.4',label:'gpt-5.4'},{id:'gpt-5.4-pro',label:'gpt-5.4-pro'},{id:'gpt-5.4-mini',label:'gpt-5.4-mini'},
+          {id:'o3-pro',label:'o3-pro'},{id:'o3',label:'o3'},{id:'o4-mini',label:'o4-mini'},{id:'gpt-4.1',label:'gpt-4.1'},
+        ];
+        modelSel.replaceChildren();
+        for(const m of models){modelSel.append(new Option(m.label||m.id,m.id));}
+        if(data?.currentModel){
+          if(![...modelSel.options].some(o=>o.value===data.currentModel))modelSel.prepend(new Option(data.currentModel,data.currentModel));
+          modelSel.value=data.currentModel;
+        }
+        if(data?.currentEffort)effortSel.value=data.currentEffort;
+        statusMsg.textContent=data?.source==='live'||data?.source==='live-cache'
+          ?`OpenAI Live-Konto (${models.length} Modelle)`
+          :'OpenAI Modell- & Reasoning-Schnellwahl';
+      };
+      if(cachedOpenAiQuick)populateQuick(cachedOpenAiQuick);
+      get('/api/openai/models').then(data=>{cachedOpenAiQuick=data;populateQuick(data);}).catch(()=>{statusMsg.textContent='OpenAI Schnellwahl';});
+      const applyQuick=async()=>{
+        statusMsg.textContent='Speichere …';
+        try{
+          await post('/svc/key',{name:'openai_model',value:modelSel.value});
+          await post('/svc/key',{name:'openai_reasoning_effort',value:effortSel.value});
+          if(cachedOpenAiQuick){cachedOpenAiQuick.currentModel=modelSel.value;cachedOpenAiQuick.currentEffort=effortSel.value;}
+          await refreshModelsEverywhere();
+          window.manuscriptAiModel?.set?.('openai');
+          statusMsg.textContent=`Aktiv: ${modelSel.value} (${effortSel.value})`;
+          hint(`OpenAI umgestellt auf ${modelSel.value} (${effortSel.value}).`);
+        }catch(err){statusMsg.textContent=err.message||'Speichern fehlgeschlagen.';}
+      };
+      modelSel.addEventListener('change',applyQuick);
+      effortSel.addEventListener('change',applyQuick);
+      quickWrap.append(statusMsg,modelSel,effortSel);
+      menu.append(quickWrap);
+    }
+    const manage=el('button',{type:'button',role:'menuitem'},el('span',{text:'⚙ Alle KI-Einstellungen & Verbindungen …'}));
+    manage.addEventListener('click',()=>{closeRibbonMenu();openConnectionsHub('ai');});
+    menu.append(el('hr',{class:'word-menu-sep'}),manage);
+    document.body.append(menu);
+    const r=statusAiChip.getBoundingClientRect();
+    const mRect=menu.getBoundingClientRect();
+    menu.style.left=Math.max(8,Math.min(window.innerWidth-mRect.width-8,r.left))+'px';
+    menu.style.top=Math.max(8,r.top-mRect.height-6)+'px';
+    statusAiChip.setAttribute('aria-expanded','true');
+    activeRibbonMenu={trigger:statusAiChip,menu};
+  });
   const syncCentralAiModel=(readyModels=[])=>{
+    centralReadyModels=Array.isArray(readyModels)?readyModels:[];
     const aiModelSel=$('#ai-model');
     const saved=localStorage.getItem(CENTRAL_AI_KEY)||'';
     const current=saved||aiModelSel?.value||'';
-    if(readyModels.length){
-      centralAiSelect.replaceChildren(...readyModels.map(m=>{
-        const opt=document.createElement('option');
-        opt.value=m.id;
-        opt.textContent=m.label;
-        return opt;
-      }));
-      const chosen=readyModels.some(m=>m.id===current)?current:readyModels[0].id;
-      centralAiSelect.value=chosen;
-      centralAiSelect.disabled=false;
+    if(centralReadyModels.length){
+      const chosen=centralReadyModels.some(m=>m.id===current)?current:centralReadyModels[0].id;
       if(aiModelSel&&aiModelSel.value!==chosen){
         aiModelSel.value=chosen;
         aiModelSel.dispatchEvent(new Event('change'));
       }
       localStorage.setItem(CENTRAL_AI_KEY,chosen);
-    }else{
-      const opt=document.createElement('option');
-      opt.value='';
-      opt.textContent='KI verbinden …';
-      centralAiSelect.replaceChildren(opt);
-      centralAiSelect.disabled=false;
     }
+    updateStatusAiChip();
   };
-  centralAiSelect.addEventListener('change',()=>{
-    const val=centralAiSelect.value;
-    if(!val){openConnectionsHub('ai');return;}
-    localStorage.setItem(CENTRAL_AI_KEY,val);
-    const aiModelSel=$('#ai-model');
-    if(aiModelSel&&aiModelSel.value!==val){
-      aiModelSel.value=val;
-      aiModelSel.dispatchEvent(new Event('change'));
-    }
-    document.dispatchEvent(new CustomEvent('manuscript-central-model-changed',{detail:{model:val}}));
-    hint('Zentrales KI-Modell gewechselt: '+(centralAiSelect.selectedOptions[0]?.textContent||val));
-  });
   document.addEventListener('manuscript-models-loaded',ev=>{
     syncCentralAiModel(ev.detail?.readyModels||[]);
   });
@@ -666,27 +749,32 @@ export function installShell(ctx){
   if(aiModelObserver){
     aiModelObserver.addEventListener('change',()=>{
       const val=aiModelObserver.value;
-      if(val&&val!==centralAiSelect.value){
+      if(val){
         localStorage.setItem(CENTRAL_AI_KEY,val);
-        if([...centralAiSelect.options].some(o=>o.value===val))centralAiSelect.value=val;
+        updateStatusAiChip();
       }
     });
   }
   window.manuscriptAiModel={
     get:()=>{
-      const v=centralAiSelect.value||$('#ai-model')?.value||localStorage.getItem(CENTRAL_AI_KEY)||'';
+      const v=$('#ai-model')?.value||localStorage.getItem(CENTRAL_AI_KEY)||centralReadyModels[0]?.id||'';
       return (v&&v!=='null'&&v!=='undefined')?v:'';
     },
     set:(id)=>{
       if(!id)return;
       localStorage.setItem(CENTRAL_AI_KEY,id);
-      if([...centralAiSelect.options].some(o=>o.value===id))centralAiSelect.value=id;
       const s=$('#ai-model');
       if(s&&[...s.options].some(o=>o.value===id)){s.value=id;s.dispatchEvent(new Event('change'));}
+      updateStatusAiChip();
+      document.dispatchEvent(new CustomEvent('manuscript-central-model-changed',{detail:{model:id}}));
     },
-    label:()=>centralAiSelect.selectedOptions[0]?.textContent||$('#ai-model')?.selectedOptions?.[0]?.textContent||'KI-Modell',
+    label:()=>{
+      const cur=window.manuscriptAiModel?.get?.()||'';
+      return centralReadyModels.find(m=>m.id===cur)?.label||$('#ai-model')?.selectedOptions?.[0]?.textContent||'KI-Modell';
+    },
+    readyModels:()=>centralReadyModels.slice(),
   };
-  tabRow.append(centralAiPicker,connectionsTabBtn,el('span',{class:'spacer'}));
+  tabRow.append(connectionsTabBtn,el('span',{class:'spacer'}));
   // Auto-hide left project rail (hover left edge to reveal, right-click inside rail to pin/unpin)
   const railEl=$('#project-rail');
   const railHoverZone=el('div',{id:'rail-hover-zone','aria-label':'Projekt-Seitenleiste einblenden',title:'Maus an den linken Rand bewegen (Rechtsklick in Leiste zum Anpinnen)'});
@@ -1119,6 +1207,8 @@ export function installShell(ctx){
   window.manuscriptPdfColumnsOverride=0;
   let livePreviewTimer=0;
   let livePreviewTicket=0;
+  let pdfCompileSeq=0;
+  let templateSwitchLockUntil=0;
   let activeTemplateId='';
   let activeTemplateLabel='';
   let activeTemplateToken='';
@@ -1366,6 +1456,42 @@ export function installShell(ctx){
           applyFloatSize(kind,num,{arraystretch:Number(target.value)});
         }
       });
+      // Corner drag-resize on interactive PDF figures
+      sheets.addEventListener('pointerdown',event=>{
+        const handle=event.target?.closest?.('.pdf-fig-resize-handle');
+        if(!handle)return;
+        const frame=handle.closest('.pdf-fig-frame');
+        const figWrap=handle.closest('.pdf-figure');
+        if(!frame||!figWrap)return;
+        event.preventDefault();
+        const kind=handle.dataset.floatKind||'figure';
+        const num=Number(handle.dataset.floatNum||figWrap.dataset.floatNum||0);
+        if(!num)return;
+        const containerRect=figWrap.getBoundingClientRect();
+        const startX=event.clientX;
+        const startW=frame.getBoundingClientRect().width;
+        const maxW=Math.max(120,containerRect.width-8);
+        let latestPct=Math.round((startW/maxW)*100);
+        frame.classList.add('is-resizing');
+        const onMove=ev=>{
+          const dx=ev.clientX-startX;
+          const nextPct=Math.max(20,Math.min(100,Math.round(((startW+dx)/maxW)*100)));
+          latestPct=nextPct;
+          frame.style.setProperty('--pdf-fig-w',nextPct+'%');
+          const valBadge=figWrap.querySelector('.pdf-size-val');
+          if(valBadge)valBadge.textContent=nextPct+'%';
+          const range=figWrap.querySelector('.pdf-width-range');
+          if(range)range.value=String(nextPct);
+        };
+        const onUp=()=>{
+          frame.classList.remove('is-resizing');
+          document.removeEventListener('pointermove',onMove);
+          document.removeEventListener('pointerup',onUp);
+          applyFloatSize(kind,num,{width:latestPct});
+        };
+        document.addEventListener('pointermove',onMove);
+        document.addEventListener('pointerup',onUp);
+      });
     }
     if(!pagesBox.dataset.zoomWheelWired){
       pagesBox.dataset.zoomWheelWired='1';
@@ -1444,30 +1570,37 @@ export function installShell(ctx){
   async function compileAndShowRealPdf(opts={}){
     const pane=ensurePdfPaneStructure();
     if(!pane)return;
+    const seq=++pdfCompileSeq;
     livePreviewMode=false;
     window.manuscriptLivePreviewActive=false;
     const tpl=(opts.template!==undefined?opts.template:(activeTemplateId||$('#word-page-layout')?.value||''))||'';
+    if(tpl)window.manuscriptActiveTemplateId=tpl;
     const cols=opts.columns||(activeColumnsOverride||detectColumns(editor.value));
     syncColumnsUi(cols);
     hint('A4-PDF wird erstellt …');
     try{
       if(tpl){
-        const preview=await post('/project/template-preview',{text:editor.value,template:tpl,columns:cols},'compile-template-pdf');
+        const preview=await post('/project/template-preview',{text:editor.value,template:tpl,columns:cols,persistPreview:true},'compile-template-pdf');
+        if(seq!==pdfCompileSeq)return;
         activeTemplateToken=preview.token||'';
         if(preview.title)activeTemplateLabel=preview.title;
         if(preview.columns)syncColumnsUi(preview.columns);
-        await ctx.showPdf(preview.token,ctx.scoped('/project/template.pdf?v='+preview.token),true);
+        await ctx.showPdf(preview.token,ctx.scoped('/project/template.pdf?v='+encodeURIComponent(preview.token)),true);
+        if(seq!==pdfCompileSeq)return;
         hint('PDF aktuell · '+(preview.title||tpl)+' ('+(preview.columns||cols)+'-spaltig)');
       }else{
         const compiled=await post('/update',{text:editor.value,columns:cols},'compile-pdf');
+        if(seq!==pdfCompileSeq)return;
         if(compiled.templateLabel)activeTemplateLabel=compiled.templateLabel;
         if(compiled.columns)syncColumnsUi(compiled.columns);
-        await ctx.showPdf('pdf-'+(compiled?.revision||Date.now()),ctx.scoped('/preview.pdf?v='+(compiled?.revision||Date.now())),true);
+        const revKey=String(compiled?.revision||Date.now());
+        await ctx.showPdf(revKey,ctx.scoped('/preview.pdf?v='+encodeURIComponent(revKey)),true);
+        if(seq!==pdfCompileSeq)return;
         hint(compiled?.message||'PDF aktuell');
       }
       initialPdfLoaded=true;
     }catch(error){
-      hint(error.message||'PDF-Erstellung fehlgeschlagen.');
+      if(seq===pdfCompileSeq)hint(error.message||'PDF-Erstellung fehlgeschlagen.');
     }
   }
 
@@ -1545,7 +1678,11 @@ export function installShell(ctx){
   });
   document.addEventListener('manuscript-template',event=>{
     const detail=event.detail||{};
+    templateSwitchLockUntil=Date.now()+1800;
+    ++livePreviewTicket;
+    ++pdfCompileSeq;
     activeTemplateId=detail.template||'';
+    window.manuscriptActiveTemplateId=activeTemplateId;
     activeTemplateLabel=detail.title||'';
     activeTemplateToken=detail.token||'';
     activeColumnsOverride=detail.columns?Number(detail.columns):0;
@@ -1554,9 +1691,15 @@ export function installShell(ctx){
     window.manuscriptLivePreviewActive=false;
     const nextCols=activeColumnsOverride||detectColumns(editor.value);
     syncColumnsUi(nextCols);
-    if(!detail.token&&!detail.applied){
+    if(detail.token){
+      ctx.showPdf(detail.token,ctx.scoped('/project/template.pdf?v='+encodeURIComponent(detail.token)),true).catch(()=>{});
+    }else if(!detail.applied){
       compileAndShowRealPdf({template:activeTemplateId,columns:nextCols});
     }
+  });
+  document.addEventListener('manuscript-open-side-tab',ev=>{
+    const tab=ev?.detail;
+    if(tab)side.show(tab);
   });
 
   function syncColumnsUi(cols=currentPdfColumns()){
@@ -1673,11 +1816,12 @@ export function installShell(ctx){
   let lastConnSnapshot=null;
   const syncAiSidebarState=()=>{
     const ready=catalog.filter(m=>m.ready);
-    const hasSelectOption=Boolean(document.querySelector('#ai-model option:not([disabled])'));
-    const hasConnAi=Number(lastConnSnapshot?.connectedAiCount||0)>0;
+    const hasSelectOption=Boolean(document.querySelector('#ai-model option:not([disabled]):not([value=""])'));
+    const hasConnAi=Number(lastConnSnapshot?.connectedAiCount||0)>0||centralReadyModels.length>0||Boolean(window.manuscriptAiModel?.get?.());
     const isConnected=ready.length>0||hasSelectOption||hasConnAi;
     const callout=document.getElementById('ai-connect-callout');
     if(callout)callout.hidden=isConnected;
+    updateStatusAiChip();
   };
   const refreshModelsEverywhere=async()=>{
     try{
@@ -1853,12 +1997,12 @@ export function installShell(ctx){
     const dlg=el('dialog',{id:'ws-qa-suite-modal',class:'ws-modal ws-qa-modal'});
     const body=el('div',{class:'ws-qa-body'});
     const tabsBar=el('div',{class:'ws-pf-tabs'});
-    const strictBar=el('div',{class:'ws-gl-toolbar'});
     let curTab=initialTab;
-    let strictness=localStorage.getItem('manuskript_qa_strictness')||'strict';
-    if(!['standard','strict','top_journal'].includes(strictness))strictness='strict';
+    const strictness='strict';
     let qaData=null;
-    const status=el('p',{class:'muted',text:'Analysiere Strenge, Zitate, Querverweise, SI-Labels, Abkürzungen, Belege, Zahlen und Roten Faden …'});
+    const status=el('p',{class:'muted',text:'Analysiere methodische Strenge, Zitate, Querverweise, SI-Labels, Abkürzungen, Belege, Zahlen und Roten Faden …'});
+    const cleanText=v=>String(v||'').replace(/\bnullnull\b/gi,'').replace(/^(?:null|undefined)$/i,'').trim();
+    const cleanDisplay=v=>typeof window.manuscriptLatexToWordDisplay==='function'?window.manuscriptLatexToWordDisplay(cleanText(v)):cleanText(v);
 
     const jumpTo=(start,end=start+20,type='consistency',quote='')=>{
       dlg.close();
@@ -1876,14 +2020,51 @@ export function installShell(ctx){
       }
     };
 
-    const strictSelect=el('select',{'aria-label':'Prüfstrenge wählen'},
-      el('option',{value:'standard',text:'Standard (Ausgewogen)',selected:strictness==='standard'}),
-      el('option',{value:'strict',text:'Streng · Peer-Review-Niveau (Empfohlen)',selected:strictness==='strict'}),
-      el('option',{value:'top_journal',text:'Top-Journal · Nature / Science / IEEE-Strenge',selected:strictness==='top_journal'})
-    );
+    const insertFirstMention=(abbrItem)=>{
+      const abbr=cleanText(abbrItem.abbr);
+      if(!abbr)return;
+      const start=Number(abbrItem.start)||0;
+      const end=Number(abbrItem.end)||(start+abbr.length);
+      const expansionInput=el('input',{type:'text',placeholder:`Vollständige Bezeichnung für ${abbr} …`,value:cleanText(abbrItem.expansion||'')});
+      const subDlg=el('dialog',{class:'ws-modal',style:'max-width:460px'});
+      const applyInsert=async()=>{
+        const exp=expansionInput.value.trim();
+        if(!exp){expansionInput.focus();return;}
+        const replacement=`${exp} (${abbr})`;
+        const cur=editor.value;
+        let s=start,e=end;
+        if(cur.slice(s,e)!==abbr){
+          const re=new RegExp(`\\b${abbr.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')}\\b`);
+          const docPos=cur.indexOf('\\begin{document}');
+          const searchBase=docPos>=0?docPos:0;
+          const m=re.exec(cur.slice(searchBase));
+          if(m){s=searchBase+m.index;e=s+m[0].length;}
+        }
+        const next=cur.slice(0,s)+replacement+cur.slice(e);
+        subDlg.close();
+        await setSource(next,s+replacement.length);
+        hint(`Erstbenennung „${replacement}“ an der ersten Fundstelle eingefügt.`);
+        loadAudit();
+      };
+      subDlg.append(
+        el('h3',{text:`Erstbenennung für „${abbr}“ einfügen`}),
+        el('p',{class:'muted',text:`Ersetzt das erste Vorkommen von „${abbr}“ automatisch durch „Langform (${abbr})“.`} ),
+        expansionInput,
+        el('div',{class:'actions',style:'margin-top:12px'},
+          button('Einfügen',applyInsert,{class:'primary'}),
+          button('Abbrechen',()=>subDlg.close())
+        )
+      );
+      expansionInput.addEventListener('keydown',ev=>{if(ev.key==='Enter'){ev.preventDefault();applyInsert();}});
+      subDlg.addEventListener('close',()=>subDlg.remove());
+      document.body.append(subDlg);
+      subDlg.showModal();
+      expansionInput.focus();
+    };
+
     const loadAudit=async()=>{
       qaData=null;
-      status.textContent='Analysiere Manuskript im Modus „'+(strictness==='top_journal'?'Top-Journal':strictness==='strict'?'Streng':'Standard')+'“ …';
+      status.textContent='Analysiere Manuskript nach Peer-Review-Kriterien …';
       paint();
       try{
         qaData=await post('/api/qa/manuscript-audit',{text:editor.value,strictness},'qa-audit');
@@ -1892,15 +2073,6 @@ export function installShell(ctx){
         status.textContent='Prüfung fehlgeschlagen: '+err.message;
       }
     };
-    strictSelect.addEventListener('change',()=>{
-      strictness=strictSelect.value;
-      localStorage.setItem('manuskript_qa_strictness',strictness);
-      loadAudit();
-    });
-    strictBar.append(
-      el('label',{style:'display:flex;align-items:center;gap:8px;font-weight:600;font-size:12.5px'},'Prüfstrenge:',strictSelect),
-      el('span',{class:'muted',style:'font-size:12px',text:'Fokus auf konkrete, belegbare Schwachstellen – ohne pauschales Gesamturteil.'})
-    );
 
     const paint=()=>{
       const defs=[
@@ -1909,7 +2081,7 @@ export function installShell(ctx){
         ['claims',`Beleg-Audit (${qaData?.summary?.unsupportedClaims||0})`],
         ['numbers',`Zahlen-Konsistenz (${qaData?.summary?.numberConflicts||0})`],
         ['redthread',`Roter Faden (${qaData?.summary?.redThreadCoverage||0}%)`],
-        ['deep',`KI-Tiefenprüfung (Gesamt)`],
+        ['deep',`KI-Tiefenprüfung`],
       ];
       tabsBar.replaceChildren(...defs.map(([id,label])=>button(label,()=>{curTab=id;paint();},{class:curTab===id?'is-active':''})));
       body.innerHTML='';
@@ -1918,16 +2090,16 @@ export function installShell(ctx){
       if(curTab==='rigor'){
         const rigor=qaData.rigorFindings||[];
         if(!rigor.length){
-          body.append(el('p',{class:'ws-state-ok',text:'Keine kritischen methodischen oder statistischen Strenge-Mängel in dieser Stufe gefunden.'}));
+          body.append(el('p',{class:'ws-state-ok',text:'Keine kritischen methodischen oder statistischen Strenge-Mängel gefunden.'}));
         }else{
           body.append(
-            el('p',{class:'muted',text:`Stufe „${strictness==='top_journal'?'Top-Journal':strictness==='strict'?'Streng':'Standard'}“: ${rigor.length} konkrete Prüfpunkte (${qaData.summary?.rigorMajor||0} kritisch).`}),
+            el('p',{class:'muted',text:`${rigor.length} konkrete Prüfpunkte (${qaData.summary?.rigorMajor||0} kritisch) – direkt anspringbar im Manuskript.`}),
             ...rigor.map(r=>el('div',{class:`ws-pf-item ${r.severity==='major'?'ws-pf-error':'ws-pf-warn'}`},
               el('div',{},
-                el('strong',{text:`[${r.category}] ${r.title}`}),
-                el('div',{class:'muted',text:r.message})
+                el('strong',{text:`[${cleanText(r.category)}] ${cleanDisplay(r.title)}`}),
+                el('div',{class:'muted',text:cleanDisplay(r.message)})
               ),
-              button('Zeigen',()=>jumpTo(r.start||0,r.end||(r.start||0)+30,'consistency',r.title),{class:'ws-btn-sm'})
+              button('Im Text zeigen',()=>jumpTo(r.start||0,r.end||(r.start||0)+30,'consistency',cleanText(r.quote||r.title)),{class:'ws-btn-sm'})
             ))
           );
         }
@@ -1937,24 +2109,24 @@ export function installShell(ctx){
         if(citations.missingBibKeys.length){
           cards.push(el('div',{class:'ws-qa-section'},el('h4',{text:`Fehlende .bib-Einträge (${citations.missingBibKeys.length})`}),
             ...citations.missingBibKeys.map(m=>el('div',{class:'ws-pf-item ws-pf-error'},
-              el('span',{text:m.message}),
-              button('Zeigen',()=>jumpTo(m.start,m.end,'consistency',m.key),{class:'ws-btn-sm'})
+              el('span',{text:cleanDisplay(m.message)}),
+              button('Im Text zeigen',()=>jumpTo(m.start,m.end,'consistency',m.key),{class:'ws-btn-sm'})
             ))
           ));
         }
         if(citations.brokenRefs.length){
           cards.push(el('div',{class:'ws-qa-section'},el('h4',{text:`Defekte Querverweise (${citations.brokenRefs.length})`}),
             ...citations.brokenRefs.map(b=>el('div',{class:'ws-pf-item ws-pf-error'},
-              el('span',{text:b.message}),
-              button('Zeigen',()=>jumpTo(b.start,b.end,'consistency',b.label),{class:'ws-btn-sm'})
+              el('span',{text:cleanDisplay(b.message)}),
+              button('Im Text zeigen',()=>jumpTo(b.start,b.end,'consistency',b.label),{class:'ws-btn-sm'})
             ))
           ));
         }
         if(citations.brokenSiMentions.length){
           cards.push(el('div',{class:'ws-qa-section'},el('h4',{text:`Offene SI-Verweise (${citations.brokenSiMentions.length})`}),
             ...citations.brokenSiMentions.map(s=>el('div',{class:'ws-pf-item ws-pf-warn'},
-              el('span',{text:s.message}),
-              button('Zeigen',()=>jumpTo(s.start,s.end,'consistency',s.mention),{class:'ws-btn-sm'})
+              el('span',{text:cleanDisplay(s.message)}),
+              button('Im Text zeigen',()=>jumpTo(s.start,s.end,'consistency',s.mention),{class:'ws-btn-sm'})
             ))
           ));
         }
@@ -1962,8 +2134,11 @@ export function installShell(ctx){
           const list=[...abbreviations.undefinedAbbrs,...abbreviations.usedBeforeDefinition];
           cards.push(el('div',{class:'ws-qa-section'},el('h4',{text:`Abkürzungen prüfen (${list.length})`}),
             ...list.map(a=>el('div',{class:'ws-pf-item ws-pf-warn'},
-              el('span',{text:a.message}),
-              button('Zeigen',()=>jumpTo(a.start,a.end,'consistency',a.abbr),{class:'ws-btn-sm'})
+              el('span',{text:cleanDisplay(a.message)}),
+              el('div',{class:'tools'},
+                button('Erstbenennung einfügen',()=>insertFirstMention(a),{class:'primary ws-btn-sm'}),
+                button('Zeigen',()=>jumpTo(a.start,a.end,'consistency',a.abbr),{class:'ws-btn-sm'})
+              )
             ))
           ));
         }
@@ -1995,10 +2170,10 @@ export function installShell(ctx){
         if(!claims.length){
           body.append(el('p',{class:'ws-state-ok',text:'Alle erkannten empirischen und kausalen Aussagen sind bereits mit einem Zitat oder Querverweis belegt.'}));
         }else{
-          body.append(el('p',{class:'muted',text:'Diese Sätze treffen starke empirische, vergleichende oder kausale Aussagen ohne \\cite{} oder \\ref{}. Klicke auf „Quelle in Literatur suchen“, um direkt passende Paper zu finden.'}),
+          body.append(el('p',{class:'muted',text:'Diese Sätze treffen starke empirische, vergleichende oder kausale Aussagen ohne Literaturverweis. Klicke auf „Quelle in Literatur suchen“, um passende Paper zu finden.'}),
             ...claims.map(c=>el('div',{class:'ws-qa-card'},
-              el('div',{class:'ws-qa-excerpt',text:c.excerpt}),
-              el('p',{class:'muted',text:c.reason}),
+              el('div',{class:'ws-qa-excerpt',text:cleanDisplay(c.excerpt)}),
+              el('p',{class:'muted',text:cleanDisplay(c.reason)}),
               el('div',{class:'tools'},
                 button('Im Text zeigen',()=>jumpTo(c.start,c.end,'consistency',c.excerpt),{class:'ws-btn-sm'}),
                 button('Quelle in Literatur suchen',()=>{dlg.close();window.manuscriptOpenLiteratureWithQuery?.(c.query);},{class:'primary ws-btn-sm'})
@@ -2012,8 +2187,8 @@ export function installShell(ctx){
         if(numbers.conflicts.length){
           body.append(el('h4',{text:`Mögliche Abweichungen zwischen Abschnitten (${numbers.conflicts.length})`}),
             ...numbers.conflicts.map(cf=>el('div',{class:'ws-pf-item ws-pf-warn'},
-              el('div',{},el('strong',{text:cf.message}),el('div',{class:'muted',text:`${cf.first.section}: „…${cf.first.context}…“ | ${cf.second.section}: „…${cf.second.context}…“`})),
-              button('Zum Abschnitt',()=>jumpTo(cf.first.start,cf.first.start+24,'consistency',cf.first.display),{class:'ws-btn-sm'})
+              el('div',{},el('strong',{text:cleanDisplay(cf.message)}),el('div',{class:'muted',text:`${cf.first.section}: „…${cleanDisplay(cf.first.context)}…“ | ${cf.second.section}: „…${cleanDisplay(cf.second.context)}…“`})),
+              button('Im Text zeigen',()=>jumpTo(cf.first.start,cf.first.start+24,'consistency',cf.first.display),{class:'ws-btn-sm'})
             ))
           );
         }else{
@@ -2034,7 +2209,7 @@ export function installShell(ctx){
           const tbl=el('table',{class:'ws-cost-table'},
             el('thead',{},el('tr',{},el('th',{text:'Forschungsfrage / Ziel'}),el('th',{text:'Methode'}),el('th',{text:'Ergebnis'}),el('th',{text:'Fazit'}))),
             el('tbody',{},...rt.items.map(it=>el('tr',{},
-              el('td',{},el('strong',{text:it.id+': '}),it.text),
+              el('td',{},el('strong',{text:it.id+': '}),cleanDisplay(it.text)),
               el('td',{text:it.methods.covered?'✓ Abgedeckt':'✕ Fehlt',class:it.methods.covered?'ws-state-ok':'ws-state-warn'}),
               el('td',{text:it.results.covered?'✓ Abgedeckt':'✕ Fehlt',class:it.results.covered?'ws-state-ok':'ws-state-warn'}),
               el('td',{text:it.conclusion.covered?'✓ Abgedeckt':'✕ Fehlt',class:it.conclusion.covered?'ws-state-ok':'ws-state-warn'})
@@ -2044,8 +2219,8 @@ export function installShell(ctx){
         }
       }else if(curTab==='deep'){
         const activeModelLabel=window.manuscriptAiModel?.getLabel?.()||'Zentrales KI-Modell';
-        const outBox=el('div',{class:'ws-qa-deep-out'},el('p',{class:'muted',text:`Nutzt dein zentral gewähltes KI-Modell (${activeModelLabel}) im Modus „${strictness==='top_journal'?'Top-Journal':strictness==='strict'?'Streng':'Standard'}“ für eine konkrete Schwachstellen- und Konsistenzanalyse ohne beschönigendes Gesamturteil.`}));
-        const runBtn=button('KI-Tiefenprüfung (gesamtes Manuskript) starten',async()=>{
+        const outBox=el('div',{class:'ws-qa-deep-out'},el('p',{class:'muted',text:`Prüft dein vollständiges Manuskript mit „${activeModelLabel}“ auf konkrete methodische, logische und belegbezogene Schwachstellen — mit direkten Textzitaten zum Anspringen.`}));
+        const runBtn=button('KI-Tiefenprüfung starten',async()=>{
           runBtn.disabled=true;
           outBox.replaceChildren(el('p',{class:'muted',text:'Analysiere das vollständige Manuskript nach strengen Gutachterkriterien …'}));
           try{
@@ -2056,21 +2231,30 @@ export function installShell(ctx){
             },'qa-deep-review');
             const items=Array.isArray(res.findings)?res.findings:[];
             outBox.replaceChildren();
-            if(res.notes){
+            const cleanNotes=cleanText(res.notes);
+            if(cleanNotes){
               outBox.append(el('div',{class:'ws-qa-card'},
                 el('strong',{text:`KI-Prüfbefunde${res.model?` (${res.model})`:''}`}),
-                el('p',{style:'white-space:pre-wrap;margin-top:6px',text:res.notes})
+                el('p',{style:'white-space:pre-wrap;margin-top:6px',text:cleanNotes})
               ));
             }
             if(items.length){
               for(const f of items){
+                const titleStr=cleanDisplay(f.title);
+                const detailStr=cleanDisplay(f.detail);
+                const quoteStr=cleanDisplay(f.quote);
+                if(!titleStr&&!detailStr)continue;
                 outBox.append(el('div',{class:'ws-qa-card'},
-                  el('strong',{text:`[${f.category||'Hinweis'}] ${f.title||''}`}),
-                  el('p',{text:f.detail||''}),
-                  f.recommendation?el('p',{class:'muted',text:'Empfehlung: '+f.recommendation}):''
+                  el('strong',{text:`[${cleanText(f.category)||'Hinweis'}] ${titleStr}`}),
+                  quoteStr?el('div',{class:'ws-qa-excerpt',style:'margin:6px 0;font-size:12px',text:`„${quoteStr}“` }):null,
+                  detailStr?el('p',{text:detailStr}):null,
+                  cleanText(f.recommendation)?el('p',{class:'muted',text:'Empfehlung: '+cleanText(f.recommendation)}):null,
+                  (f.start||quoteStr)?el('div',{class:'tools',style:'margin-top:6px'},
+                    button('Im Text zeigen',()=>jumpTo(Number(f.start)||0,Number(f.end)||((Number(f.start)||0)+35),'consistency',cleanText(f.quote||f.title)),{class:'ws-btn-sm'})
+                  ):null
                 ));
               }
-            }else if(!res.notes){
+            }else if(!cleanNotes){
               outBox.append(el('p',{class:'muted',text:'Keine weiteren Tiefenbefunde gemeldet.'}));
             }
           }catch(err){
@@ -2083,10 +2267,9 @@ export function installShell(ctx){
 
     dlg.append(
       el('div',{class:'ws-modal-head'},
-        el('div',{},el('h2',{text:'Wissenschaftliche Qualitäts- & Konsistenzprüfung'}),el('p',{class:'muted',text:'Strenges Gesamtmanuskript-Audit: Methodische Strenge, Zitate & SI, Abkürzungen, Beleg-Audit, Zahlen-Konsistenz, Roter Faden & KI-Tiefenprüfung.'})),
+        el('div',{},el('h2',{text:'Wissenschaftliche Qualitäts- & Konsistenzprüfung'}),el('p',{class:'muted',text:'Konkrete Prüfung auf Methodik, Zitate & SI, Abkürzungen, Beleg-Audit, Zahlen-Konsistenz, Roten Faden und KI-Tiefenbefunde.'})),
         button('Schließen',()=>dlg.close(),{class:'quiet'})
       ),
-      strictBar,
       tabsBar,
       body
     );
@@ -2098,11 +2281,10 @@ export function installShell(ctx){
   window.manuscriptOpenQaSuite=openScientificQaSuite;
 
   if(reviewDock){
-    const empty=el('p',{class:'empty',text:'Die Schreibprüfung ist aus. Einschalten unter Überprüfen › Schreibprüfung.'});
+    const empty=el('p',{class:'empty',text:'Die Schreibprüfung ist aus. Einschalten unter Prüfen › Schreibprüfung.'});
     const jump=el('div',{class:'panel-head review-filter-bar',hidden:true});
     const qaStrip=el('div',{class:'review-qa-strip'},
-      button('KI-Tiefenprüfung (Gesamt)',()=>openScientificQaSuite('deep'),{class:'ws-btn-sm primary',title:'Prüft das gesamte Manuskript mit vollem KI-Kontext auf Logik, Terminologie und Stil'}),
-      button('Wissenschafts-QA',()=>openScientificQaSuite('consistency'),{class:'ws-btn-sm',title:'Beleg-Audit, Zahlen-Konsistenz, Roter-Faden-Matrix, .bib/SI & Abkürzungs-Assistent'})
+      button('Qualität & Konsistenz',()=>openScientificQaSuite('rigor'),{class:'ws-btn-sm',title:'Methodische Strenge, Zitate & SI, Abkürzungen, Beleg-Audit, Zahlen-Konsistenz & Tiefenprüfung'})
     );
     side.bodies.review.append(qaStrip,jump,empty,reviewDock);
     document.addEventListener('manuscript-review',event=>{
@@ -2145,43 +2327,55 @@ export function installShell(ctx){
   }
   async function searchSources(){
     const marked=String(getSelection()||'').replace(/\s+/g,' ').trim();
-    if(marked.length<12){hint('Markiere einen Satz. Dann prüft Perplexity die Aussage und legt gefundene Quellen in Zotero ab.');return;}
+    if(marked.length<12){hint('Markiere zuerst einen Satz. Dann sucht das aktive KI-Modell reale Fachquellen (OpenAlex/Crossref oder Perplexity).');return;}
     side.show('chat');
     const log=$('#ai-chat-log');
-    const say=text=>{const line=document.createElement('p');line.textContent=text;log.append(line);line.scrollIntoView({block:'end'});};
-    let ready=false;
-    try{ready=Boolean((await get('/authoring/capabilities')).perplexity);}catch{}
-    if(!ready){
-      say('Für den Faktencheck fehlt der Perplexity-Schlüssel von perplexity.ai/settings/api. Er gilt nur fürs Nachschlagen.');
-      const input=el('input',{type:'password',placeholder:'Perplexity-Schlüssel einfügen','aria-label':'Perplexity-Schlüssel'});
-      const row=el('div',{class:'key-row'},input,button('Verbinden',async()=>{
-        try{await post('/svc/key',{name:'perplexity',value:input.value});input.value='';row.remove();say('Perplexity ist verbunden. Markiere den Satz noch einmal und wähle Quelle suchen.');}
-        catch(error){say(error.message);}
-      }));
-      log.append(row);
-      return;
-    }
-    say('Prüfe die markierte Aussage …');
+    const say=text=>{const line=document.createElement('p');line.className='reply';line.textContent=text;log.append(line);line.scrollIntoView({block:'end'});};
+    const chosenModel=$('#ai-model')?.value||'';
+    say('Prüfe die markierte Aussage und suche reale Fachquellen …');
     try{
-      const data=await post('/authoring/generate',{feature:'sources',model:'perplexity',text:'Prüfe diese Aussage aus dem Manuskript und nenne nur Quellen, die die Suche wirklich liefert.\n\n'+marked.slice(0,1800)},'generate-selection');
-      say(data.answer||'Keine Einschätzung.');
+      const data=await post('/authoring/generate',{
+        feature:'sources',
+        model:chosenModel||'',
+        text:'Prüfe diese Aussage aus dem Manuskript und bewerte sie anhand realer wissenschaftlicher Quellen.\n\n'+marked.slice(0,1800)
+      },'generate-selection');
+      const headerNote=[data.model?`Modell: ${data.model}`:'',data.query?`Suchbegriff: „${data.query}“` :''].filter(Boolean).join(' · ');
+      if(headerNote){
+        const metaLine=el('p',{class:'muted',style:'font-size:11.5px;margin:2px 0',text:headerNote});
+        log.append(metaLine);
+      }
+      say(data.answer||'Keine Einschätzung verfügbar.');
       const sources=Array.isArray(data.sources)?data.sources.filter(item=>typeof item?.url==='string'&&item.url.startsWith('http')):[];
-      if(!sources.length){say('Perplexity hat keine ablegebare Adresse geliefert. Es wurde nichts in Zotero geschrieben.');return;}
+      if(!sources.length){
+        const altRow=el('div',{class:'tools'},
+          button('In Literatursuche weitersuchen',()=>openLiterature(data.query||marked.slice(0,110)),{class:'primary'}));
+        log.append(altRow);
+        return;
+      }
       const box=el('div',{class:'card'});
-      box.append(el('div',{class:'meta'},el('b',{text:'Gefundene Quellen'})));
+      box.append(el('div',{class:'meta'},el('b',{text:`Gefundene Fachquellen (${sources.length})`})));
       for(const source of sources){
         const line=el('div',{class:'tools'});
-        line.append(el('a',{href:source.url,target:'_blank',rel:'noreferrer',text:source.title||source.url}),
+        line.append(
+          el('a',{href:source.url,target:'_blank',rel:'noreferrer',text:source.title||source.url}),
+          button('In .bib',async()=>{
+            try{
+              const saved=await post('/references/add',{title:source.title,authors:source.authors||'',year:source.year||'',journal:source.journal||'',publisher:source.publisher||'',doi:source.doi||'',url:source.url,type:source.type||'article'},'add-to-bib');
+              hint(`Quelle ${saved.key||''} zu references.bib hinzugefügt.`);
+            }catch(err){hint(err.message);}
+          }),
           button('In Zotero',async()=>{
             try{const saved=await post('/zotero/save',{items:[source]},'save-zotero-sources');hint(saved.saved+' Quelle in Zotero abgelegt.');}
             catch(error){hint(error.message);}
           }));
         box.append(line);
       }
-      box.append(button('Alle in Zotero',async()=>{
-        try{const saved=await post('/zotero/save',{items:sources},'save-zotero-sources');hint(saved.saved+' Quellen in Zotero abgelegt.');}
-        catch(error){hint(error.message);}
-      },{class:'primary'}));
+      box.append(el('div',{class:'tools'},
+        button('Alle in Zotero',async()=>{
+          try{const saved=await post('/zotero/save',{items:sources},'save-zotero-sources');hint(saved.saved+' Quellen in Zotero abgelegt.');}
+          catch(error){hint(error.message);}
+        },{class:'primary'}),
+        button('Volle Literatursuche öffnen',()=>openLiterature(data.query||marked.slice(0,110)))));
       log.append(box);
       box.scrollIntoView({block:'end'});
     }catch(error){say(modelNotice(error.message));}
@@ -2581,8 +2775,13 @@ export function installShell(ctx){
             : (isActive&&p.id&&allHits.length ? `${p.label} (${fmtNum(allHits.length)})` : (localCnt ? `${p.label} (${localCnt})` : p.label)));
         return button(label,()=>{
           activePublisherPreset=activePublisherPreset===p.id?'':p.id;
-          if(activePublisherPreset)pubSel.value='';
+          if(activePublisherPreset){
+            pubSel.value='';
+            // Always re-enable all databases when switching publisher presets so Crossref/OpenAlex publisher hits are never hidden!
+            activeDbs=new Set(DB_DEFS.map(d=>d.id));
+          }
           paintPubQuickBar();
+          paintDbBar();
           if(lastTerm||query.value.trim().length>=2||advModeActive){
             run(1,false);
           }else{
@@ -2868,6 +3067,10 @@ export function installShell(ctx){
         }
         dbInfoMap={};
         for(const d of data.databases||[])dbInfoMap[d.id]=d;
+        // If a publisher filter is active or none of the returned hits match the current DB subset, restore all DBs so hits stay visible
+        if(allHits.length && !allHits.some(h=>activeDbs.has(h.database||'crossref'))){
+          activeDbs=new Set(DB_DEFS.map(d=>d.id));
+        }
         rebuildFacetSelects();
         paintDbBar();
         paintPubQuickBar();
@@ -2914,11 +3117,34 @@ export function installShell(ctx){
       inp.addEventListener('input',paintHits);
     }
 
+    const aiQueryBtn=button('Mit KI optimieren',async()=>{
+      const raw=query.value.trim();
+      if(raw.length<3){hint('Bitte zuerst eine Forschungsfrage, ein Thema oder einen Satz eingeben.');return;}
+      aiQueryBtn.disabled=true;
+      const oldLbl=aiQueryBtn.textContent;
+      aiQueryBtn.textContent='KI formuliert …';
+      try{
+        const chosenModel=$('#ai-model')?.value||'';
+        const res=await post('/authoring/generate',{feature:'literature_query',model:chosenModel,text:raw},'literature-ai-query');
+        if(res?.query){
+          query.value=res.query;
+          if(res.explanation)summaryBar.textContent=`KI-Suchbegriff: ${res.query} (${res.explanation})`;
+          advModeActive=false;
+          await run(1,false);
+        }
+      }catch(err){
+        hint(err.message||'KI-Suchformulierung fehlgeschlagen.');
+      }finally{
+        aiQueryBtn.disabled=false;
+        aiQueryBtn.textContent=oldLbl;
+      }
+    },{title:'Formuliert deine Forschungsfrage mit dem aktiven KI-Modell in optimale englische Fachbegriffe um und startet die Suche'});
+
     paintDbBar();
     paintPubQuickBar();
     paintQuickLinks(query.value.trim());
     dialog.append(
-      el('div',{class:'panel-head lit-search-head'},query,sortSel,button('Suchen',()=>{advModeActive=false;run(1,false);},{class:'primary'})),
+      el('div',{class:'panel-head lit-search-head'},query,sortSel,aiQueryBtn,button('Suchen',()=>{advModeActive=false;run(1,false);},{class:'primary'})),
       advDrawer,
       dbBar,
       pubQuickBar,
@@ -3614,8 +3840,26 @@ export function installShell(ctx){
               el('span',{text:(note.resolved?'Erledigt · ':'')+(note.audience==='ai'?'an die KI · ':'')+when}),
               button(note.resolved?'Öffnen':'Erledigen',()=>{note.resolved=!note.resolved;write(key,note);paint();},{class:'quiet',title:note.resolved?'Kommentar wieder öffnen':'Kommentar als erledigt markieren'}),
               button('Löschen',()=>{localStorage.removeItem(key);queueSave();paint();},{class:'quiet',title:'Diesen Kommentar löschen'}))),
-          el('div',{class:'quote',text:String(note.quote||'').slice(0,160),title:span?'Zur Textstelle springen':'Die Textstelle wurde inzwischen geändert.',onclick:()=>{if(span)reveal(span[0],span[1]);}}),
-          el('div',{class:'text',text:note.comment||''}));
+          el('div',{class:'quote',text:String(note.quote||'').slice(0,160),title:span?'Zur Textstelle springen':'Die Textstelle wurde inzwischen geändert.',onclick:()=>{if(span)reveal(span[0],span[1]);}}));
+        const commentBox=el('div',{class:'text note-editable-text',text:note.comment||'(Kommentar anklicken zum Bearbeiten)',title:'Klicken, um Kommentar zu bearbeiten'});
+        commentBox.onclick=()=>{
+          if(commentBox.dataset.editing==='1')return;
+          commentBox.dataset.editing='1';
+          const editTa=el('textarea',{rows:3,style:'width:100%;margin-top:4px',value:note.comment||''});
+          editTa.value=note.comment||'';
+          const saveEdit=()=>{
+            note.comment=editTa.value.trim();
+            note.updated=new Date().toISOString();
+            write(key,note);
+            paint();
+          };
+          const editTools=el('div',{class:'tools'},
+            button('Speichern',saveEdit,{class:'primary'}),
+            button('Abbrechen',()=>paint(),{class:'quiet'}));
+          commentBox.replaceChildren(editTa,editTools);
+          editTa.focus();
+        };
+        card.append(commentBox);
         for(const reply of note.replies||[]){
           const rWhen=reply.time?new Date(reply.time).toLocaleString('de-AT',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}):'';
           card.append(el('div',{class:'reply'},el('b',{text:(reply.author||'Ich')+(rWhen?' · '+rWhen:'')+': '}),reply.text));
@@ -3640,6 +3884,15 @@ export function installShell(ctx){
               hint('Kommentar als Aufgabe übernommen.');
             }
           },{title:'Aus diesem Kommentar eine Aufgabe erstellen'}),
+          button('An KI-Chat',()=>{
+            if(typeof window.manuscriptSendCommentToChat==='function'){
+              window.manuscriptSendCommentToChat(note);
+            }else{
+              side.show('chat');
+              const ta=$('#ai-chat-text');
+              if(ta){ta.value=`Kommentar zu „${String(note.quote||'').slice(0,180)}“: ${note.comment||''}`;ta.focus();}
+            }
+          },{title:'Diesen Kommentar im KI-Chat besprechen'}),
           button('Kopieren',async()=>{
             const replies=(note.replies||[]).map(r=>`${r.author}: ${r.text}`).join('\n');
             const summary=`[${note.author||'Ich'}] ${note.comment||''}\n> ${String(note.quote||'').slice(0,160)}`+(replies?'\n'+replies:'');
@@ -3730,6 +3983,7 @@ export function installShell(ctx){
     function paint(){
       const on=Boolean(state);
       trackButton?.setAttribute('aria-pressed',String(on));
+      document.body.classList.toggle('track-changes-active',on);
       document.querySelectorAll('#word-prose .shell-del').forEach(node=>node.remove());
       const rows=on?changes():[];
       side.badges.changes.textContent=rows.length?String(rows.length):'';
@@ -4187,7 +4441,7 @@ export function installShell(ctx){
   const cloudChip=button('Cloud: aus',()=>dialogs.cloud(),{id:'status-cloud-chip',title:'Cloud-Abgleich einrichten'});
   const who=$('#github-who');
   const autoSaveLabel=el('label',{id:'status-autosave-label',title:'Nach kurzer Schreibpause von selbst speichern'},autoBox,' Automatisch speichern');
-  status.append(activityBar,stateBox,pdfChip,$('.word-count'),langChip,styleChip,templateChip,cloudChip,
+  status.append(activityBar,stateBox,pdfChip,$('.word-count'),statusAiChip,langChip,styleChip,templateChip,cloudChip,
     ...(who?[who]:[]),autoSaveLabel);
   document.body.append(status);
   const paintStatus=()=>{
@@ -5416,13 +5670,16 @@ export function installShell(ctx){
 
     let snapshot=null;
     let citationManagersList=[];
-    const loadSnapshot=async()=>{
-      const [snap,cm]=await Promise.all([
+    let openAiModelsData=null;
+    const loadSnapshot=async(forceOpenAi=false)=>{
+      const [snap,cm,oa]=await Promise.all([
         refreshConnectionsBadge(),
         get('/svc/citation-managers').catch(()=>({managers:[]})),
+        get('/api/openai/models'+(forceOpenAi?'?force=1':'')).catch(()=>null),
       ]);
       snapshot=snap||{ai:{},apps:{},cloud:{},appUrl:window.location.origin};
       citationManagersList=Array.isArray(cm?.managers)?cm.managers:[];
+      if(oa)openAiModelsData=oa;
     };
 
     const runLiveTest=async(provider,msgBox)=>{
@@ -5519,14 +5776,28 @@ export function installShell(ctx){
         }
         const inputs={};
         for(const f of apiFields){
-          const inp=el('input',{type:f.type||'password',placeholder:f.placeholder||'',value:f.value||'',autocomplete:'off','aria-label':f.label||f.key});
-          inputs[f.key]=inp;
-          inner.append(inp);
+          let ctrl;
+          if(f.type==='select'){
+            ctrl=el('select',{'aria-label':f.label||f.key});
+            for(const opt of (f.options||[])){
+              const o=new Option(opt.label||opt.value,opt.value);
+              ctrl.append(o);
+            }
+            if(f.value!=null)ctrl.value=String(f.value);
+          }else{
+            ctrl=el('input',{type:f.type||'password',placeholder:f.placeholder||'',value:f.value||'',autocomplete:'off','aria-label':f.label||f.key});
+          }
+          inputs[f.key]=ctrl;
+          if(f.showLabel){
+            inner.append(el('label',{style:'display:flex;flex-direction:column;gap:3px;font-size:11.5px;color:var(--muted);font-weight:500'},f.label||f.key,ctrl));
+          }else{
+            inner.append(ctrl);
+          }
         }
-        const saveBtn=button('Speichern & verbinden',async()=>{
+        const saveBtn=button(connected?'Einstellungen speichern':'Speichern & verbinden',async()=>{
           try{
             for(const f of apiFields){
-              const val=inputs[f.key].value.trim();
+              const val=String(inputs[f.key].value||'').trim();
               if(f.required&&!val){throw Error(`Bitte ${f.label||f.key} eingeben.`);}
               if(val||f.allowEmpty){
                 if(f.customSave){await f.customSave(inputs);}
@@ -5537,7 +5808,7 @@ export function installShell(ctx){
             await refreshModelsEverywhere();
             await loadSnapshot();
             renderBody();
-            hint(`${title} verbunden.`);
+            hint(`${title} gespeichert.`);
           }catch(err){
             testMsg.className='conn-test-msg err';
             testMsg.textContent=err.message;
@@ -5587,17 +5858,142 @@ export function installShell(ctx){
             apiFoldLabel:ai.gemini?.connected?'API-Schlüssel aktualisieren':'Mit Gemini API-Schlüssel verbinden',
             apiFields:[{key:'gemini',label:'Gemini API-Schlüssel',placeholder:'AIza...',type:'password',required:true}],
           }),
-          makeCard({
-            title:'OpenAI (ChatGPT API)',
-            badgeText:ai.openai?.connected?'Verbunden':'Nicht verbunden',
-            badgeKind:ai.openai?.connected?'on':'off',
-            desc:'Direkte Verbindung zu GPT-Modellen. Wichtig: Nutze den echten Secret Key („sk-...“ / „sk-proj-...“, wird beim Erstellen einmalig angezeigt) — NICHT die OpenAI Tracking-ID („key_...“). Alternativ oben den 1-Klick-Login via OpenRouter nutzen.',
-            connected:Boolean(ai.openai?.connected),
-            testId:'openai',
-            disconnectKeys:['openai'],
-            apiFoldLabel:ai.openai?.connected?'Schlüssel ändern':'Mit OpenAI Secret Key verbinden',
-            apiFields:[{key:'openai',label:'OpenAI Secret Key (beginnt mit sk-...)',placeholder:'sk-proj-... (nicht key_...)',type:'password',required:true}],
-          }),
+          (()=>{
+            const oaModels=Array.isArray(openAiModelsData?.models)&&openAiModelsData.models.length
+              ?openAiModelsData.models
+              :[
+                {id:'gpt-5.4',label:'gpt-5.4 (Flaggschiff · Reasoning)'},
+                {id:'gpt-5.4-pro',label:'gpt-5.4-pro (Maximales Reasoning)'},
+                {id:'gpt-5.4-mini',label:'gpt-5.4-mini (Schnelles Reasoning)'},
+                {id:'gpt-5.4-nano',label:'gpt-5.4-nano (Ultraschnell)'},
+                {id:'gpt-5.3',label:'gpt-5.3 (Reasoning)'},
+                {id:'gpt-5.2',label:'gpt-5.2 (Reasoning)'},
+                {id:'gpt-5.2-pro',label:'gpt-5.2-pro (Deep Reasoning)'},
+                {id:'gpt-5',label:'gpt-5 (Reasoning)'},
+                {id:'gpt-5-mini',label:'gpt-5-mini (Kompakt · Reasoning)'},
+                {id:'o3-pro',label:'o3-pro (Tiefstes Reasoning)'},
+                {id:'o3',label:'o3 (Deep Reasoning)'},
+                {id:'o4-mini',label:'o4-mini (Schnelles Reasoning)'},
+                {id:'o3-mini',label:'o3-mini (Kompaktes Reasoning)'},
+                {id:'gpt-4.1',label:'gpt-4.1 (Präzise · Ohne Reasoning)'},
+                {id:'gpt-4.1-mini',label:'gpt-4.1-mini (Schnell)'},
+                {id:'gpt-4o',label:'gpt-4o'},
+                {id:'gpt-4o-mini',label:'gpt-4o-mini (Kompakt)'},
+              ];
+            const currentOaModel=ai.openai?.model||openAiModelsData?.currentModel||'gpt-5.4';
+            const oaModelIds=oaModels.map(m=>m.id);
+            const isListedOaModel=oaModelIds.includes(currentOaModel);
+            const oaOptions=oaModels.map(m=>({value:m.id,label:m.label||m.id}));
+            const liveSourceNote=openAiModelsData?.source==='live'||openAiModelsData?.source==='live-cache'
+              ?`Live-Modelle direkt aus deinem OpenAI-Konto geladen (${oaModels.length} Chat-/Reasoning-Modelle).`
+              :(openAiModelsData?.error?`Fallback-Modellliste aktiv (${openAiModelsData.error}). Du kannst unten jede beliebige Modell-ID direkt eintragen.`:'Alle aktuellen GPT-5.4 / o3 / o4-mini / GPT-4.1 Modelle direkt wählbar.');
+            const refreshModelsBtn=button('Live-Modelle aktualisieren',async()=>{
+              refreshModelsBtn.disabled=true;
+              refreshModelsBtn.textContent='Lade /v1/models …';
+              try{
+                await loadSnapshot(true);
+                renderBody();
+                hint(`OpenAI-Modelle aktualisiert (${openAiModelsData?.models?.length||0} verfügbar).`);
+              }finally{
+                refreshModelsBtn.disabled=false;
+              }
+            });
+            return makeCard({
+              title:'OpenAI (ChatGPT API)',
+              badgeText:ai.openai?.connected?`Verbunden (${currentOaModel} · ${ai.openai?.reasoningEffort||'medium'})`:'Nicht verbunden',
+              badgeKind:ai.openai?.connected?'on':'off',
+              desc:'Direkte Verbindung zu deinem OpenAI-Konto inkl. Live-Modellliste (/v1/models), Reasoning-Stufe, Detailgrad, Token-Limit und Temperatur.',
+              connected:Boolean(ai.openai?.connected),
+              testId:'openai',
+              disconnectKeys:['openai'],
+              extraActions:ai.openai?.connected?[refreshModelsBtn]:[],
+              extraNote:liveSourceNote,
+              apiFoldOpen:Boolean(ai.openai?.connected),
+              apiFoldLabel:ai.openai?.connected?'Modell, Reasoning, Detailgrad, Token & Schlüssel konfigurieren':'Mit OpenAI Secret Key verbinden',
+              apiFields:[
+                {
+                  key:'openai_model',
+                  label:`OpenAI-Modell (${oaOptions.length} verfügbar)`,
+                  type:'select',
+                  showLabel:true,
+                  value:isListedOaModel?currentOaModel:(oaOptions[0]?.value||'gpt-5.4'),
+                  options:oaOptions,
+                  customSave:async(inps)=>{
+                    const custom=String(inps.openai_model_custom?.value||'').trim();
+                    const chosen=custom||String(inps.openai_model?.value||'gpt-5.4').trim();
+                    await post('/svc/key',{name:'openai_model',value:chosen});
+                    cachedOpenAiQuick=null;
+                  },
+                },
+                {
+                  key:'openai_model_custom',
+                  label:'Optional: eigene Modell-ID (überschreibt Auswahl)',
+                  placeholder:'z. B. gpt-5.4-pro, o3-pro oder Snapshot-ID',
+                  type:'text',
+                  showLabel:true,
+                  allowEmpty:true,
+                  value:isListedOaModel?'':currentOaModel,
+                  customSave:async()=>{},
+                },
+                {
+                  key:'openai_reasoning_effort',
+                  label:'Reasoning-Stufe (für GPT-5 / o3 / o4-mini)',
+                  type:'select',
+                  showLabel:true,
+                  value:ai.openai?.reasoningEffort||openAiModelsData?.currentEffort||'medium',
+                  options:[
+                    {value:'none',label:'none — kein Reasoning (direkte Antwort)'},
+                    {value:'minimal',label:'minimal — extrem schnell'},
+                    {value:'low',label:'low — schnell & kostensparend'},
+                    {value:'medium',label:'medium — ausgewogen (Standard)'},
+                    {value:'high',label:'high — tiefes wissenschaftliches Denken'},
+                    {value:'xhigh',label:'xhigh — maximales Reasoning (falls vom Modell unterstützt)'},
+                  ],
+                },
+                {
+                  key:'openai_verbosity',
+                  label:'Antwort-Detailgrad (Verbosity · GPT-5)',
+                  type:'select',
+                  showLabel:true,
+                  value:ai.openai?.verbosity||openAiModelsData?.currentVerbosity||'medium',
+                  options:[
+                    {value:'low',label:'low — kompakt & prägnant'},
+                    {value:'medium',label:'medium — ausgewogen (Standard)'},
+                    {value:'high',label:'high — ausführlich & tiefgehend'},
+                  ],
+                },
+                {
+                  key:'openai_max_tokens',
+                  label:'Max. Ausgabetoken pro Antwort',
+                  type:'select',
+                  showLabel:true,
+                  value:String(ai.openai?.maxTokens||openAiModelsData?.currentMaxTokens||'16384'),
+                  options:[
+                    {value:'4096',label:'4.096 Token (kurz)'},
+                    {value:'8192',label:'8.192 Token (normal)'},
+                    {value:'16384',label:'16.384 Token (Standard · ausführliche Gutachten)'},
+                    {value:'32768',label:'32.768 Token (sehr lang)'},
+                    {value:'65536',label:'65.536 Token (Maximum)'},
+                  ],
+                },
+                {
+                  key:'openai_temperature',
+                  label:'Temperatur (für Nicht-Reasoning-Modelle wie GPT-4.1 / GPT-4o)',
+                  type:'select',
+                  showLabel:true,
+                  value:String(ai.openai?.temperature||openAiModelsData?.currentTemperature||'0.2'),
+                  options:[
+                    {value:'0',label:'0.0 — streng deterministisch'},
+                    {value:'0.2',label:'0.2 — wissenschaftlich präzise (Standard)'},
+                    {value:'0.4',label:'0.4 — leicht flexibel'},
+                    {value:'0.7',label:'0.7 — kreativer Stil / Titelideen'},
+                    {value:'1',label:'1.0 — maximal kreativ'},
+                  ],
+                },
+                {key:'openai',label:ai.openai?.connected?'Neuer OpenAI Secret Key (leer lassen zum Beibehalten)':'OpenAI Secret Key (beginnt mit sk-...)',placeholder:ai.openai?.connected?'Leer lassen, um gespeicherten Key zu behalten':'sk-proj-... (nicht key_...)',type:'password',required:!ai.openai?.connected,showLabel:true},
+              ],
+            });
+          })(),
           makeCard({
             title:'Claude (Anthropic)',
             badgeText:ai.claude?.connected?'Verbunden':'Nicht verbunden',

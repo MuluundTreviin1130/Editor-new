@@ -367,7 +367,7 @@ body.closed :is(main,.editor-tools,.word-count,.editor-mode,header>button,header
   <div class="word-tool-group" data-label="Einfügen">
     <div class="word-row">
       <button type="button" data-word-insert="table">Tabelle</button><button type="button" id="word-draw-table">Tabelle zeichnen</button><button type="button" data-word-insert="image">Bild</button>
-      <button type="button" id="word-formula">Formel einfügen</button><button type="button" id="eq-numbers" aria-pressed="true">Formelnummern</button>
+      <button type="button" id="word-formula">Formel einfügen</button><button type="button" id="eq-numbers" aria-pressed="false">Formelnummern</button>
       <button type="button" data-word-insert="footnote">Fußnote</button><button type="button" data-word-insert="contents">Inhaltsverzeichnis</button>
       <button type="button" id="word-ack">Danksagung</button>
     </div>
@@ -459,7 +459,14 @@ body.closed :is(main,.editor-tools,.word-count,.editor-mode,header>button,header
 </div>
 <dialog id="wording-dialog" aria-labelledby="wording-title">
   <h2 id="wording-title">Stelle prüfen · Fakten- &amp; Quellenabgleich</h2>
-  <p id="wording-subtitle" class="muted">Prüft die ausgewählte Aussage gegen dein Literaturverzeichnis (.bib), OpenAlex-Fachliteratur und das gewählte KI-Modell.</p>
+  <p id="wording-subtitle" class="muted">Prüft Aussage, Zahlen und zitierte .bib-Quellen auf fachliche Passung — wahlweise mit deinem aktiven KI-Modell oder Perplexity.</p>
+  <div class="tools" style="margin:6px 0 8px;align-items:center;gap:8px">
+    <label for="wording-engine" style="font-size:12px;font-weight:600">Prüf-Engine:</label>
+    <select id="wording-engine" aria-label="Prüf-Engine wählen">
+      <option value="active">Aktives KI-Modell + .bib &amp; OpenAlex</option>
+      <option value="perplexity">Perplexity Web-Faktencheck + .bib</option>
+    </select>
+  </div>
   <pre id="wording-original" aria-label="Geprüfte Textstelle"></pre>
   <div id="wording-fact-results" aria-live="polite"></div>
   <p id="wording-status" role="status"></p>
@@ -898,14 +905,27 @@ async function loadSource(reload=false) {
   shared?.refresh();
   return archived?'archived':'loaded';
 }
+let showPdfSeq=0;
+let lastStatusPdfRevision='';
+let activeTemplatePreviewToken='';
 async function showPdf(id, url, force=false) {
   if(window.manuscriptLivePreviewActive && id!=='zotero' && !force)return false;
-  const doc=await getDocument({url:url||scoped('/preview.pdf?v='+id),cMapUrl:'/assets/cmaps/',cMapPacked:true,standardFontDataUrl:'/assets/standard_fonts/',wasmUrl:'/assets/wasm/',isEvalSupported:false}).promise;
-  if(window.manuscriptLivePreviewActive && id!=='zotero' && !force){await doc.destroy();return false;}
+  const seq=++showPdfSeq;
+  const resolvedUrl=url||scoped('/preview.pdf?v='+id);
+  const isTemplateUrl=typeof resolvedUrl==='string'&&resolvedUrl.includes('/project/template.pdf');
+  const isZotero=id==='zotero';
+  const doc=await getDocument({url:resolvedUrl,cMapUrl:'/assets/cmaps/',cMapPacked:true,standardFontDataUrl:'/assets/standard_fonts/',wasmUrl:'/assets/wasm/',isEvalSupported:false}).promise;
+  if(seq!==showPdfSeq || (window.manuscriptLivePreviewActive && !isZotero && !force)){await doc.destroy();return false;}
   const first=await doc.getPage(1), size=first.getViewport({scale:1}), old=activePdf, scroll=pages.scrollTop;
-  if(old && pdfInteractionActive()){await doc.destroy();return false}
+  if(old && !force && pdfInteractionActive()){await doc.destroy();return false}
   textSizes.disconnect();
   observer?.disconnect(); activePdf=doc;
+  if(isTemplateUrl){activeTemplatePreviewToken=String(id||'');}
+  else if(!isZotero){
+    activeTemplatePreviewToken='';
+    const cleanRev=String(id||'').replace(/^pdf-/,'');
+    if(cleanRev)lastStatusPdfRevision=cleanRev;
+  }
   observer=new IntersectionObserver(entries=>{
     for(const entry of entries) if(entry.isIntersecting) {
       const sheet=entry.target; observer.unobserve(sheet);
@@ -938,7 +958,7 @@ async function showPdf(id, url, force=false) {
   if(target===pages&&bar)pages.replaceChildren(bar,...sheets);
   else target.replaceChildren(...sheets);
   pages.scrollTop=scroll;
-  sheets.forEach(s=>observer.observe(s)); pdfRevision=id;
+  sheets.forEach(s=>observer.observe(s)); pdfRevision=String(id||'').replace(/^pdf-/,'');
   if(old)await old.destroy();
   return true;
 }
@@ -1189,8 +1209,13 @@ async function poll() {
     const r=await fetch('/status'); if(!r.ok)throw Error();
     const s=await readJsonSafe(r); show(s.message||''); explainBuild(s);
     if(s.source_revision && s.source_revision!==revision && !dirty && !busy)await loadSource();
-    if(!window.manuscriptLivePreviewActive && s.revision && s.revision!==pdfRevision && (!activePdf || !pdfInteractionActive())) {
-      if(await showPdf(s.revision)){lastPoint=null;previousTap=null;jumpButton.disabled=true}
+    const nextRev=s.revision?String(s.revision):'';
+    if(activeTemplatePreviewToken){
+      // Never overwrite an explicitly compiled publisher template preview with the generic /preview.pdf fallback
+      if(nextRev)lastStatusPdfRevision=nextRev;
+    }else if(!window.manuscriptLivePreviewActive && nextRev && nextRev!=='0' && nextRev!==lastStatusPdfRevision && nextRev!==pdfRevision && (!activePdf || !pdfInteractionActive())) {
+      lastStatusPdfRevision=nextRev;
+      if(await showPdf(nextRev)){lastPoint=null;previousTap=null;jumpButton.disabled=true}
     }
   } catch {if(!window.manuscriptLivePreviewActive)show('Live-Vorschau aktiv')}
   setTimeout(poll,1200);
@@ -1564,13 +1589,19 @@ async function getSynonyms(selection) {
     });
     const online=await fetch('/svc/synonyms?'+params);
     const data=online.ok?await readJsonSafe(online):{};
+    const synList=Array.isArray(data.synonyms)?data.synonyms:[];
+    if(synList.length){
+      return synList
+        .map(item=>typeof item==='string'?{word:item,meaning:''}:item)
+        .filter(item=>item&&item.word)
+        .map(item=>{
+          const m=String(item.meaning||'').trim();
+          const cleanDetail=/^ki[- ]kontext$/i.test(m)?'':m;
+          return option(item.word,cleanDetail||(data.source==='openthesaurus'?'OpenThesaurus':''));
+        });
+    }
     const words=Array.isArray(data.words)?data.words:[];
-    const detail=data.source==='ai'
-      ?('KI-Kontext'+(data.model?' · '+data.model:''))
-      :data.source==='openthesaurus'
-        ?'Synonym (Kontext · OpenThesaurus)'
-        :'Kontext-Synonym';
-    if(words.length)return words.map(found=>option(found,detail));
+    if(words.length)return words.map(found=>option(found,data.source==='openthesaurus'?'OpenThesaurus':''));
   }catch{}
   const response=await fetch('/thesaurus',{method:'POST',
     headers:{'Content-Type':'application/json','X-Editor-Action':'thesaurus'},
@@ -1722,15 +1753,17 @@ function wordingRange(value, start, end) {
 
 async function runPassageFactCheck(selection){
   if(!selection||!wordingResults)return;
-  const activeModel=window.manuscriptAiModel?.get?.()||document.querySelector('#ai-model')?.value||'';
-  const activeLabel=window.manuscriptAiModel?.label?.()||activeModel||'Lokale Prüfung';
+  const engineSel=document.querySelector('#wording-engine');
+  const engine=engineSel?.value||'active';
+  const activeModel=engine==='perplexity'?'perplexity':(window.manuscriptAiModel?.get?.()||document.querySelector('#ai-model')?.value||'');
+  const activeLabel=engine==='perplexity'?'Perplexity':(window.manuscriptAiModel?.getLabel?.()||window.manuscriptAiModel?.label?.()||activeModel||'Lokale Prüfung');
   wordingResults.replaceChildren();
-  wordingStatus.textContent=`Prüfe Aussage gegen .bib, OpenAlex und ${activeLabel} …`;
+  wordingStatus.textContent=`Prüfe Aussage & Zitat-Passung gegen .bib, OpenAlex und ${activeLabel} …`;
   try{
     const res=await fetch(scoped('/api/authoring/fact-check'),{
       method:'POST',
       headers:{'Content-Type':'application/json','X-Editor-Action':'fact-check'},
-      body:JSON.stringify({text:selection.text,sourceText:editor.value,model:activeModel}),
+      body:JSON.stringify({text:selection.text,sourceText:editor.value,model:activeModel,engine}),
     });
     const data=await readJsonSafe(res);
     if(!res.ok)throw Error(modelNotice(data.message,res.status));
@@ -1738,10 +1771,10 @@ async function runPassageFactCheck(selection){
     wordingResults.replaceChildren();
     const verdict=String(data.verdict||'needs_check').toLowerCase();
     const verdictMap={
-      supported:{cls:'ok',label:'✓ Inhaltlich plausibel / Belegt'},
-      partially_supported:{cls:'warn',label:'⚠ Teilweise belegt · Quellen ergänzen'},
+      supported:{cls:'ok',label:'✓ Inhaltlich plausibel & Quelle passt'},
+      partially_supported:{cls:'warn',label:'⚠ Teilweise belegt · Quellen-Passung prüfen'},
       needs_check:{cls:'warn',label:'⚠ Beleg / Zahl prüfen'},
-      unsupported:{cls:'err',label:'✕ Widerspruch oder unbelegte Behauptung'},
+      unsupported:{cls:'err',label:'✕ Widerspruch, Fehlzitation oder unbelegte Behauptung'},
     };
     const vm=verdictMap[verdict]||verdictMap.needs_check;
     const box=document.createElement('div');
@@ -1751,38 +1784,49 @@ async function runPassageFactCheck(selection){
     badge.textContent=vm.label+(data.modelLabel?' · '+data.modelLabel:'');
     const summary=document.createElement('p');
     summary.className='fact-verdict-summary';
-    summary.textContent=(data.summary&&!/^(?:null|undefined)$/i.test(String(data.summary).trim()))
-      ? String(data.summary)
+    const rawSum=String(data.summary||'').replace(/\bnullnull\b/gi,'').trim();
+    summary.textContent=(rawSum&&!/^(?:null|undefined)$/i.test(rawSum))
+      ? rawSum
       : 'Prüfung abgeschlossen. Beachte die konkreten Hinweise und Literaturtreffer unten.';
     box.append(badge,summary);
+    if(data.aiError){
+      const errP=document.createElement('p');errP.className='muted';errP.style.marginTop='4px';
+      errP.textContent='Hinweis: '+data.aiError;
+      box.append(errP);
+    }
     if(Array.isArray(data.findings)&&data.findings.length){
       const ul=document.createElement('ul');ul.className='fact-findings';
       for(const f of data.findings){
-        const text=typeof f==='string'?f:(f.message||f.detail||f.claim||'');
-        if(!text||/^(?:null|undefined)$/i.test(text.trim()))continue;
+        const text=String(typeof f==='string'?f:(f.message||f.detail||f.claim||'')).replace(/\bnullnull\b/gi,'').trim();
+        if(!text||/^(?:null|undefined)$/i.test(text))continue;
         const li=document.createElement('li');li.textContent=text;
         ul.append(li);
       }
       if(ul.children.length)box.append(ul);
     }
+    if(data.suggestedCheck&&!/^(?:null|undefined)$/i.test(String(data.suggestedCheck).trim())){
+      const sug=document.createElement('p');sug.className='muted';sug.style.marginTop='6px';
+      sug.textContent='Empfohlene Prüfung: '+String(data.suggestedCheck).trim();
+      box.append(sug);
+    }
     wordingResults.append(box);
 
     // Cited / matched project .bib sources
-    const bibMatches=Array.isArray(data.citedSources)?data.citedSources:[];
+    const bibMatches=Array.isArray(data.citedSources)?data.citedSources:(Array.isArray(data.bibMatches)?data.bibMatches:[]);
     if(bibMatches.length){
       const sec=document.createElement('section');sec.className='fact-sources';
       const h=document.createElement('h4');h.textContent='Zugeordnete Projekt-Quellen (.bib)';
       sec.append(h);
       for(const src of bibMatches){
         const row=document.createElement('div');row.className='fact-source-row';
-        const title=document.createElement('strong');title.textContent=src.title||src.bibkey;
+        const title=document.createElement('strong');title.textContent=src.title||src.bibkey||src.key;
         const meta=document.createElement('div');meta.className='muted';
-        meta.textContent=[src.creator||src.authors,src.date||src.year,src.venue,src.bibkey?`[${src.bibkey}]`:''].filter(Boolean).join(' · ');
+        meta.textContent=[src.creator||src.authors||src.author,src.date||src.year,src.venue,(src.bibkey||src.key)?`[${src.bibkey||src.key}]`:''].filter(Boolean).join(' · ');
         row.append(title,meta);
-        if(src.doi){
+        if(src.doi||src.url){
           const a=document.createElement('a');
-          a.href=src.doi.startsWith('http')?src.doi:'https://doi.org/'+src.doi;
-          a.target='_blank';a.rel='noopener noreferrer';a.textContent='DOI öffnen ↗';
+          a.href=src.url||(src.doi.startsWith('http')?src.doi:'https://doi.org/'+src.doi);
+          a.target='_blank';a.rel='noopener noreferrer';a.textContent=src.doi?'DOI öffnen ↗':'Quelle öffnen ↗';
           row.append(a);
         }
         sec.append(row);
@@ -1877,6 +1921,7 @@ wording.addEventListener('click',async()=>{
   await runPassageFactCheck(wordingSelection);
 });
 document.querySelector('#wording-recheck')?.addEventListener('click',()=>{if(wordingSelection)runPassageFactCheck(wordingSelection);});
+document.querySelector('#wording-engine')?.addEventListener('change',()=>{if(wordingSelection)runPassageFactCheck(wordingSelection);});
 document.querySelector('#wording-to-style')?.addEventListener('click',()=>{
   const sel=wordingSelection;
   wordingDialog.close();
@@ -1885,6 +1930,11 @@ document.querySelector('#wording-to-style')?.addEventListener('click',()=>{
 });
 document.querySelector('#wording-cancel').addEventListener('click',()=>wordingDialog.close());
 wordingDialog.addEventListener('close',()=>{wordingSelection=null});
+let autoSaveReqTimer=0;
+document.addEventListener('manuscript-request-save',()=>{
+  clearTimeout(autoSaveReqTimer);
+  autoSaveReqTimer=setTimeout(()=>{if(dirty&&!busy)save(false);},450);
+});
 window.addEventListener('beforeunload',e=>{if(!switchingMode&&(dirty||busy)){e.preventDefault();e.returnValue=''}});
 async function save(rebuild=false){
   if(busy || reloading || !revision)return false;
@@ -1892,7 +1942,10 @@ async function save(rebuild=false){
   busy=true;button.disabled=true;
   const text=editor.value, baseRevision=revision,base=saved;
   try {
-    const result=await request(rebuild?'/update':'/save',rebuild?'update':'save',{revision,text,base});
+    const activeTpl=(document.getElementById('word-page-layout')?.value||window.manuscriptActiveTemplateId||chosenLayout||'').trim();
+    const colsOverride=window.manuscriptPdfColumnsOverride||undefined;
+    const payload=rebuild?{revision,text,base,template:activeTpl||undefined,columns:colsOverride}:{revision,text,base};
+    const result=await request(rebuild?'/update':'/save',rebuild?'update':'save',payload);
     const merged=result.text??text;
     if(editor.value===text || merged===text){
       revision=result.revision;saved=merged;
@@ -1906,7 +1959,9 @@ async function save(rebuild=false){
       document.dispatchEvent(new CustomEvent('manuscript-live-preview-refresh'));
     }else if(rebuild){
       window.manuscriptLivePreviewActive=false;
-      await showPdf('pdf-'+(result.revision||Date.now()), scoped('/preview.pdf?v='+(result.revision||Date.now())), true);
+      const revKey=String(result.revision||Date.now());
+      lastStatusPdfRevision=revKey;
+      await showPdf(revKey, scoped('/preview.pdf?v='+encodeURIComponent(revKey)), true);
       hint(result.message||'PDF aktualisiert.');
       document.dispatchEvent(new CustomEvent('manuscript-pdf-updated',{detail:result}));
     }else{
@@ -1929,24 +1984,24 @@ let chosenLayout='';
 const update=async()=>{
   window.manuscriptLivePreviewActive=false;
   const layoutSelect=document.getElementById('word-page-layout');
-  const activeTpl=(layoutSelect&&layoutSelect.value)||chosenLayout||'';
+  const activeTpl=(layoutSelect&&layoutSelect.value)||window.manuscriptActiveTemplateId||chosenLayout||'';
   if(!activeTpl)return syncAndSave(true);
   if(!await syncAndSave(false))return;
   try{
     const colsOverride=window.manuscriptPdfColumnsOverride||undefined;
-    const preview=await request('/project/template-preview','word-template-preview',{text:editor.value,template:activeTpl,columns:colsOverride});
-    await showPdf(preview.token, scoped('/project/template.pdf?v='+preview.token), true);
+    const preview=await request('/project/template-preview','word-template-preview',{text:editor.value,template:activeTpl,columns:colsOverride,persistPreview:true});
+    activeTemplatePreviewToken=String(preview.token||'');
+    await showPdf(preview.token, scoped('/project/template.pdf?v='+encodeURIComponent(preview.token)), true);
     hint('PDF als '+preview.title+' ('+(preview.columns||1)+'-spaltig) aktualisiert.');
     document.dispatchEvent(new CustomEvent('manuscript-pdf-updated',{detail:preview}));
   }catch(error){hint(error.message);}
 };
-document.addEventListener('manuscript-template',async event=>{
+document.addEventListener('manuscript-template',event=>{
   const detail=event.detail||{};
   chosenLayout=detail.template||'';
-  window.manuscriptPdfColumnsOverride=0;
   if(detail.token){
+    activeTemplatePreviewToken=String(detail.token);
     window.manuscriptLivePreviewActive=false;
-    await showPdf(detail.token, scoped('/project/template.pdf?v='+detail.token), true).catch(error=>hint(error.message));
   }
 });
 document.getElementById('save-source').onclick=()=>syncAndSave(false);
@@ -2169,9 +2224,9 @@ for(const [label,code] of symbols){
 document.querySelector('#word-formula').onclick=()=>{formulaRange=shared.currentSelection();formulaPanel.hidden=false;formulaCode.focus();};
 document.querySelector('#formula-close').onclick=()=>{formulaPanel.hidden=true;formulaRange=null;};
 document.querySelector('#eq-numbers').onclick=event=>{
-  const on=document.body.classList.toggle('hide-eq-numbers');
-  event.currentTarget.setAttribute('aria-pressed',String(!on));
-  event.currentTarget.textContent=on?'Nummern aus':'Formelnummern';
+  const hidden=document.body.classList.toggle('hide-eq-numbers');
+  event.currentTarget.setAttribute('aria-pressed',String(hidden));
+  event.currentTarget.textContent=hidden?'Nummern aus':'Formelnummern';
 };
 function paintFormula(){
   const preview=document.querySelector('#formula-preview');
@@ -2510,18 +2565,27 @@ function renderReviewDock(pack,ensureIssue=null){
   const dialectSel=document.createElement('select');dialectSel.setAttribute('aria-label','Englische Sprachvariante');
   dialectSel.innerHTML='<option value="en-US">American English (US)</option><option value="en-GB">British English (UK)</option>';
   dialectSel.value=reviewDialectPref;
-  dialectSel.onchange=()=>{reviewDialectPref=dialectSel.value;localStorage.setItem('manuscript.englishDialect',reviewDialectPref);};
-  const applyDialectBtn=document.createElement('button');applyDialectBtn.type='button';applyDialectBtn.className='primary';
-  applyDialectBtn.textContent='Alle angleichen';
+  dialectSel.onchange=()=>{
+    reviewDialectPref=dialectSel.value;
+    localStorage.setItem('manuscript.englishDialect',reviewDialectPref);
+    window.manuscriptReview?.setDialect?.(reviewDialectPref);
+  };
+  const applyDialectBtn=document.createElement('button');applyDialectBtn.type='button';
+  applyDialectBtn.textContent='Angleichen';
   applyDialectBtn.title='Alle britischen/amerikanischen Schreibweisen im gesamten Manuskript automatisch vereinheitlichen (LaTeX-Befehle bleiben unberührt)';
   applyDialectBtn.onclick=async()=>{
     try{
       const mod=await import('/writing/style_rules.mjs');
       const res=mod.convertEnglishDialect(editor.value,reviewDialectPref);
-      if(!res.changes){hint(`Alle Schreibweisen entsprechen bereits ${reviewDialectPref==='en-US'?'American English':'British English'}.`);return;}
+      if(!res.changes){
+        window.manuscriptReview?.setDialect?.(reviewDialectPref);
+        hint(`Alle Schreibweisen entsprechen bereits ${reviewDialectPref==='en-US'?'American English':'British English'}.`);
+        return;
+      }
       if(shared?.active){await shared.patchSource(res.text);}else{editor.value=res.text;editor.dispatchEvent(new Event('input',{bubbles:true}));}
       hint(`${res.changes} Schreibweise(n) auf ${reviewDialectPref==='en-US'?'American English':'British English'} vereinheitlicht (${res.examples.slice(0,3).join(', ')}).`);
-      window.manuscriptReview?.schedule?.();
+      window.manuscriptReview?.setDialect?.(reviewDialectPref);
+      document.dispatchEvent(new CustomEvent('manuscript-request-save',{detail:{reason:'dialect-convert'}}));
     }catch(err){hint('Sprachabgleich fehlgeschlagen: '+(err?.message||''));}
   };
   const dictCount=(window.manuscriptReview?.getDictionary?.()||[]).length;
@@ -3472,8 +3536,67 @@ document.querySelector('#ai-chat-send').onclick=async()=>{
     chatLine(error.message,'reply');
   }finally{
     if(sendBtn)sendBtn.disabled=false;
+    box.focus();
   }
 };
+window.manuscriptSendCommentToChat=async(note,onApplyReplacement)=>{
+  if(!note)return;
+  document.dispatchEvent(new CustomEvent('manuscript-open-side-tab',{detail:'chat'}));
+  const chatLog=document.querySelector('#ai-chat-log');
+  const box=document.querySelector('#ai-chat-text');
+  const quote=String(note.source_text||note.quote||'').trim();
+  const comment=String(note.comment||'').trim()||'Bitte prüfe diese Textstelle und schlage eine konkrete Verbesserung vor.';
+  const originLabel=note.kind==='pdf'?'PDF-Stelle':'Textstelle';
+  const userMsg=`[${originLabel}] „${quote.slice(0,360)}${quote.length>360?'…':''}“\n${comment}`;
+  chatLine(userMsg,'mine');
+  chatTurns.push({role:'Nutzer',text:userMsg});
+  const pending=document.createElement('p');
+  pending.className='reply ws-chat-pending';
+  pending.textContent='KI prüft die markierte Stelle …';
+  chatLog.append(pending);
+  chatLog.scrollTop=chatLog.scrollHeight;
+  try{
+    const model=window.manuscriptAiModel?.get?.()||document.querySelector('#ai-model')?.value||'';
+    const response=await fetch('/comments',{
+      method:'POST',
+      headers:{'Content-Type':'application/json','X-Editor-Action':'comment'},
+      body:JSON.stringify({...note,review:true,model,history:chatTurns.slice(-8)}),
+    });
+    const data=await readJsonSafe(response);
+    pending.remove();
+    if(!response.ok)throw Error(modelNotice(data?.message||data?.error,response.status));
+    const resp=data?.response||{};
+    const answer=String(resp.answer||data?.answer||'Keine Einschätzung erhalten.').trim();
+    const proposed=String(resp.replacement||'').trim();
+    chatTurns.push({role:'Modell',text:answer+(proposed?'\nVorschlag: '+proposed:'')});
+    chatLine(answer,'reply');
+    if(proposed&&onApplyReplacement){
+      const boxEl=document.createElement('div');
+      boxEl.className='ai-anchor-bar';
+      const propText=document.createElement('p');
+      propText.className='reply';
+      propText.textContent='Vorschlag: '+proposed;
+      const applyBtn=document.createElement('button');
+      applyBtn.type='button';
+      applyBtn.className='ai-anchor-btn';
+      applyBtn.textContent='In den Text übernehmen';
+      applyBtn.onclick=async()=>{
+        applyBtn.disabled=true;
+        const ok=await onApplyReplacement(proposed);
+        applyBtn.textContent=ok?'Übernommen ✓':'Stelle verändert – bitte manuell einfügen';
+      };
+      boxEl.append(applyBtn);
+      chatLog.append(propText,boxEl);
+    }
+    chatLog.scrollTop=chatLog.scrollHeight;
+  }catch(err){
+    pending.remove();
+    chatLine(err.message||'Kommentar konnte nicht an die KI gesendet werden.','reply');
+  }finally{
+    box?.focus();
+  }
+};
+document.addEventListener('manuscript-layout-rendered',()=>updateWordCount());
 const who=document.createElement('button');
 who.type='button';
 who.id='github-who';

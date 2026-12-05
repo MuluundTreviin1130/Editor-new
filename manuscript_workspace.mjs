@@ -27,6 +27,12 @@ function el(tag, props = {}, ...kids) {
   return node;
 }
 
+function appendSafe(parent, ...kids) {
+  if (!parent) return parent;
+  parent.append(...kids.flat().filter((k) => k != null && k !== false && k !== ''));
+  return parent;
+}
+
 function btn(label, onClick, props = {}) {
   const b = el('button', { type: 'button', text: label, ...props });
   if (onClick) b.addEventListener('click', onClick);
@@ -1026,13 +1032,24 @@ export function initWorkspaceSuite({
           paintPreview();
         },
       });
-      const toggleBtn = (lbl, prop, title) => {
+      const sizeDownBtn = btn('A↓', () => {
+        draft.fontSizePt = Math.max(7, Number((Number(draft.fontSizePt || 11) - 1).toFixed(1)));
+        sizeInput.value = String(draft.fontSizePt);
+        paintPreview();
+      }, { class: 'ws-btn-sm', title: 'Schriftgrad verkleinern' });
+      const sizeUpBtn = btn('A↑', () => {
+        draft.fontSizePt = Math.min(36, Number((Number(draft.fontSizePt || 11) + 1).toFixed(1)));
+        sizeInput.value = String(draft.fontSizePt);
+        paintPreview();
+      }, { class: 'ws-btn-sm', title: 'Schriftgrad vergrößern' });
+      const sizeGroup = el('div', { style: 'display:flex;gap:4px;align-items:center' }, sizeInput, sizeDownBtn, sizeUpBtn);
+      const toggleBtn = (lbl, prop, title, exclusiveProp = '') => {
         const b = btn(
           lbl,
           () => {
             draft[prop] = !draft[prop];
-            b.setAttribute('aria-pressed', String(Boolean(draft[prop])));
-            paintPreview();
+            if (draft[prop] && exclusiveProp) draft[exclusiveProp] = false;
+            paintForm();
           },
           { 'aria-pressed': String(Boolean(draft[prop])), title }
         );
@@ -1076,6 +1093,23 @@ export function initWorkspaceSuite({
           paintPreview();
         },
       });
+      const highlightSel = el(
+        'select',
+        {
+          onchange: (e) => {
+            draft.highlight = e.target.value;
+            paintPreview();
+          },
+        },
+        ...[
+          ['', 'Keine Hervorhebung'],
+          ['#fff380', 'Gelb'],
+          ['#c8f7c5', 'Hellgrün'],
+          ['#bae6fd', 'Hellblau'],
+          ['#fbcfe8', 'Rosa'],
+          ['#fed7aa', 'Pfirsich'],
+        ].map(([val, lbl]) => el('option', { value: val, text: lbl, selected: (draft.highlight || '') === val }))
+      );
       const shadingSel = el(
         'select',
         {
@@ -1088,7 +1122,7 @@ export function initWorkspaceSuite({
           ['', 'Keine Schattierung'],
           ['#f6f8f7', 'Sanftes Grau'],
           ['#eef5f3', 'Petrol-Tönung'],
-          ['#fef9c3', 'Textmarker Gelb'],
+          ['#fef9c3', 'Warmgelb'],
           ['#eff6ff', 'Eisblau'],
         ].map(([val, lbl]) => el('option', { value: val, text: lbl, selected: (draft.shading || '') === val }))
       );
@@ -1107,6 +1141,22 @@ export function initWorkspaceSuite({
           ['left', 'Akzentlinie links'],
           ['box', 'Kompletter Rahmen'],
         ].map(([val, lbl]) => el('option', { value: val, text: lbl, selected: (draft.border || 'none') === val }))
+      );
+      const listStyleSel = el(
+        'select',
+        {
+          onchange: (e) => {
+            draft.listStyle = e.target.value;
+            paintPreview();
+          },
+        },
+        ...[
+          ['none', 'Keine Liste'],
+          ['bullet', '• Aufzählungszeichen'],
+          ['number', '1. Nummerierung'],
+          ['letter', 'a) Buchstaben'],
+          ['arrow', '→ Pfeile'],
+        ].map(([val, lbl]) => el('option', { value: val, text: lbl, selected: (draft.listStyle || 'none') === val }))
       );
       const lhInput = el('input', {
         type: 'number',
@@ -1147,6 +1197,17 @@ export function initWorkspaceSuite({
         value: draft.indentLeftEm || 0,
         oninput: (e) => {
           draft.indentLeftEm = Number(e.target.value) || 0;
+          paintPreview();
+        },
+      });
+      const firstLine = el('input', {
+        type: 'number',
+        min: 0,
+        max: 4,
+        step: 0.2,
+        value: draft.firstLineEm || 0,
+        oninput: (e) => {
+          draft.firstLineEm = Number(e.target.value) || 0;
           paintPreview();
         },
       });
@@ -1207,7 +1268,7 @@ export function initWorkspaceSuite({
         el(
           'div',
           { class: 'ws-grid3' },
-          fieldRow('Größe (pt)', sizeInput),
+          fieldRow('Größe (pt)', sizeGroup),
           fieldRow('Ausrichtung', alignSel),
           fieldRow('Groß-/Kleinschreibung', caseSel)
         ),
@@ -1218,7 +1279,16 @@ export function initWorkspaceSuite({
           toggleBtn('K', 'italic', 'Kursiv'),
           toggleBtn('U', 'underline', 'Unterstrichen'),
           toggleBtn('abc', 'strike', 'Durchgestrichen'),
+          toggleBtn('x₂', 'subscript', 'Tiefgestellt', 'superscript'),
+          toggleBtn('x²', 'superscript', 'Hochgestellt', 'subscript'),
           el('label', { class: 'ws-inline-color' }, el('span', { text: 'Farbe' }), colorInput)
+        ),
+        el(
+          'div',
+          { class: 'ws-grid3' },
+          fieldRow('Texthervorhebung', highlightSel),
+          fieldRow('Schattierung', shadingSel),
+          fieldRow('Rahmenlinie', borderSel)
         ),
         el(
           'div',
@@ -1231,8 +1301,8 @@ export function initWorkspaceSuite({
           'div',
           { class: 'ws-grid3' },
           fieldRow('Einzug links (em)', indentLeft),
-          fieldRow('Schattierung', shadingSel),
-          fieldRow('Rahmenlinie', borderSel)
+          fieldRow('Erstzeileneinzug (em)', firstLine),
+          fieldRow('Listenstil', listStyleSel)
         ),
         el('div', { class: 'ws-preview-label', text: 'Live-Vorschau (Word & PDF)' }),
         previewBox,
@@ -1870,11 +1940,11 @@ export function initWorkspaceSuite({
       },
       {
         selector: '#ribbon-preflight-btn',
-        tab: 'Überprüfen',
-        title: 'Einreichungs-Check & 28 offizielle Richtlinien',
-        text: 'Prüfe dein Manuskript vor der Einreichung gegen 28 offizielle Verlags- und Konferenzprofile (IEEE, Elsevier, Springer Nature, PLOS, ACM, ACL u. a.) mit direkt anklickbaren Originalquellen.',
-        details: 'Technik, Pflichtabschnitte, Double-Blind-Check, Code-Abgleich und KI-SEO-Keywords sind an einem Ort vereint — mit klarer Trennung von Keywords und Highlights.',
-        shortcut: 'Überprüfen → Einreichungs-Check',
+        tab: 'Einreichen',
+        title: 'Einreichungs-Check & 29 offizielle Richtlinien',
+        text: 'Prüfe dein Manuskript vor der Einreichung gegen 29 offizielle Verlags- und Konferenzprofile (IEEE, Elsevier, Springer Nature, PLOS, ACM, ACL u. a.) sowie dein eigenes GitHub-Richtlinien-Repo.',
+        details: 'Technik, Pflichtabschnitte, direkt lesbare Autorenrichtlinien & LaTeX-Hinweise, Code-Abgleich und Keywords sind an einem Ort vereint.',
+        shortcut: 'Einreichen → Einreichungs-Check',
       },
       {
         selector: '#ai-detect-btn',
@@ -2287,8 +2357,8 @@ export function initWorkspaceSuite({
             cta: 'KI-Modelle verwalten',
           },
           {
-            title: 'Einreichungs-Check & 28 offizielle Richtlinien',
-            desc: 'Prüfe dein Manuskript vor der Abgabe gegen 28 offizielle Verlags- und Konferenzprofile mit anklickbaren Originalquellen, Double-Blind-Check, Code-Abgleich und SEO-Keywords.',
+            title: 'Einreichungs-Check & 29 offizielle Richtlinien',
+            desc: 'Prüfe dein Manuskript vor der Abgabe gegen 29 offizielle Verlags- und Konferenzprofile sowie dein eigenes GitHub-Richtlinien-Repo — inkl. direkt lesbarer LaTeX-Hinweise, Code-Abgleich und Keywords.',
             action: () => { dlg.close(); openPreFlightModal(); },
             cta: 'Einreichungs-Check öffnen',
           },
@@ -3494,18 +3564,16 @@ export function initWorkspaceSuite({
   async function openPreFlightModal() {
     document.getElementById('preflight-modal')?.remove();
     const dlg = el('dialog', { class: 'ws-modal ws-preflight-modal ws-preflight-7pillar', id: 'preflight-modal' });
-    const body = el('div', { class: 'ws-preflight-body' }, el('p', { class: 'muted', text: 'Lade offizielle Autorenrichtlinien (28 Profile) & Einreichungs-Check …' }));
+    const body = el('div', { class: 'ws-preflight-body' }, el('p', { class: 'muted', text: 'Lade offizielle Autorenrichtlinien & Einreichungs-Check …' }));
+    const cleanText = (v) => String(v ?? '').replace(/\bnullnull\b/gi, '').replace(/^(?:null|undefined)$/i, '').trim();
     dlg.append(
       el('div', { class: 'ws-modal-head' },
         el('div', {},
-          el('h2', { text: 'Einreichungs-Check · Offizielle Richtlinien & Pre-Flight' }),
-          el('p', { class: 'muted', text: '28 offizielle Verlags- & Konferenzprofile mit Original-Links · 4-Stufen-Prüfung · Technik · KI-Gutachten · Code-Abgleich · Team · Double-Blind · Pflichtabschnitte & SEO-Keywords.' })
+          el('h2', { text: 'Einreichungs-Check · Richtlinien & Pre-Flight' }),
+          el('p', { class: 'muted', text: 'Offizielle Journal- & Konferenzrichtlinien, GitHub-Synchronisation, Technik, KI-Gutachten, Code-Abgleich, Team & Pflichtabschnitte.' })
         ),
         el('div', { class: 'ws-modal-head-actions' },
-          btn('Einreichungspaket', () => { dlg.close(); window.manuscriptEditorial?.openSubmissionKitModal?.(officialProfileId); }, { class: 'primary' }),
-          btn('Stand einfrieren (v1)', async () => {
-            await window.manuscriptShell?.reviewMode?.freezeSubmission?.();
-          }, { class: 'quiet' }),
+          btn('Einreichungspaket öffnen', () => { dlg.close(); window.manuscriptEditorial?.openSubmissionKitModal?.(officialProfileId); }, { class: 'primary' }),
           btn('Schließen', () => dlg.close(), { class: 'quiet' })
         )
       ),
@@ -3518,11 +3586,15 @@ export function initWorkspaceSuite({
     let activeTab = 'journal';
     let report = null;
     let officialProfiles = [];
-    let officialProfileId = window.manuscriptEditorial?.getActiveProfileId?.() || localStorage.getItem('manuskript_official_profile') || 'ieee-journals';
+    let officialProfileId = window.manuscriptEditorial?.getActiveProfileId?.() || localStorage.getItem('manuskript_official_profile') || 'elsevier-cas';
     let officialEval = null;
     let manualChecks = JSON.parse(localStorage.getItem('manuskript_manual_guideline_checks') || '{}');
     let selectedJournalId = '';
     let customGuidelinesText = '';
+    let ghGuideRepo = localStorage.getItem('manuskript_gh_guide_repo') || '';
+    let ghGuideBranch = localStorage.getItem('manuskript_gh_guide_branch') || 'main';
+    let ghSyncStatus = '';
+    let ghSyncBusy = false;
     let aiChecklistResult = null;
     let aiChecklistError = '';
     let aiCritiqueResult = null;
@@ -3538,7 +3610,7 @@ export function initWorkspaceSuite({
       el('div', { class: 'ws-pf-item sev-error' },
         el('div', {},
           el('strong', { text: 'KI-Analyse konnte nicht abgeschlossen werden' }),
-          el('div', { class: 'muted', text: msg })
+          el('div', { class: 'muted', text: cleanText(msg) })
         ),
         typeof window.manuscriptOpenConnections === 'function'
           ? btn('Verbindungen prüfen', () => { dlg.close(); window.manuscriptOpenConnections('ai'); }, { class: 'ws-btn-sm' })
@@ -3554,7 +3626,7 @@ export function initWorkspaceSuite({
         const ev = await post('/api/guidelines/evaluate', {
           profileId: officialProfileId,
           text: editor.value,
-          manualConfirmations: manualChecks[officialProfileId] || {},
+          manualConfirmed: manualChecks[officialProfileId] || {},
         }, 'guidelines-eval');
         officialEval = ev;
       } catch {
@@ -3567,11 +3639,16 @@ export function initWorkspaceSuite({
         post('/project/preflight', {
           text: editor.value,
           journalId: selectedJournalId,
+          officialProfileId,
           customGuidelines: customGuidelinesText,
         }, 'preflight'),
         officialProfiles.length ? Promise.resolve({ profiles: officialProfiles }) : fetch('/api/guidelines/catalog').then((r) => r.json()).catch(() => ({ profiles: [] })),
       ]);
       report = res.report;
+      if (report?.repoConfig?.repository && !ghGuideRepo) {
+        ghGuideRepo = report.repoConfig.repository;
+        ghGuideBranch = report.repoConfig.branch || 'main';
+      }
       if (Array.isArray(catRes?.profiles) && catRes.profiles.length) {
         officialProfiles = catRes.profiles;
         if (!officialProfiles.some((p) => p.id === officialProfileId)) {
@@ -3585,31 +3662,49 @@ export function initWorkspaceSuite({
       renderHub();
     };
 
-    const jumpToText = (offset = 0, quote = '') => {
-      dlg.close();
-      if (typeof window.manuscriptJumpToRange === 'function') {
-        window.manuscriptJumpToRange(offset || 0, (offset || 0) + Math.max(24, (quote || '').length), 'consistency', quote);
-        return;
+    const locateRangeInEditor = (offset = 0, quote = '', searchToken = '') => {
+      const src = editor.value || '';
+      if (searchToken) {
+        const idx = src.indexOf(searchToken);
+        if (idx >= 0) return { start: idx, end: idx + searchToken.length };
       }
-      if (quote) {
-        const idx = editor.value.indexOf(quote.slice(0, 40));
-        if (idx >= 0) {
-          reveal(idx, idx + Math.min(quote.length, 60));
-          return;
+      const q = cleanText(quote).replace(/^["'„“]|["'“”]$/g, '').trim();
+      if (q.length >= 6) {
+        const exact = src.toLowerCase().indexOf(q.toLowerCase());
+        if (exact >= 0) return { start: exact, end: exact + q.length };
+        // Try matching a contiguous 4-word window ignoring LaTeX inline markup
+        const words = q.split(/\s+/).filter((w) => w.length >= 3);
+        for (let win = Math.min(5, words.length); win >= 2; win--) {
+          const slice = words.slice(0, win).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('[\\s\\S]{1,36}?');
+          try {
+            const re = new RegExp(slice, 'i');
+            const m = re.exec(src);
+            if (m) return { start: m.index, end: m.index + m[0].length };
+          } catch {}
         }
       }
-      reveal(offset || 0, (offset || 0) + 24);
+      const start = Math.max(0, Math.min(src.length, Number(offset) || 0));
+      return { start, end: Math.min(src.length, start + Math.max(24, q.length || 32)) };
+    };
+
+    const jumpToText = (offset = 0, quote = '', searchToken = '') => {
+      const { start, end } = locateRangeInEditor(offset, quote, searchToken);
+      dlg.close();
+      if (typeof window.manuscriptJumpToRange === 'function') {
+        window.manuscriptJumpToRange(start, Math.max(start + 12, end), 'consistency', cleanText(quote));
+        return;
+      }
+      reveal(start, Math.max(start + 12, end));
     };
 
     const renderHub = () => {
       if (!report) return;
       const p = report.pillars || {};
       const teamGate = p.teamGate || { openNotesCount: 0, openTasksCount: 0, pendingChangesCount: 0, openNotes: [], openTasks: [] };
-      const blind = p.doubleBlind || { errors: 0, warnings: 0, findings: [] };
       const mandatory = p.mandatory || { sections: [], limitChecks: [], missingRequired: 0, limitViolations: 0 };
       const activeProf = officialProfiles.find((x) => x.id === officialProfileId) || officialEval?.profile || null;
 
-      // Official profile + clickable original guideline links banner (always visible at top)
+      // Official profile + clickable original guideline links banner
       const profSel = el('select', { class: 'ws-pf-select', 'aria-label': 'Offizielles Journal- oder Konferenzprofil wählen' });
       for (const pr of officialProfiles) {
         profSel.add(new Option(`${pr.name} · ${pr.publisher}`, pr.id, false, pr.id === officialProfileId));
@@ -3618,8 +3713,7 @@ export function initWorkspaceSuite({
         officialProfileId = profSel.value;
         localStorage.setItem('manuskript_official_profile', officialProfileId);
         document.dispatchEvent(new CustomEvent('manuscript-profile-changed', { detail: { profileId: officialProfileId } }));
-        await loadOfficialEval();
-        renderHub();
+        await loadReport();
       });
 
       const sourceLinks = (activeProf?.sources || []).map((s) =>
@@ -3636,10 +3730,10 @@ export function initWorkspaceSuite({
       const officialBar = el('div', { style: 'background:#f4f8f7;border:1px solid #d5e2df;border-radius:10px;padding:12px 14px;margin-bottom:12px;display:flex;flex-direction:column;gap:8px' },
         el('div', { style: 'display:flex;flex-wrap:wrap;align-items:center;gap:10px;justify-content:space-between' },
           el('div', { style: 'display:flex;align-items:center;gap:8px;flex-wrap:wrap' },
-            el('strong', { text: 'Offizielles Zielprofil (28 Katalog-Profile):' }),
+            el('strong', { text: 'Zielprofil:' }),
             profSel
           ),
-          activeProf ? el('span', { class: 'muted', style: 'font-size:12px', text: `Stand: ${activeProf.validAsOf || '2026-12-03'} · Zitierstil: ${activeProf.citationStyle || '—'} · Anonymisierung: ${activeProf.anonymization || '—'}` }) : null
+          activeProf ? el('span', { class: 'muted', style: 'font-size:12px', text: `Stand: ${activeProf.validAsOf || '2026-12-03'} · Zitierstil: ${activeProf.citationStyle || 'journalabhängig'}` }) : null
         ),
         activeProf?.summary ? el('div', { class: 'muted', style: 'font-size:12.5px', text: activeProf.summary }) : null,
         sourceLinks.length
@@ -3650,8 +3744,10 @@ export function initWorkspaceSuite({
           : null
       );
 
+      const passedCount = Number.isFinite(report.passedChecks) ? report.passedChecks : 0;
+      const totalCount = Number.isFinite(report.totalChecks) ? report.totalChecks : 0;
       const summary = el('div', { class: 'ws-pf-summary' },
-        el('div', { class: 'ws-pf-score ws-num', text: `${report.readinessScore} %` }),
+        el('div', { class: 'ws-pf-score ws-num', style: 'font-size:15px;font-weight:600', text: totalCount ? `${passedCount} von ${totalCount} Prüfungen erfüllt` : 'Prüfung bereit' }),
         el('div', { class: 'ws-pf-metrics' },
           el('span', { class: 'ws-num', text: `${report.totalWords.toLocaleString('de-DE')} Wörter` }),
           el('span', { class: 'ws-sep', text: '·' }),
@@ -3659,22 +3755,19 @@ export function initWorkspaceSuite({
           el('span', { class: 'ws-sep', text: '·' }),
           el('span', { class: report.errors ? 'ws-state-err ws-num' : 'ws-state-ok ws-num', text: `${report.errors} Tech-Fehler` }),
           el('span', { class: 'ws-sep', text: '·' }),
-          el('span', { class: teamGate.openNotesCount ? 'ws-state-warn ws-num' : 'ws-state-ok ws-num', text: `${teamGate.openNotesCount} offene Kommentare` }),
-          el('span', { class: 'ws-sep', text: '·' }),
-          el('span', { class: 'ws-num', text: activeProf ? `Profil: ${activeProf.name}` : 'Profil: Standard' })
+          el('span', { class: teamGate.openNotesCount ? 'ws-state-warn ws-num' : 'ws-state-ok ws-num', text: `${teamGate.openNotesCount} offene Kommentare` })
         ),
         btn('Plagiatscheck', () => { dlg.close(); openPlagiarismModal(); }, { class: 'quiet ws-btn-sm' })
       );
 
       const officialRulesCount = officialEval?.results?.length || activeProf?.rules?.length || 0;
       const tabs = [
-        ['journal', `Offizielle Richtlinien & Checkliste (${officialRulesCount})`],
-        ['mandatory', `Pflichtabschnitte & SEO-Keywords (${mandatory.missingRequired})`],
+        ['journal', `Richtlinien & LaTeX (${officialRulesCount})`],
+        ['mandatory', `Pflichtabschnitte & Limits (${mandatory.missingRequired})`],
         ['overview', `Technik (${report.issues.length})`],
         ['critique', 'KI-Gutachten'],
         ['code', `Code & Ergebnisse${codeAuditResult ? ` (${codeAuditResult.mismatches} Abw.)` : ''}`],
         ['team', `Team & Kommentare (${teamGate.openNotesCount + teamGate.openTasksCount})`],
-        ['blind', `Double-Blind (${blind.errors + blind.warnings})`],
       ];
 
       const tabsBar = el('div', { class: 'ws-pf-tabs', role: 'tablist' },
@@ -3685,19 +3778,81 @@ export function initWorkspaceSuite({
 
       if (activeTab === 'overview') {
         panel.append(
-          el('h3', { text: 'Technische Integrität (Zitate, Querverweise, Abbildungen, TODOs)' }),
+          el('h3', { text: 'Technische Integrität (Zitate, Querverweise, Abbildungen, Tabellen & Platzhalter)' }),
           ...(report.issues.length
             ? report.issues.map((iss) =>
                 el('div', { class: `ws-pf-item sev-${iss.severity}` },
-                  el('div', {}, el('strong', { text: `${iss.category}: ${iss.title}` }), el('div', { class: 'muted', text: iss.detail })),
-                  btn('Zur Stelle', () => jumpToText(iss.offset, iss.excerpt), { class: 'ws-btn-sm' })
+                  el('div', {},
+                    el('strong', { text: `${cleanText(iss.category)}: ${cleanText(iss.title)}` }),
+                    el('div', { class: 'muted', text: cleanText(iss.detail) })
+                  ),
+                  btn('Zur Stelle', () => jumpToText(iss.offset, iss.excerpt, iss.searchToken), { class: 'ws-btn-sm' })
                 )
               )
-            : [el('p', { class: 'ws-state-ok', text: 'Keine technischen Fehler bei Zitaten, Querverweisen oder Abbildungen gefunden.' })])
+            : [el('p', { class: 'ws-state-ok', text: 'Keine technischen Fehler bei Zitaten, Querverweisen, Abbildungen oder Tabellen gefunden.' })])
         );
       } else if (activeTab === 'journal') {
+        // 1. Direct GitHub Guidelines Repo Sync bar
+        const repoInp = el('input', { type: 'text', value: ghGuideRepo, placeholder: 'besitzer/richtlinien-repo (z. B. nutzer/journal-guidelines)' });
+        const branchInp = el('input', { type: 'text', value: ghGuideBranch, placeholder: 'main', style: 'max-width:160px' });
+        const syncGhBtn = btn(ghSyncBusy ? 'Synchronisiere …' : 'Aus GitHub synchronisieren', async () => {
+          const repository = repoInp.value.trim();
+          const branch = branchInp.value.trim() || 'main';
+          if (!repository) return hint('Bitte GitHub-Repository im Format besitzer/repo eingeben.');
+          ghGuideRepo = repository;
+          ghGuideBranch = branch;
+          localStorage.setItem('manuskript_gh_guide_repo', repository);
+          localStorage.setItem('manuskript_gh_guide_branch', branch);
+          ghSyncBusy = true;
+          ghSyncStatus = 'Lade Richtlinien aus GitHub …';
+          renderHub();
+          try {
+            await post('/api/guidelines/repo-config', { repository, branch }, 'save-gh-guide-cfg');
+            const res = await post('/github/sync-guidelines', { repository, branch }, 'sync-gh-guide');
+            const count = Array.isArray(res.journals) ? res.journals.length : (res.importedCount || 0);
+            ghSyncStatus = `Synchronisiert: ${count} Journal-Richtlinien aus ${res.repository}@${res.branch}.`;
+            hint(ghSyncStatus);
+            await loadReport();
+          } catch (err) {
+            ghSyncStatus = `Fehler: ${err.message || 'GitHub-Synchronisation fehlgeschlagen.'}`;
+            hint(ghSyncStatus);
+          } finally {
+            ghSyncBusy = false;
+            renderHub();
+          }
+        }, { class: 'primary ws-btn-sm', disabled: ghSyncBusy });
+
+        const ghSyncBox = el('div', { style: 'background:#f7faf9;border:1px solid #d5e2df;border-radius:8px;padding:10px 12px;margin-bottom:12px;display:flex;flex-direction:column;gap:8px' },
+          el('div', { style: 'display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap' },
+            el('strong', { text: 'GitHub-Richtlinien-Repository synchronisieren' }),
+            report.importedJournalsCount
+              ? el('span', { class: 'ws-state-ok', style: 'font-size:12px', text: `${report.importedJournalsCount} synchronisierte Journal-Profile lokal geladen` })
+              : el('span', { class: 'muted', style: 'font-size:12px', text: 'Noch kein eigenes Richtlinien-Repo synchronisiert' })
+          ),
+          el('div', { style: 'display:flex;gap:8px;flex-wrap:wrap;align-items:center' }, repoInp, branchInp, syncGhBtn),
+          ghSyncStatus ? el('div', { class: ghSyncStatus.startsWith('Fehler') ? 'ws-state-err' : 'ws-state-ok', style: 'font-size:12px', text: ghSyncStatus }) : null
+        );
+
+        // 2. Directly readable Author Guidelines & LaTeX Instructions (NOT just external links!)
+        const latexHints = cleanText(activeProf?.latexInstructions || report.activeJournal?.latexInstructions || p.journalChecklist?.latexInstructions || '');
+        const limitNote = cleanText(activeProf?.limitNote || report.activeJournal?.limitNote || mandatory.limitNote || '');
+        const rawPreview = cleanText(p.journalChecklist?.rawGuidelinesPreview || '');
+
+        const readableBox = el('div', { style: 'background:#ffffff;border:1px solid #d9e2e0;border-radius:8px;padding:12px 14px;margin-bottom:12px;display:flex;flex-direction:column;gap:8px' },
+          el('strong', { text: `Autorenrichtlinien & LaTeX-Hinweise · ${activeProf?.name || report.activeJournal?.journal || 'Zieljournal'}` }),
+          activeProf?.summary ? el('p', { style: 'margin:0;font-size:13px;line-height:1.5', text: activeProf.summary }) : null,
+          limitNote ? el('div', { style: 'font-size:12.5px;color:#334e49;background:#f4f8f7;padding:7px 10px;border-radius:6px', text: `Umfang & Limits: ${limitNote}` }) : null,
+          latexHints ? el('div', { style: 'font-size:12.5px;color:#14332f;background:#f7f9fb;padding:7px 10px;border-radius:6px;border-left:3px solid #195e54', text: `LaTeX-Vorgaben: ${latexHints}` }) : null,
+          rawPreview
+            ? el('details', { style: 'margin-top:4px' },
+                el('summary', { style: 'cursor:pointer;font-size:12.5px;font-weight:600;color:#195e54', text: `Synchronisierten Richtlinientext aus ${p.journalChecklist?.importedSource || 'GitHub'} vollständig lesen` }),
+                el('pre', { style: 'white-space:pre-wrap;font-family:inherit;font-size:12px;line-height:1.5;max-height:240px;overflow:auto;background:#fafbfa;padding:10px;border:1px solid #e2e8e6;border-radius:6px;margin-top:6px', text: rawPreview })
+              )
+            : null
+        );
+
         const evalRules = officialEval?.results || [];
-        const stageLabels = { auto: 'Automatisch gemessen', manual: 'Manuelle Bestätigung', open: 'Offen / Journal-abhängig' };
+        const stageLabels = { auto: 'Automatisch gemessen', manual: 'Manuelle Bestätigung', open: 'Journal-abhängig / Offen' };
         const ruleCards = evalRules.map((r) => {
           const isManual = r.checkType === 'manual';
           const checked = Boolean(manualChecks?.[officialProfileId]?.[r.id]);
@@ -3722,8 +3877,8 @@ export function initWorkspaceSuite({
               });
           return el('div', { class: `ws-pf-item ${sevClass}` },
             el('div', {},
-              el('strong', { text: `${r.id} · ${r.title}` }),
-              el('div', { class: 'muted', text: `${stageLabels[r.checkType] || r.checkType} · Abschnitt: ${r.section} · Soll: ${r.expected || '—'} · Befund: ${r.actual || r.note || '—'}` })
+              el('strong', { text: `${cleanText(r.id)} · ${cleanText(r.title)}` }),
+              el('div', { class: 'muted', text: `${stageLabels[r.checkType] || cleanText(r.checkType)} · Abschnitt: ${cleanText(r.section) || 'Allgemein'} · Soll: ${cleanText(r.expected) || '—'} · Befund: ${cleanText(r.actual || r.note) || '—'}` })
             ),
             rightEl
           );
@@ -3744,7 +3899,7 @@ export function initWorkspaceSuite({
             const res = await post('/project/preflight/ai-checklist', {
               text: editor.value,
               journalId: selectedJournalId || officialProfileId,
-              customGuidelines: [activeProf?.summary || '', customArea.value].filter(Boolean).join('\n'),
+              customGuidelines: [activeProf?.summary || '', latexHints, customArea.value].filter(Boolean).join('\n'),
               language: document.documentElement.lang || 'de',
               model: activeAiModel(),
             }, 'preflight-ai-checklist');
@@ -3760,19 +3915,21 @@ export function initWorkspaceSuite({
           }
         }, { class: 'primary' });
 
-        panel.append(
-          el('h3', { text: `4-Stufen-Prüfprofil: ${activeProf?.name || 'Offizielle Richtlinien'}` }),
+        appendSafe(panel,
+          ghSyncBox,
+          readableBox,
+          el('h3', { text: `Prüfpunkte: ${activeProf?.name || 'Offizielle Richtlinien'}` }),
           ...(ruleCards.length ? ruleCards : [el('p', { class: 'muted', text: 'Keine Regeln für dieses Profil hinterlegt.' })]),
           el('h4', { style: 'margin-top:16px', text: 'Optionale eigene Journal-Vorgaben & KI-Check' }),
           customArea,
           el('div', { class: 'ws-pf-toolbar' }, aiCheckBtn),
           aiChecklistError ? makeErrorBanner(aiChecklistError) : null,
-          aiChecklistResult?.summary ? el('div', { class: 'ws-pf-ai-banner', text: `${aiChecklistResult.summary} (${aiChecklistResult.model || 'KI'})` }) : null,
+          aiChecklistResult?.summary ? el('div', { class: 'ws-pf-ai-banner', text: `${cleanText(aiChecklistResult.summary)} (${cleanText(aiChecklistResult.model) || 'KI'})` }) : null,
           ...(aiChecklistResult?.items || []).map((it) =>
             el('div', { class: `ws-pf-item sev-${it.status === 'passed' ? 'ok' : it.status === 'open' ? 'error' : 'warning'}` },
               el('div', {},
-                el('strong', { text: it.text }),
-                el('div', { class: 'muted', text: it.note || '' })
+                el('strong', { text: cleanText(it.text) }),
+                el('div', { class: 'muted', text: cleanText(it.note) })
               ),
               el('span', { class: `ws-pf-status-lbl st-${it.status}`, text: it.status === 'passed' ? 'Erfüllt' : it.status === 'open' ? 'Offen' : it.status === 'warning' ? 'Teilweise' : 'Prüfbar' })
             )
@@ -3802,14 +3959,20 @@ export function initWorkspaceSuite({
           }
         }, { class: 'primary' });
 
-        panel.append(
+        appendSafe(panel,
           el('div', { class: 'ws-pf-toolbar' }, runCritiqueBtn),
-          el('p', { class: 'muted', text: 'Prüft das gesamte Paper systematisch auf wissenschaftliche Schreibweise, Struktur, Roten Faden (Golden Thread), Literatur & Quellenlage, Methodik sowie wahrscheinliche Reviewer-Einwände.' }),
+          el('p', { class: 'muted', text: 'Erstellt ein konkretes, manuskriptspezifisches Peer-Review-Gutachten mit direkten Textstellen, Stärken, Verbesserungsstellen und wahrscheinlichen Reviewer-Einwänden.' }),
           aiCritiqueError ? makeErrorBanner(aiCritiqueError) : null
         );
 
         if (aiCritiqueResult) {
           const c = aiCritiqueResult;
+          const decisionMap = {
+            accept_minor: 'Annahme mit kleinen Korrekturen',
+            minor_revision: 'Minor Revision',
+            major_revision: 'Major Revision',
+            reject_resubmit: 'Grundlegende Überarbeitung empfohlen',
+          };
           const dimLabels = [
             ['writingStyle', 'Wissenschaftliche Schreibweise'],
             ['structure', 'Struktur & Aufbau'],
@@ -3819,38 +3982,39 @@ export function initWorkspaceSuite({
           ];
           panel.append(
             el('div', { class: 'ws-pf-ai-banner' },
-              el('strong', { text: `Einschätzung: ${c.overallDecision} (${c.model || 'KI'})` }),
-              el('p', { text: c.executiveSummary || '' })
+              el('strong', { text: `Einschätzung: ${decisionMap[c.overallDecision] || cleanText(c.overallDecision) || 'Peer-Review'}${c.model ? ` (${cleanText(c.model)})` : ''}` }),
+              el('p', { style: 'white-space:pre-line;margin-top:6px', text: cleanText(c.executiveSummary) })
             ),
             el('div', { class: 'ws-pf-dims-grid' },
               ...dimLabels.map(([key, label]) => {
                 const d = c.dimensions?.[key] || {};
+                const imps = (Array.isArray(d.improvements) ? d.improvements : []).map(cleanText).filter(Boolean);
                 return el('div', { class: 'ws-pf-dim-card' },
                   el('div', { class: 'ws-pf-dim-head' },
                     el('strong', { text: label }),
                     el('span', { class: 'ws-num ws-pf-dim-score', text: `${d.score ?? '–'} / 10` })
                   ),
-                  el('p', { class: 'muted', text: d.verdict || '' }),
-                  ...(Array.isArray(d.improvements) && d.improvements.length
-                    ? [el('ul', { class: 'ws-pf-dim-list' }, ...d.improvements.map((imp) => el('li', { text: imp })))]
-                    : [])
+                  el('p', { class: 'muted', text: cleanText(d.verdict) }),
+                  ...(imps.length ? [el('ul', { class: 'ws-pf-dim-list' }, ...imps.map((imp) => el('li', { text: imp })))] : [])
                 );
               })
             ),
             el('h4', { text: 'Stärken des Manuskripts' }),
-            el('ul', { class: 'ws-pf-simple-list' }, ...(c.strengths || []).map((s) => el('li', { text: s }))),
+            el('ul', { class: 'ws-pf-simple-list' }, ...(c.strengths || []).map(cleanText).filter(Boolean).map((s) => el('li', { text: s }))),
             el('h4', { text: 'Konkrete Verbesserungsstellen' }),
-            ...(c.findings || []).map((f) =>
-              el('div', { class: `ws-pf-item sev-${f.severity === 'major' ? 'error' : 'warning'}` },
+            ...(c.findings || []).map((f) => {
+              const quoteClean = cleanText(f.quote);
+              return el('div', { class: `ws-pf-item sev-${f.severity === 'major' ? 'error' : 'warning'}` },
                 el('div', {},
-                  el('strong', { text: `[${f.dimension}] ${f.title}` }),
-                  el('div', { class: 'muted', text: f.detail })
+                  el('strong', { text: `[${cleanText(f.dimension) || 'Hinweis'}] ${cleanText(f.title)}` }),
+                  el('div', { class: 'muted', text: cleanText(f.detail) }),
+                  quoteClean ? el('div', { style: 'font-size:12px;color:#195e54;margin-top:4px;font-style:italic', text: `Textstelle: „${quoteClean}“` }) : null
                 ),
-                f.quote ? btn('Zur Stelle', () => jumpToText(0, f.quote), { class: 'ws-btn-sm' }) : null
-              )
-            ),
+                quoteClean ? btn('Zur Stelle', () => jumpToText(0, quoteClean), { class: 'ws-btn-sm' }) : null
+              );
+            }),
             el('h4', { text: 'Wahrscheinliche Reviewer-Einwände' }),
-            el('ul', { class: 'ws-pf-simple-list' }, ...(c.likelyReviewerObjections || []).map((o) => el('li', { text: o })))
+            el('ul', { class: 'ws-pf-simple-list' }, ...(c.likelyReviewerObjections || []).map(cleanText).filter(Boolean).map((o) => el('li', { text: o })))
           );
         }
       } else if (activeTab === 'code') {
@@ -3906,7 +4070,7 @@ export function initWorkspaceSuite({
           }
         }, { class: 'primary' });
 
-        panel.append(
+        appendSafe(panel,
           el('p', { class: 'muted', text: 'Gleicht Zahlen, Stichprobengrößen, Modellparameter, Tabellen und Kennzahlen im Manuskript direkt gegen deine Ergebnisdateien (.csv, .json, .py, .R, .ipynb) auf GitHub ab.' }),
           el('div', { class: 'ws-gh-grid' },
             el('label', {}, 'GitHub Code-/Ergebnis-Repository', repoInp),
@@ -3935,13 +4099,13 @@ export function initWorkspaceSuite({
             el('div', { class: 'ws-pf-ai-banner tabular-nums' },
               el('strong', { text: `${codeAuditResult.repository}@${codeAuditResult.branch} · ${codeAuditResult.filesScanned} Dateien (${codeAuditResult.mode === 'ai' ? 'KI + Zahlenabgleich' : 'Deterministisch'})` }),
               el('div', { text: `Übereinstimmungen: ${codeAuditResult.matches} · Abweichungen: ${codeAuditResult.mismatches} · Unbelegt: ${codeAuditResult.unverified}` }),
-              codeAuditResult.summary ? el('p', { text: codeAuditResult.summary }) : null
+              codeAuditResult.summary ? el('p', { text: cleanText(codeAuditResult.summary) }) : null
             ),
             ...(codeAuditResult.findings || []).map((f) =>
               el('div', { class: `ws-pf-item sev-${f.status === 'mismatch' ? 'error' : f.status === 'match' ? 'ok' : 'warning'}` },
                 el('div', {},
-                  el('strong', { text: `${f.metric}: Manuskript „${f.manuscriptValue}“ vs. Repo „${f.repoValue}“` }),
-                  el('div', { class: 'muted tabular-nums', text: `${f.repoFile}${f.repoLine ? `:${f.repoLine}` : ''} — ${f.explanation}` })
+                  el('strong', { text: `${cleanText(f.metric)}: Manuskript „${cleanText(f.manuscriptValue)}“ vs. Repo „${cleanText(f.repoValue)}“` }),
+                  el('div', { class: 'muted tabular-nums', text: `${cleanText(f.repoFile)}${f.repoLine ? `:${f.repoLine}` : ''} — ${cleanText(f.explanation)}` })
                 ),
                 el('span', { class: `ws-pf-status-lbl st-${f.status === 'match' ? 'passed' : f.status === 'mismatch' ? 'open' : 'warning'}`, text: f.status === 'match' ? 'Stimmt überein' : f.status === 'mismatch' ? 'Abweichung' : 'Prüfen' })
               )
@@ -3954,30 +4118,19 @@ export function initWorkspaceSuite({
           el('p', { class: teamGate.passed ? 'ws-state-ok' : 'ws-state-warn', text: teamGate.passed ? 'Alle Team-Kommentare, Aufgaben und verfolgten Änderungen sind abgeschlossen.' : `${teamGate.openNotesCount} offene Kommentare · ${teamGate.openTasksCount} offene Aufgaben · ${teamGate.pendingChangesCount} ausstehende Änderungen.` }),
           ...(teamGate.openNotes || []).map((n) =>
             el('div', { class: 'ws-pf-item sev-warning' },
-              el('div', {}, el('strong', { text: `Kommentar von ${n.author}` }), el('div', { class: 'muted', text: n.body })),
+              el('div', {}, el('strong', { text: `Kommentar von ${cleanText(n.author)}` }), el('div', { class: 'muted', text: cleanText(n.body) })),
               btn('Kommentare öffnen', () => { dlg.close(); side.show('notes'); }, { class: 'ws-btn-sm' })
             )
           ),
           ...(teamGate.openTasks || []).map((tk) =>
             el('div', { class: 'ws-pf-item sev-warning' },
-              el('div', {}, el('strong', { text: `Aufgabe: ${tk.title}` }), el('div', { class: 'muted', text: `${tk.assignee || 'Nicht zugewiesen'}${tk.due ? ` · Fällig ${tk.due}` : ''}` })),
+              el('div', {}, el('strong', { text: `Aufgabe: ${cleanText(tk.title)}` }), el('div', { class: 'muted', text: `${cleanText(tk.assignee) || 'Nicht zugewiesen'}${tk.due ? ` · Fällig ${tk.due}` : ''}` })),
               btn('Aufgaben öffnen', () => { dlg.close(); side.show('tasks'); }, { class: 'ws-btn-sm' })
             )
           )
         );
-      } else if (activeTab === 'blind') {
-        panel.append(
-          el('h3', { text: 'Double-Blind-Anonymisierungscheck' }),
-          el('p', { class: blind.passed ? 'ws-state-ok' : 'ws-state-err', text: blind.passed ? 'Keine offensichtlichen Autoren- oder Institutionshinweise erkannt.' : `${blind.errors} kritische Identifikationsstellen · ${blind.warnings} Hinweise gefunden.` }),
-          ...(blind.findings || []).map((f) =>
-            el('div', { class: `ws-pf-item sev-${f.severity}` },
-              el('div', {}, el('strong', { text: `${f.kind}: ${f.title}` }), el('div', { class: 'muted', text: f.detail })),
-              btn('Zur Stelle', () => jumpToText(f.offset, f.excerpt), { class: 'ws-btn-sm' })
-            )
-          )
-        );
       } else if (activeTab === 'mandatory') {
-        const genSeoBtn = btn(seoKeywordsLoading ? 'Generiere SEO-Keywords …' : 'KI SEO-Keywords generieren', async () => {
+        const genSeoBtn = btn(seoKeywordsLoading ? 'Generiere Keywords …' : 'KI-Keywords vorschlagen', async () => {
           seoKeywordsLoading = true;
           seoKeywordsError = '';
           renderHub();
@@ -3987,12 +4140,13 @@ export function initWorkspaceSuite({
               text: editor.value,
               profileId: officialProfileId,
               model: activeAiModel(),
+              previous: seoKeywords,
             }, 'seo-keywords');
             seoKeywords = Array.isArray(res.items) && res.items.length
               ? res.items
               : String(res.text || '').split(/[\n,;]+/).map((s) => s.replace(/^[-*•\d.)\s]+/, '').trim()).filter(Boolean);
           } catch (err) {
-            seoKeywordsError = err.message || 'SEO-Keywords konnten nicht generiert werden.';
+            seoKeywordsError = err.message || 'Keywords konnten nicht generiert werden.';
           } finally {
             seoKeywordsLoading = false;
             renderHub();
@@ -4008,27 +4162,32 @@ export function initWorkspaceSuite({
             : editor.value + kwLine;
           editor.value = next;
           editor.dispatchEvent(new Event('input', { bubbles: true }));
-          hint('SEO-Keywords nach dem Abstract eingefügt.');
+          hint('Keywords nach dem Abstract eingefügt.');
           loadReport();
         };
 
-        panel.append(
-          el('h3', { text: 'Pflichtabschnitte, Journal-Limits & SEO-Keywords' }),
-          el('div', { style: 'background:#f9f5eb;border:1px solid #e6d5ad;border-radius:8px;padding:9px 12px;margin-bottom:10px;font-size:12.5px;color:#5c4514' },
-            el('strong', { text: 'Wichtig — Keywords ≠ Highlights: ' }),
-            el('span', { text: 'Keywords sind Suchbegriffe für Scopus, Web of Science & Google Scholar. Highlights sind 3–5 eigenständige Kernaussagen (max. 85 Zeichen) und werden separat im Einreichungspaket verwaltet.' })
-          ),
+        appendSafe(panel,
+          el('h3', { text: 'Pflichtabschnitte & Journal-Limits' }),
+          mandatory.limitNote
+            ? el('p', { class: 'muted', style: 'font-size:12.5px;margin-bottom:10px', text: mandatory.limitNote })
+            : null,
           el('div', { class: 'ws-pf-limits-grid' },
-            ...(mandatory.limitChecks || []).map((l) =>
-              el('div', { class: `ws-pf-limit-card ${l.ok ? 'is-ok' : 'is-warn'}` },
+            ...(mandatory.limitChecks || []).map((l) => {
+              const hasLimit = l.limit !== null && l.limit !== undefined;
+              const cls = hasLimit ? (l.ok ? 'is-ok' : 'is-warn') : '';
+              return el('div', { class: `ws-pf-limit-card ${cls}` },
                 el('strong', { text: l.label }),
-                el('div', { class: 'ws-num', text: `${l.actual} / ${l.limit} ${l.unit}` })
-              )
-            )
+                el('div', { class: 'ws-num', text: hasLimit ? `${l.actual.toLocaleString('de-DE')} / ${l.limit.toLocaleString('de-DE')} ${l.unit}` : `${l.actual.toLocaleString('de-DE')} ${l.unit}` }),
+                el('div', { class: 'muted', style: 'font-size:11.5px;margin-top:2px', text: hasLimit ? cleanText(l.note) : 'Nicht im Profil hinterlegt' })
+              );
+            })
           ),
           el('div', { style: 'background:#f4f8f7;border:1px solid #d5e2df;border-radius:8px;padding:10px 12px;margin:10px 0' },
             el('div', { style: 'display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap' },
-              el('strong', { text: 'SEO-Keywords für maximale Auffindbarkeit (Scopus / WoS / Google Scholar)' }),
+              el('div', {},
+                el('strong', { text: 'Keywords' }),
+                el('span', { class: 'muted', style: 'font-size:12px;margin-left:6px', text: 'SEO-optimiert für Scopus, Web of Science & Google Scholar' })
+              ),
               el('div', { style: 'display:flex;gap:6px' },
                 genSeoBtn,
                 seoKeywords.length ? btn('Ins Manuskript einfügen', insertKeywordsBlock, { class: 'ws-btn-sm' }) : null
@@ -4039,7 +4198,7 @@ export function initWorkspaceSuite({
               ? el('div', { style: 'display:flex;flex-wrap:wrap;gap:6px;margin-top:8px' },
                   ...seoKeywords.map((kw) => el('span', { style: 'background:#fff;border:1px solid #195e54;color:#14332f;border-radius:6px;padding:3px 8px;font-size:12px;font-weight:500', text: kw }))
                 )
-              : el('p', { class: 'muted', style: 'margin-top:6px;font-size:12px', text: 'Generiert 5–7 wissenschaftlich präzise Suchbegriffe auf Basis von Titel, Abstract und Kernmethodik.' })
+              : el('p', { class: 'muted', style: 'margin-top:6px;font-size:12px', text: 'Generiert 6–8 präzise Fach-Schlagwörter auf Basis von Titel, Abstract und Methodik.' })
           ),
           ...(mandatory.sections || []).map((s) =>
             el('div', { class: `ws-pf-item ${s.present ? 'sev-ok' : s.required ? 'sev-error' : 'sev-warning'}` },

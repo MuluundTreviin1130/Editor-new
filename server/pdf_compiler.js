@@ -1,20 +1,34 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import { browserBlocks, decodeLatexAccents } from './projection.js';
 import { detectDocumentColumns, findTemplateById, listTemplates, TEMPLATES } from './templates.js';
 import { listProjectStyles, buildProjectStylesCss } from './styles.js';
 
-const PLAYWRIGHT_CANDIDATES = [
-  'playwright',
-  '/usr/local/share/bun-global/node_modules/playwright/index.mjs',
-  '/usr/local/lib/node_modules/playwright/index.mjs',
-];
+const FRAGMENT_CACHE = new Map();
+const PDF_CACHE = new Map();
+function cacheSet(map, key, val, limit = 24) {
+  if (map.has(key)) map.delete(key);
+  map.set(key, val);
+  if (map.size > limit) {
+    const oldest = map.keys().next().value;
+    if (oldest !== undefined) map.delete(oldest);
+  }
+}
 
-let cachedPlaywright = null;
-let sharedBrowser = null;
-let browserLaunching = null;
-let idleCloseTimer = null;
+function getPlaywrightCandidates() {
+  return [
+    'playwright',
+    '/usr/local/share/bun-global/node_modules/playwright/index.mjs',
+    '/usr/local/lib/node_modules/playwright/index.mjs',
+  ];
+}
+
+var cachedPlaywright = null;
+var sharedBrowser = null;
+var browserLaunching = null;
+var idleCloseTimer = null;
 
 function scheduleBrowserIdleClose() {
   if (idleCloseTimer) clearTimeout(idleCloseTimer);
@@ -38,7 +52,7 @@ export async function closePdfBrowser() {
 
 export function hasBuiltinPdfEngine() {
   if (cachedPlaywright) return true;
-  for (const candidate of PLAYWRIGHT_CANDIDATES) {
+  for (const candidate of getPlaywrightCandidates()) {
     if (candidate.startsWith('/') && fs.existsSync(candidate)) return true;
   }
   return fs.existsSync(path.join(process.cwd(), 'node_modules', 'playwright'));
@@ -46,7 +60,7 @@ export function hasBuiltinPdfEngine() {
 
 async function loadPlaywright() {
   if (cachedPlaywright) return cachedPlaywright;
-  for (const candidate of PLAYWRIGHT_CANDIDATES) {
+  for (const candidate of getPlaywrightCandidates()) {
     try {
       const spec = candidate.startsWith('/') ? pathToFileURL(candidate).href : candidate;
       const mod = await import(spec);
@@ -145,13 +159,13 @@ const PUBLISHER_PROFILES = {
     lineHeight1: 1.44,
     lineHeight2: 1.28,
     columnGap: '6.5mm',
-    headerText: (meta) => meta.journal ? `Preprint submitted to ${meta.journal}` : '',
-    footerStyle: 'elsevier-preprint',
+    headerText: () => '',
+    footerStyle: 'center-number',
   },
   ieee: {
     family: 'ieee',
     publisherLabel: 'IEEE',
-    masthead: 'IEEE TRANSACTIONS',
+    masthead: '',
     defaultColumns: 2,
     bodyFont: '"Liberation Serif", "Times New Roman", Times, serif',
     headingFont: '"Liberation Serif", "Times New Roman", Times, serif',
@@ -171,7 +185,7 @@ const PUBLISHER_PROFILES = {
     lineHeight1: 1.45,
     lineHeight2: 1.28,
     columnGap: '5.5mm',
-    headerText: (meta) => meta.journal ? meta.journal.toUpperCase() : 'IEEE TRANSACTIONS',
+    headerText: (meta) => (meta.journal && !/applied energy/i.test(meta.journal) ? meta.journal.toUpperCase() : ''),
     footerStyle: 'center-number',
   },
   springer: {
@@ -616,6 +630,136 @@ const PUBLISHER_PROFILES = {
     headerText: () => '',
     footerStyle: 'center-number',
   },
+  acl: {
+    family: 'acl',
+    publisherLabel: 'ACL',
+    masthead: '',
+    defaultColumns: 2,
+    bodyFont: '"Liberation Serif", "Times New Roman", Times, serif',
+    headingFont: '"Liberation Serif", "Times New Roman", Times, serif',
+    sansFont: '"Liberation Sans", Arial, sans-serif',
+    accent: '#111111',
+    citeColor: '#1a4c8c',
+    titleAlign: 'center',
+    titleSize: '15pt',
+    titleWeight: 700,
+    sectionNumberStyle: 'arabic',
+    sectionUpper: false,
+    sectionCenter: false,
+    abstractStyle: 'article-centered',
+    margins: { top: '25mm', right: '25mm', bottom: '25mm', left: '25mm' },
+    fontSize1: '11pt',
+    fontSize2: '10pt',
+    lineHeight1: 1.38,
+    lineHeight2: 1.26,
+    columnGap: '6mm',
+    headerText: () => '',
+    footerStyle: 'center-number',
+  },
+  icml: {
+    family: 'icml',
+    publisherLabel: 'ICML 2026',
+    masthead: '',
+    defaultColumns: 2,
+    bodyFont: '"Liberation Serif", "Times New Roman", Times, serif',
+    headingFont: '"Liberation Serif", "Times New Roman", Times, serif',
+    sansFont: '"Liberation Sans", Arial, sans-serif',
+    accent: '#111111',
+    citeColor: '#1a4c8c',
+    titleAlign: 'center',
+    titleSize: '14pt',
+    titleWeight: 700,
+    sectionNumberStyle: 'arabic-dot',
+    sectionUpper: false,
+    sectionCenter: false,
+    abstractStyle: 'article-centered',
+    margins: { top: '25mm', right: '22mm', bottom: '25mm', left: '22mm' },
+    fontSize1: '10pt',
+    fontSize2: '9.5pt',
+    lineHeight1: 1.36,
+    lineHeight2: 1.26,
+    columnGap: '6.3mm',
+    headerText: (meta) => meta.shortTitle || '',
+    footerStyle: 'center-number',
+  },
+  aastex: {
+    family: 'aastex',
+    publisherLabel: 'AAS (AASTeX v7)',
+    masthead: '',
+    defaultColumns: 1,
+    bodyFont: '"Liberation Serif", "Times New Roman", Georgia, serif',
+    headingFont: '"Liberation Serif", "Times New Roman", Georgia, serif',
+    sansFont: '"Liberation Sans", Arial, sans-serif',
+    accent: '#111111',
+    citeColor: '#1a4c8c',
+    titleAlign: 'center',
+    titleSize: '15.5pt',
+    titleWeight: 700,
+    sectionNumberStyle: 'arabic-dot',
+    sectionUpper: true,
+    sectionCenter: true,
+    abstractStyle: 'article-centered',
+    margins: { top: '20mm', right: '18mm', bottom: '20mm', left: '18mm' },
+    fontSize1: '10.5pt',
+    fontSize2: '9pt',
+    lineHeight1: 1.44,
+    lineHeight2: 1.28,
+    columnGap: '6mm',
+    headerText: () => '',
+    footerStyle: 'center-number',
+  },
+  medphys: {
+    family: 'medphys',
+    publisherLabel: 'Medical Physics (AAPM)',
+    masthead: '',
+    defaultColumns: 1,
+    bodyFont: '"Liberation Serif", "Times New Roman", Georgia, serif',
+    headingFont: '"Liberation Sans", Arial, Helvetica, sans-serif',
+    sansFont: '"Liberation Sans", Arial, Helvetica, sans-serif',
+    accent: '#111111',
+    citeColor: '#1a4c8c',
+    titleAlign: 'center',
+    titleSize: '16pt',
+    titleWeight: 700,
+    sectionNumberStyle: 'roman',
+    sectionUpper: false,
+    sectionCenter: false,
+    abstractStyle: 'article-centered',
+    margins: { top: '22mm', right: '22mm', bottom: '22mm', left: '22mm' },
+    fontSize1: '11.5pt',
+    fontSize2: '9.5pt',
+    lineHeight1: 1.65,
+    lineHeight2: 1.35,
+    columnGap: '6.5mm',
+    headerText: (meta) => meta.shortTitle || '',
+    footerStyle: 'center-number',
+  },
+  usenix: {
+    family: 'usenix',
+    publisherLabel: 'USENIX',
+    masthead: '',
+    defaultColumns: 2,
+    bodyFont: '"Liberation Serif", "Times New Roman", Times, serif',
+    headingFont: '"Liberation Serif", "Times New Roman", Times, serif',
+    sansFont: '"Liberation Sans", Arial, sans-serif',
+    accent: '#111111',
+    citeColor: '#111111',
+    titleAlign: 'center',
+    titleSize: '15pt',
+    titleWeight: 700,
+    sectionNumberStyle: 'arabic',
+    sectionUpper: false,
+    sectionCenter: false,
+    abstractStyle: 'article-centered',
+    margins: { top: '25mm', right: '19mm', bottom: '25mm', left: '19mm' },
+    fontSize1: '10pt',
+    fontSize2: '9.5pt',
+    lineHeight1: 1.36,
+    lineHeight2: 1.24,
+    columnGap: '8.4mm',
+    headerText: () => '',
+    footerStyle: 'center-number',
+  },
 };
 
 export function resolveTemplateProfile(sourceText, templateId = '', sourcePath = '') {
@@ -644,16 +788,21 @@ export function resolveTemplateProfile(sourceText, templateId = '', sourcePath =
 
   const mapIdToFamily = (val) => {
     if (!val) return '';
-    if (val.startsWith('elsarticle') || val === 'cas-dc' || val.includes('elsevier')) return 'elsevier';
-    if (val.startsWith('ieee') || val.includes('ieeetran')) return 'ieee';
+    if (val.startsWith('elsarticle') || val === 'cas-dc' || val === 'cas-sc' || val.includes('elsevier')) return 'elsevier';
+    if (val.startsWith('ieee') || val.includes('ieeetran') || val.startsWith('rss-')) return 'ieee';
     if (val === 'llncs' || val.includes('lncs')) return 'llncs';
+    if (val.startsWith('nature') || val === 'sn-nature') return 'nature';
     if (val.startsWith('sn-jnl') || val === 'svjour3' || val.includes('springer')) return 'springer';
-    if (val.startsWith('nature')) return 'nature';
-    if (val.startsWith('acmart') || val.includes('acm')) return 'acm';
+    if (val.startsWith('acmart') || val.includes('acm') || val === 'pvldb') return 'acm';
     if (val.includes('mdpi')) return 'mdpi';
     if (val.startsWith('wiley')) return 'wiley';
+    if (val.startsWith('medphys')) return 'medphys';
     if (val.startsWith('revtex') || val.includes('aps')) return 'aps';
     if (val.includes('achemso') || val === 'acs') return 'acs';
+    if (val.startsWith('aastex')) return 'aastex';
+    if (val.startsWith('acl-')) return 'acl';
+    if (val.startsWith('icml-') || val.startsWith('uai-') || val.startsWith('colt-')) return 'icml';
+    if (val.startsWith('usenix')) return 'usenix';
     if (val.includes('interact') || val.includes('taylor')) return 'taylor';
     if (val.includes('iopart') || val === 'iop') return 'iop';
     if (val.includes('sage')) return 'sage';
@@ -669,16 +818,45 @@ export function resolveTemplateProfile(sourceText, templateId = '', sourcePath =
   const lp = knownTpl?.layoutProfile || null;
   let family = lp?.baseFamily || mapIdToFamily(id) || mapIdToFamily(docClassName.toLowerCase());
   if (!family && docClassName.toLowerCase() === 'article') {
-    if (/\\bibliographystyle\{naturemag\}/.test(src)) family = 'nature';
+    if (/\\bibliographystyle\{(?:naturemag|sn-nature)\}/.test(src)) family = 'nature';
     else if (/\\bibliographystyle\{plos/.test(src)) family = 'plos';
+    else if (/\\bibliographystyle\{medphy/.test(src)) family = 'medphys';
+    else if (/\\usepackage(?:\[[^\]]*\])?\{acl\}/.test(src)) family = 'acl';
+    else if (/\\usepackage(?:\[[^\]]*\])?\{icml2026\}/.test(src)) family = 'icml';
+    else if (/\\usepackage(?:\[[^\]]*\])?\{usenix2019_v3\}/.test(src)) family = 'usenix';
+  }
+  if (docClassName.toLowerCase() === 'sn-jnl' && /sn-nature/i.test(src)) {
+    family = 'nature';
   }
 
   const base = PUBLISHER_PROFILES[family] || PUBLISHER_PROFILES.article;
+  const bibMatch = /\\bibliographystyle\s*\{([^{}]+)\}/.exec(src);
+  const activeBib = String(knownTpl?.bibstyle || bibMatch?.[1] || '').toLowerCase();
+  let citationStyle = knownTpl?.citationStyle || '';
+  if (!citationStyle) {
+    if (/harv|cas-model2|abbrvnat|aasjournal/.test(activeBib)) citationStyle = 'author-year';
+    else if (/acl_natbib|icml|apa|plainnat/.test(activeBib) && (family === 'acl' || family === 'icml')) citationStyle = 'apa';
+    else if (/num-names/.test(activeBib)) citationStyle = 'numbered-names';
+    else if (/ieee/.test(activeBib) || family === 'ieee') citationStyle = 'ieee';
+    else if (/acm/.test(activeBib) || family === 'acm') citationStyle = 'acm';
+    else if (/plos/.test(activeBib) || family === 'plos') citationStyle = 'vancouver';
+    else if (/achemso|sn-nature|naturemag|medphy/.test(activeBib) || family === 'nature' || family === 'acs' || family === 'medphys') citationStyle = 'superscript';
+    else if (/mdpi/.test(activeBib) || family === 'mdpi') citationStyle = 'mdpi';
+    else if (/sn-|splncs/.test(activeBib) || family === 'springer' || family === 'llncs') citationStyle = 'springer';
+    else if (/wiley/.test(activeBib) || family === 'wiley') citationStyle = 'wiley';
+    else if (/aps|aip/.test(activeBib) || family === 'aps') citationStyle = 'aps';
+    else citationStyle = 'numbered';
+  }
+
   const merged = {
     ...base,
     id: knownTpl?.id || effectiveId || base.family,
     label: knownTpl?.label || `${base.publisherLabel}${docClassName ? ` (${docClassName})` : ''}`,
-    defaultColumns: lp?.columns || knownTpl?.columns || base.defaultColumns,
+    defaultColumns: /-2col$/i.test(id) ? 2 : /-1col$/i.test(id) ? 1 : (lp?.columns || knownTpl?.columns || base.defaultColumns),
+    citationStyle,
+    bibstyle: knownTpl?.bibstyle || bibMatch?.[1] || '',
+    figPrefix: family === 'plos' ? 'Fig' : (family === 'ieee' || family === 'aps' || family === 'llncs') ? 'Fig.' : 'Figure',
+    tabPrefix: family === 'ieee' || family === 'aps' ? 'TABLE' : 'Table',
   };
 
   // Apply full-document layout profile extracted from imported .zip/.cls/.tex templates
@@ -852,8 +1030,13 @@ export function validateLatexSource(source) {
 
 export function sanitizeRenderedText(text) {
   return decodeLatexAccents(String(text || ''))
+    .replace(/\\DocumentMetadata\{[\s\S]*?\}/g, '')
+    .replace(/\\IEEEPARstart\{([^{}]*)\}\{([^{}]*)\}/g, '$1$2')
+    .replace(/\\captionv\{[^{}]*\}\{[^{}]*\}\{([^{}]*)\}/g, '$1')
+    .replace(/\\uat\{([^{}]*)\}\{[^{}]*\}/g, '$1')
+    .replace(/\\(?:printcredits|printAffiliationsAndNotice|linenumbers|nolinenumbers|maketitle|backmatter|frontmatter|vldbtopmatter)\b(?:\{[^{}]*\})?/g, '')
     .replace(/\\(?:begingroup|endgroup|noindent|centering|raggedright|raggedleft|smallskip|medskip|bigskip|newpage|clearpage|pagebreak|protect|relax)\b/g, '')
-    .replace(/\\(?:label|index|vspace|hspace|pagestyle|thispagestyle)\*?\{[^{}]*\}/g, '')
+    .replace(/\\(?:label|index|vspace|hspace|pagestyle|thispagestyle|credit|orcidID)\*?\{[^{}]*\}/g, '')
     .replace(/\\(?:renewcommand|newcommand|providecommand)\*?\{[^{}]*\}(?:\[[^\]]*\])*\{[^{}]*\}/g, '')
     .replace(/\\ensuremath\{([^{}]*)\}/g, '$1')
     .replace(/\\,/g, '\u2009')
@@ -873,10 +1056,83 @@ function safeCssColor(rawColor, fallback = '#141414') {
   return fallback;
 }
 
-function renderRunHtml(run) {
+function extractFirstSurname(authorStr = '') {
+  const clean = sanitizeRenderedText(authorStr).trim();
+  if (!clean) return 'Anon.';
+  const first = clean.split(/\s+and\s+|;\s*/i)[0].trim();
+  if (first.includes(',')) return first.split(',')[0].trim();
+  const parts = first.split(/\s+/).filter(Boolean);
+  return parts[parts.length - 1] || first;
+}
+
+function countAuthors(authorStr = '') {
+  const clean = sanitizeRenderedText(authorStr).trim();
+  if (!clean) return 0;
+  return clean.split(/\s+and\s+|;\s*/i).filter((p) => p.trim()).length;
+}
+
+function formatAuthorShortCite(ref, key) {
+  if (!ref) return key;
+  const surname = extractFirstSurname(ref.author || ref.creator || '');
+  const n = countAuthors(ref.author || ref.creator || '');
+  const year = sanitizeRenderedText(ref.year || ref.date || '').replace(/[^0-9a-z]/gi, '').slice(0, 5) || 'n.d.';
+  if (n > 2) return `${surname} et al., ${year}`;
+  if (n === 2) {
+    const second = extractFirstSurname((ref.author || ref.creator || '').split(/\s+and\s+|;\s*/i)[1] || '');
+    return `${surname} & ${second}, ${year}`;
+  }
+  return `${surname}, ${year}`;
+}
+
+function formatInTextCitation(raw, display, profile, refByKey, numberMap) {
+  const cmdM = /^\\([A-Za-z]*cite[A-Za-z]*)\*?(?:\s*\[[^\]]*\])*\s*\{([^{}]+)\}$/.exec(raw);
+  if (!cmdM) return `<span class="pdf-cite">${escapeHtml(display)}</span>`;
+  const cmd = cmdM[1].toLowerCase();
+  const keys = cmdM[2].split(',').map((k) => k.trim()).filter(Boolean);
+  const style = profile?.citationStyle || 'numbered';
+
+  if (style === 'superscript') {
+    const nums = keys.map((k) => numberMap.get(k) || '?').join(',');
+    return `<sup class="pdf-cite pdf-cite-super">${escapeHtml(nums)}</sup>`;
+  }
+  if (style === 'author-year' || style === 'apa') {
+    const isTextual = cmd === 'citet' || cmd === 'textcite';
+    const parts = keys.map((k) => {
+      const r = refByKey.get(k);
+      if (!r) return k;
+      const surname = extractFirstSurname(r.author || r.creator || '');
+      const n = countAuthors(r.author || r.creator || '');
+      const year = sanitizeRenderedText(r.year || r.date || '').replace(/[^0-9a-z]/gi, '').slice(0, 5) || 'n.d.';
+      const who = n > 2 ? `${surname} et al.` : n === 2 ? `${surname} & ${extractFirstSurname((r.author || '').split(/\s+and\s+|;\s*/i)[1] || '')}` : surname;
+      return isTextual ? `${who} (${year})` : `${who}, ${year}`;
+    });
+    const txt = isTextual ? parts.join('; ') : `(${parts.join('; ')})`;
+    return `<span class="pdf-cite">${escapeHtml(txt)}</span>`;
+  }
+  if (style === 'numbered-names') {
+    const isTextual = cmd === 'citet' || cmd === 'textcite';
+    if (isTextual) {
+      const parts = keys.map((k) => {
+        const r = refByKey.get(k);
+        const num = numberMap.get(k) || '?';
+        const surname = r ? extractFirstSurname(r.author || r.creator || '') : k;
+        const n = r ? countAuthors(r.author || r.creator || '') : 1;
+        return `${surname}${n > 2 ? ' et al.' : ''} [${num}]`;
+      });
+      return `<span class="pdf-cite">${escapeHtml(parts.join(', '))}</span>`;
+    }
+    const nums = keys.map((k) => numberMap.get(k) || '?').join(', ');
+    return `<span class="pdf-cite">[${escapeHtml(nums)}]</span>`;
+  }
+  const nums = keys.map((k) => numberMap.get(k) || '?').join(', ');
+  return `<span class="pdf-cite">[${escapeHtml(nums)}]</span>`;
+}
+
+function renderRunHtml(run, ctx = null) {
   const [, raw, display] = run;
   if (!raw && !display) return '';
   if (/^\\(?:[A-Za-z]*cite[A-Za-z]*)\*?(?:\s*\[[^\]]*\])*\s*\{([^{}]+)\}$/.test(raw)) {
+    if (ctx) return formatInTextCitation(raw, display, ctx.profile, ctx.refByKey, ctx.numberMap);
     return `<span class="pdf-cite">${escapeHtml(display)}</span>`;
   }
   if (/^\\(?:eq|auto|page|[cC])?ref\*?(?:\[[^\]]*\])?\{/.test(raw)) {
@@ -936,9 +1192,10 @@ function inlineFigureImages(html, sourcePath, resolveFigureFile) {
 
 function addNumberedCaption(html, kind, number, profile) {
   const isIeee = profile.family === 'ieee' || profile.family === 'aps';
+  const isPlos = profile.family === 'plos';
   const label = kind === 'table'
     ? (isIeee ? `TABLE ${toRoman(number)}. ` : `Table ${number}. `)
-    : (isIeee ? `Fig. ${number}. ` : `Figure ${number}. `);
+    : (isPlos ? `Fig ${number}. ` : isIeee ? `Fig. ${number}. ` : `Figure ${number}. `);
   if (kind === 'table') {
     if (/<caption>/.test(html)) {
       return html.replace(/<caption>/, `<caption><strong>${label}</strong>`);
@@ -967,9 +1224,8 @@ function renderDisplayEquationHtml(block, eqNumber) {
   return `<div class="pdf-equation"><span class="word-math">${mathInner}</span>${numTag}</div>`;
 }
 
-function buildReferencesSectionHtml(sourceText, citations = {}, references = [], profile = PUBLISHER_PROFILES.article) {
-  if (!Array.isArray(references) || !references.length) return '';
-  const refByKey = new Map(references.map((r) => [String(r.bibkey || '').trim(), r]));
+function buildCitationIndex(sourceText, references = [], profile = PUBLISHER_PROFILES.article) {
+  const refByKey = new Map((Array.isArray(references) ? references : []).map((r) => [String(r.bibkey || '').trim(), r]));
   const orderedKeys = [];
   const seen = new Set();
   for (const m of String(sourceText || '').matchAll(/\\(?:[A-Za-z]*cite[A-Za-z]*)\*?(?:\s*\[[^\]]*\])*\s*\{([^{}]+)\}/g)) {
@@ -980,20 +1236,114 @@ function buildReferencesSectionHtml(sourceText, citations = {}, references = [],
       }
     }
   }
+  const style = profile?.citationStyle || 'numbered';
+  if (style === 'author-year' || style === 'apa' || style === 'acm') {
+    orderedKeys.sort((a, b) => {
+      const ra = refByKey.get(a);
+      const rb = refByKey.get(b);
+      const sa = extractFirstSurname(ra?.author || ra?.creator || a).toLowerCase();
+      const sb = extractFirstSurname(rb?.author || rb?.creator || b).toLowerCase();
+      if (sa !== sb) return sa.localeCompare(sb);
+      return String(ra?.year || '').localeCompare(String(rb?.year || ''));
+    });
+  }
+  const numberMap = new Map();
+  orderedKeys.forEach((k, idx) => numberMap.set(k, String(idx + 1)));
+  return { refByKey, orderedKeys, numberMap };
+}
+
+function buildReferencesSectionHtml(sourceText, citations = {}, references = [], profile = PUBLISHER_PROFILES.article, citeIdx = null) {
+  if (!Array.isArray(references) || !references.length) return '';
+  const { refByKey, orderedKeys, numberMap } = citeIdx || buildCitationIndex(sourceText, references, profile);
   if (!orderedKeys.length) return '';
+  const style = profile?.citationStyle || 'numbered';
+
   const items = orderedKeys.map((key, idx) => {
     const r = refByKey.get(key);
-    const num = citations[key] || String(idx + 1);
-    const author = sanitizeRenderedText(r.author || r.creator || '');
-    const title = sanitizeRenderedText(r.title || key);
-    const venue = sanitizeRenderedText(r.venue || r.journal || '');
-    const year = sanitizeRenderedText(r.year || r.date || '');
-    const doi = r.doi ? ` DOI: ${escapeHtml(r.doi)}` : '';
-    const line = [author, title, venue, year].filter(Boolean).map(escapeHtml).join('. ');
-    return `<li><span class="ref-num">[${escapeHtml(num)}]</span> ${line}.${doi}</li>`;
+    const num = numberMap.get(key) || citations[key] || String(idx + 1);
+    const author = escapeHtml(sanitizeRenderedText(r.author || r.creator || ''));
+    const title = escapeHtml(sanitizeRenderedText(r.title || key));
+    const venue = escapeHtml(sanitizeRenderedText(r.venue || r.journal || ''));
+    const year = escapeHtml(sanitizeRenderedText(r.year || r.date || ''));
+    const doiClean = String(r.doi || '').replace(/^https?:\/\/(?:dx\.)?doi\.org\//i, '').trim();
+    const doiUrl = doiClean ? ` https://doi.org/${escapeHtml(doiClean)}` : '';
+
+    if (style === 'author-year' || style === 'apa') {
+      const parts = [
+        author ? `${author}` : '',
+        year ? `(${year}).` : '',
+        `${title}.`,
+        venue ? `<em>${venue}</em>.` : '',
+      ].filter(Boolean).join(' ');
+      return `<li class="ref-hanging">${parts}${doiUrl}</li>`;
+    }
+    if (style === 'ieee') {
+      const ieeeBody = [
+        author ? `${author},` : '',
+        `“${title},”`,
+        venue ? `<em>${venue}</em>,` : '',
+        year ? `${year}.` : '',
+        doiClean ? `doi: ${escapeHtml(doiClean)}.` : '',
+      ].filter(Boolean).join(' ');
+      return `<li><span class="ref-num">[${escapeHtml(num)}]</span> ${ieeeBody}</li>`;
+    }
+    if (style === 'acm') {
+      const acmBody = [
+        author ? `${author}.` : '',
+        year ? `${year}.` : '',
+        `${title}.`,
+        venue ? `<em>${venue}</em>.` : '',
+      ].filter(Boolean).join(' ');
+      return `<li><span class="ref-num">[${escapeHtml(num)}]</span> ${acmBody}${doiUrl}</li>`;
+    }
+    if (style === 'vancouver') {
+      const vanBody = [
+        author ? `${author}.` : '',
+        `${title}.`,
+        venue ? `${venue}.` : '',
+        year ? `${year}.` : '',
+        doiClean ? `doi:${escapeHtml(doiClean)}` : '',
+      ].filter(Boolean).join(' ');
+      return `<li><span class="ref-num">${escapeHtml(num)}.</span> ${vanBody}</li>`;
+    }
+    if (style === 'mdpi') {
+      const mdpiBody = [
+        author ? `${author}.` : '',
+        `${title}.`,
+        venue ? `<em>${venue}</em>` : '',
+        year ? `<strong>${year}</strong>.` : '',
+      ].filter(Boolean).join(' ');
+      return `<li><span class="ref-num">${escapeHtml(num)}.</span> ${mdpiBody}${doiUrl}</li>`;
+    }
+    if (style === 'superscript' || style === 'wiley') {
+      const supBody = [
+        author ? `${author}.` : '',
+        `${title}.`,
+        venue ? `<em>${venue}</em>` : '',
+        year ? `(${year}).` : '',
+      ].filter(Boolean).join(' ');
+      return `<li><span class="ref-num">${escapeHtml(num)}.</span> ${supBody}${doiUrl}</li>`;
+    }
+    if (style === 'springer') {
+      const spBody = [
+        author ? `${author}:` : '',
+        `${title}.`,
+        venue ? `<em>${venue}</em>` : '',
+        year ? `(${year}).` : '',
+      ].filter(Boolean).join(' ');
+      return `<li><span class="ref-num">[${escapeHtml(num)}]</span> ${spBody}${doiUrl}</li>`;
+    }
+    // Elsevier elsarticle-num / numbered-names / APS / standard numbered
+    const stdBody = [
+      author ? `${author},` : '',
+      `${title},`,
+      venue ? `<em>${venue}</em>` : '',
+      year ? `(${year}).` : '',
+    ].filter(Boolean).join(' ');
+    return `<li><span class="ref-num">[${escapeHtml(num)}]</span> ${stdBody}${doiUrl}</li>`;
   });
   const heading = profile.sectionUpper ? 'REFERENCES' : 'References';
-  return `<section class="pdf-references"><h2>${heading}</h2><ol>${items.join('')}</ol></section>`;
+  return `<section class="pdf-references ref-style-${escapeHtml(style)}"><h2>${heading}</h2><ol>${items.join('')}</ol></section>`;
 }
 
 function formatHeadingPrefix(profile, blockKind, counters) {
@@ -1047,8 +1397,19 @@ export function buildTypesetFragment(sourcePath, sourceText, {
     : Number(columns) === 1
       ? 1
       : (template ? profile.defaultColumns : detectDocumentColumns(sourceText));
+  const cacheKey = crypto
+    .createHash('sha1')
+    .update(`${sourcePath || ''}|${profile.id}|${cols}|${inlineImages ? 1 : 0}|${interactiveFloats ? 1 : 0}|${references.length}|${sourceText || ''}`)
+    .digest('hex');
+  if (FRAGMENT_CACHE.has(cacheKey)) {
+    return FRAGMENT_CACHE.get(cacheKey);
+  }
+  const citeIdx = buildCitationIndex(sourceText, references, profile);
+  const runCtx = { profile, refByKey: citeIdx.refByKey, numberMap: citeIdx.numberMap };
+  const renderRun = (r) => renderRunHtml(r, runCtx);
   const blocks = browserBlocks(sourceText, citations);
-  const journalName = extractJournalName(sourceText);
+  const rawJournalName = extractJournalName(sourceText);
+  const journalName = profile.family !== 'elsevier' && /^applied energy$/i.test(rawJournalName) ? '' : rawJournalName;
 
   let titleHtml = '';
   let plainTitle = '';
@@ -1153,7 +1514,7 @@ export function buildTypesetFragment(sourcePath, sourceText, {
     if (block.kind === 'title') {
       inAbstract = false;
       plainTitle = (block.runs || []).map((r) => sanitizeRenderedText(r[2] || '')).join('').trim();
-      titleHtml = `<h1 class="pdf-title">${(block.runs || []).map(renderRunHtml).join('')}</h1>`;
+      titleHtml = `<h1 class="pdf-title">${(block.runs || []).map(renderRun).join('')}</h1>`;
       continue;
     }
     if (block.kind === 'object' && block.objectType === 'frontmatter') {
@@ -1171,13 +1532,13 @@ export function buildTypesetFragment(sourcePath, sourceText, {
       continue;
     }
     if (block.kind === 'abstract') {
-      const inner = (block.runs || []).map(renderRunHtml).join('').trim();
+      const inner = (block.runs || []).map(renderRun).join('').trim();
       if (inner) abstractParas.push(inner);
       continue;
     }
     if (block.kind === 'keyword') {
       inAbstract = false;
-      const inner = (block.runs || []).map(renderRunHtml).join('').trim();
+      const inner = (block.runs || []).map(renderRun).join('').trim();
       if (inner) keywordsText = inner;
       continue;
     }
@@ -1191,7 +1552,7 @@ export function buildTypesetFragment(sourcePath, sourceText, {
         numPrefix = formatHeadingPrefix(profile, block.kind, counters);
       }
       const tag = block.kind === 'section' ? 'h2' : block.kind === 'subsection' ? 'h3' : 'h4';
-      const inner = (block.runs || []).map(renderRunHtml).join('').trim();
+      const inner = (block.runs || []).map(renderRun).join('').trim();
       if (inner) bodyParts.push(`<${tag}>${escapeHtml(numPrefix)}${inner}</${tag}>`);
       continue;
     }
@@ -1203,7 +1564,7 @@ export function buildTypesetFragment(sourcePath, sourceText, {
         bodyParts.push(`<${listTag} class="pdf-list">`);
         listOpen = listTag;
       }
-      const inner = (block.runs || []).map(renderRunHtml).join('').trim();
+      const inner = (block.runs || []).map(renderRun).join('').trim();
       if (inner) bodyParts.push(`<li>${inner}</li>`);
       continue;
     }
@@ -1232,8 +1593,11 @@ export function buildTypesetFragment(sourcePath, sourceText, {
         let figHtml = addNumberedCaption(block.html, 'figure', figNo, profile);
         if (inlineImages) figHtml = inlineFigureImages(figHtml, sourcePath, resolveFigureFile);
         const fStyle = `--pdf-fig-w:${fSize.widthPct}%;${fSize.heightCm ? `--pdf-fig-h:${fSize.heightCm}cm;` : ''}`;
+        const resizeHandle = interactiveFloats
+          ? `<button type="button" class="pdf-fig-resize-handle" data-float-kind="figure" data-float-num="${figNo}" data-width-pct="${fSize.widthPct}" title="Ecke ziehen, um die Abbildungsgröße im PDF direkt anzupassen" aria-label="Abbildung ${figNo} skalieren"></button>`
+          : '';
         bodyParts.push(
-          `<div class="pdf-figure${isStarredFloat ? ' span-all' : ''}${posClass}" data-float-kind="figure" data-float-num="${figNo}" data-float-span="${isStarredFloat ? 2 : 1}" data-float-pos="${floatPos}" style="${fStyle}">${renderFloatBar('figure', figNo, isStarredFloat, floatPos, fSize)}${figHtml}</div>`
+          `<div class="pdf-figure${isStarredFloat ? ' span-all' : ''}${posClass}" data-float-kind="figure" data-float-num="${figNo}" data-float-span="${isStarredFloat ? 2 : 1}" data-float-pos="${floatPos}" style="${fStyle}">${renderFloatBar('figure', figNo, isStarredFloat, floatPos, fSize)}<div class="pdf-fig-frame">${figHtml}${resizeHandle}</div></div>`
         );
         continue;
       }
@@ -1291,7 +1655,7 @@ export function buildTypesetFragment(sourcePath, sourceText, {
       continue;
     }
     if (block.kind === 'prose') {
-      const inner = (block.runs || []).map(renderRunHtml).join('').trim();
+      const inner = (block.runs || []).map(renderRun).join('').trim();
       if (inner) {
         if (inAbstract) {
           abstractParas.push(inner);
@@ -1327,7 +1691,7 @@ export function buildTypesetFragment(sourcePath, sourceText, {
   }
   closeList();
 
-  const refsHtml = buildReferencesSectionHtml(sourceText, citations, references, profile);
+  const refsHtml = buildReferencesSectionHtml(sourceText, citations, references, profile, citeIdx);
   if (refsHtml) bodyParts.push(refsHtml);
 
   // Build publisher-authentic masthead & frontmatter + abstract placement
@@ -1409,16 +1773,19 @@ export function buildTypesetFragment(sourcePath, sourceText, {
 
   const bodyHtml = `<div class="pdf-body">${bodyParts.join('\n')}</div>`;
   const shortTitle = plainTitle.length > 68 ? `${plainTitle.slice(0, 65)}…` : plainTitle;
-  return {
+  const result = {
     columns: cols,
     template: profile.id,
     templateFamily: profile.family,
     templateLabel: profile.label,
     publisher: profile.publisherLabel,
+    citationStyle: profile.citationStyle,
     meta: { journal: journalName, shortTitle },
     profile,
     html: `<article class="pdf-sheet tpl-${profile.family} cols-${cols}" data-columns="${cols}" data-template="${escapeHtml(profile.id)}">${headerParts.join('\n')}${bodyHtml}</article>`,
   };
+  cacheSet(FRAGMENT_CACHE, cacheKey, result, 24);
+  return result;
 }
 
 export function buildTemplateStyles(profile, columns) {
@@ -1741,6 +2108,8 @@ export function buildStandalonePdfHtml(sourcePath, sourceText, options = {}) {
     line-height: 1.34;
   }
   .pdf-references li { margin-bottom: 3pt; text-align: left; }
+  .pdf-references li.ref-hanging { padding-left: 14pt; text-indent: -14pt; }
+  .pdf-cite-super { font-size: 0.72em; line-height: 0; vertical-align: super; margin-left: 0.5pt; }
   .sc { font-variant: small-caps; }
 </style>
 </head>
@@ -1834,6 +2203,25 @@ export async function compileBuiltInPdf(sourcePath, sourceText, outPdfPath, opti
   const leakCheck = scanHtmlForLatexLeaks(fullHtml);
   const { headerTemplate, footerTemplate } = buildPageHeaderFooter(built.profile, built.meta, sourceText);
 
+  const pdfKey = crypto.createHash('sha1').update(`${fullHtml}|${headerTemplate}|${footerTemplate}|${built.columns}`).digest('hex');
+  const cachedBuf = PDF_CACHE.get(pdfKey);
+  if (cachedBuf) {
+    fs.mkdirSync(path.dirname(outPdfPath), { recursive: true });
+    fs.writeFileSync(outPdfPath, cachedBuf);
+    return {
+      ok: true,
+      cached: true,
+      pdfPath: outPdfPath,
+      columns: built.columns,
+      template: built.template,
+      templateLabel: built.templateLabel,
+      publisher: built.publisher,
+      clean: leakCheck.clean,
+      warnings: validation.warnings,
+      log: `Integrierter A4-PDF-Compiler (${built.templateLabel} · ${built.columns}-spaltig · Cache) erfolgreich abgeschlossen.`,
+    };
+  }
+
   const browser = await getBrowser();
   const page = await browser.newPage();
   try {
@@ -1903,7 +2291,7 @@ export async function compileBuiltInPdf(sourcePath, sourceText, outPdfPath, opti
       }, contentHeightPx);
     }
     fs.mkdirSync(path.dirname(outPdfPath), { recursive: true });
-    await page.pdf({
+    const pdfBuffer = await page.pdf({
       path: outPdfPath,
       format: 'A4',
       printBackground: true,
@@ -1912,6 +2300,9 @@ export async function compileBuiltInPdf(sourcePath, sourceText, outPdfPath, opti
       footerTemplate,
       margin: built.profile.margins,
     });
+    if (pdfBuffer && pdfBuffer.length) {
+      cacheSet(PDF_CACHE, pdfKey, Buffer.from(pdfBuffer), 16);
+    }
   } finally {
     await page.close().catch(() => {});
   }

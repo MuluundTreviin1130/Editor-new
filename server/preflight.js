@@ -1,5 +1,6 @@
 import { runPreFlightCheck } from './snapshots.js';
-import { resolveJournalGuideline, listJournalGuidelines } from './journal_guidelines.js';
+import { resolveJournalGuideline, listJournalGuidelines, getGuidelinesRepoConfig } from './journal_guidelines.js';
+import { findOfficialProfile } from './official_guidelines_catalog.js';
 
 function countWords(text) {
   const clean = String(text || '')
@@ -141,7 +142,7 @@ export function runDoubleBlindCheck(sourceText) {
   };
 }
 
-export function runMandatorySectionsAndLimits(sourceText, limits = {}) {
+export function runMandatorySectionsAndLimits(sourceText, limits = {}, { limitNote = '', pageLimit = null } = {}) {
   const src = String(sourceText || '');
   const absM = /\\begin\{abstract\}([\s\S]*?)\\end\{abstract\}/.exec(src);
   const abstractWords = absM ? countWords(absM[1]) : 0;
@@ -159,18 +160,16 @@ export function runMandatorySectionsAndLimits(sourceText, limits = {}) {
     },
     {
       id: 'keywords',
-      label: 'Keywords / Index Terms (Indexierung)',
+      label: 'Keywords / Index Terms',
       present: /\\(?:keywords|begin\{keyword\}|begin\{IEEEkeywords\}|ccsdesc)/i.test(src) || /(?:^|\n)\s*(?:\\textbf\{)?(?:keywords|index terms|schlüsselwörter)(?:\})?\s*[:]/i.test(src),
-      detail: 'Schlagwörter für Suchmaschinen, Scopus & Web of Science (nicht identisch mit Highlights)',
-      distinctFromHighlights: true,
+      detail: 'Schlagwörter für die Indexierung (Scopus, Web of Science, Google Scholar)',
       required: true,
     },
     {
       id: 'highlights',
-      label: 'Highlights (3–5 Kernaussagen ≤ 85 Zeichen · keine Keywords)',
+      label: 'Highlights (3–5 Kernaussagen ≤ 85 Zeichen)',
       present: /\\begin\{highlights\}[\s\S]*?\\item\b/i.test(src) || /\\section\*?\{[^}]*highlights[^}]*\}[\s\S]{10,}?(?:\\item|[-•*])/i.test(src),
-      detail: 'Prägnante Kernergebnisse (z. B. Elsevier: 3–5 Sätze à max. 85 Zeichen) — Keywords zählen hier nicht',
-      distinctFromKeywords: true,
+      detail: 'Prägnante Kernergebnisse (z. B. Elsevier: 3–5 Sätze à max. 85 Zeichen)',
       required: false,
     },
     {
@@ -210,49 +209,71 @@ export function runMandatorySectionsAndLimits(sourceText, limits = {}) {
     },
   ];
 
+  const parsePosNum = (v) => {
+    const n = Number(v);
+    return Number.isFinite(n) && n > 0 ? n : null;
+  };
+  const absMax = parsePosNum(limits?.abstractMaxWords ?? limits?.abstractMax);
+  const wordsMax = parsePosNum(limits?.maxWords ?? limits?.totalMax);
+  const figsMax = parsePosNum(limits?.maxFigures);
+  const tabsMax = parsePosNum(limits?.maxTables);
+
+  const pageNote = pageLimit?.initial
+    ? `Seitenlimit laut Profil: max. ${pageLimit.initial} Seiten${pageLimit.excludesReferences ? ' (ohne Referenzen)' : ''} — kein festes Wortlimit`
+    : (limitNote || 'Nicht im Profil hinterlegt');
+
   const limitChecks = [
     {
       id: 'abstract-limit',
-      label: 'Abstract-Wortlimit',
+      label: 'Abstract-Umfang',
       actual: abstractWords,
-      limit: Number(limits.abstractMaxWords) || 250,
+      limit: absMax,
       unit: 'Wörter',
-      ok: abstractWords >= 20 && abstractWords <= (Number(limits.abstractMaxWords) || 250),
+      status: absMax ? (abstractWords >= 20 && abstractWords <= absMax ? 'ok' : 'violation') : 'unverified',
+      ok: absMax ? (abstractWords >= 20 && abstractWords <= absMax) : null,
+      note: absMax ? `Offizielles Limit: max. ${absMax} Wörter` : 'Kein festes Abstract-Limit im Profil hinterlegt',
     },
     {
       id: 'total-words',
       label: 'Gesamtumfang Manuskript',
       actual: totalWords,
-      limit: Number(limits.maxWords) || 8000,
+      limit: wordsMax,
       unit: 'Wörter',
-      ok: totalWords <= (Number(limits.maxWords) || 8000),
+      status: wordsMax ? (totalWords <= wordsMax ? 'ok' : 'violation') : 'unverified',
+      ok: wordsMax ? totalWords <= wordsMax : null,
+      note: wordsMax ? `Offizielles Limit: max. ${wordsMax.toLocaleString('de-DE')} Wörter` : pageNote,
     },
     {
       id: 'figures-limit',
       label: 'Anzahl Abbildungen',
       actual: figures,
-      limit: Number(limits.maxFigures) || 10,
+      limit: figsMax,
       unit: 'Abb.',
-      ok: figures <= (Number(limits.maxFigures) || 10),
+      status: figsMax ? (figures <= figsMax ? 'ok' : 'violation') : 'unverified',
+      ok: figsMax ? figures <= figsMax : null,
+      note: figsMax ? `Max. ${figsMax} Abbildungen` : 'Nicht im Profil hinterlegt',
     },
     {
       id: 'tables-limit',
       label: 'Anzahl Tabellen',
       actual: tables,
-      limit: Number(limits.maxTables) || 8,
+      limit: tabsMax,
       unit: 'Tab.',
-      ok: tables <= (Number(limits.maxTables) || 8),
+      status: tabsMax ? (tables <= tabsMax ? 'ok' : 'violation') : 'unverified',
+      ok: tabsMax ? tables <= tabsMax : null,
+      note: tabsMax ? `Max. ${tabsMax} Tabellen` : 'Nicht im Profil hinterlegt',
     },
   ];
 
   const missingRequired = sections.filter((s) => s.required && !s.present).length;
-  const limitViolations = limitChecks.filter((l) => !l.ok).length;
+  const limitViolations = limitChecks.filter((l) => l.status === 'violation').length;
 
   return {
     sections,
     limitChecks,
     missingRequired,
     limitViolations,
+    limitNote: pageNote,
   };
 }
 
@@ -369,16 +390,44 @@ export function runFullPreFlightReport({
   reviewData = {},
   templateId = '',
   journalId = '',
+  officialProfileId = '',
   publisher = '',
   docclassName = '',
   customGuidelines = '',
 }) {
   const technical = runPreFlightCheck(sourceText, bibKeys, figureFiles);
-  const guideline = resolveJournalGuideline({ journalId, publisher, templateId, docclassName });
+  const officialProfile = officialProfileId ? findOfficialProfile(officialProfileId) : null;
+  const guideline = resolveJournalGuideline({
+    journalId,
+    publisher: publisher || officialProfile?.publisher || '',
+    templateId: templateId || officialProfile?.id || '',
+    docclassName,
+  });
   const catalog = listJournalGuidelines();
+  const repoConfig = getGuidelinesRepoConfig();
   const teamGate = runTeamCommentsGate(reviewData);
   const doubleBlind = runDoubleBlindCheck(sourceText);
-  const mandatory = runMandatorySectionsAndLimits(sourceText, guideline?.limits || {});
+
+  // Prefer imported GitHub/ZIP guideline limits if explicitly parsed, otherwise use officialProfile.wordBudget (honoring nulls!)
+  const mergedLimits = {
+    abstractMaxWords: guideline?.imported && guideline?.limits?.abstractMaxWords
+      ? guideline.limits.abstractMaxWords
+      : (officialProfile?.wordBudget?.abstractMax ?? guideline?.limits?.abstractMaxWords ?? null),
+    maxWords: guideline?.imported && guideline?.limits?.maxWords
+      ? guideline.limits.maxWords
+      : (officialProfile?.wordBudget?.totalMax ?? guideline?.limits?.maxWords ?? null),
+    maxFigures: guideline?.imported && guideline?.limits?.maxFigures
+      ? guideline.limits.maxFigures
+      : (officialProfile?.wordBudget?.maxFigures ?? guideline?.limits?.maxFigures ?? null),
+    maxTables: guideline?.imported && guideline?.limits?.maxTables
+      ? guideline.limits.maxTables
+      : (officialProfile?.wordBudget?.maxTables ?? guideline?.limits?.maxTables ?? null),
+  };
+
+  const mandatory = runMandatorySectionsAndLimits(sourceText, mergedLimits, {
+    limitNote: officialProfile?.limitNote || guideline?.limitNote || '',
+    pageLimit: officialProfile?.pageLimit || null,
+  });
 
   const checklistItems = [
     ...(Array.isArray(guideline?.checklist) ? guideline.checklist : []),
@@ -390,13 +439,14 @@ export function runFullPreFlightReport({
 
   const srcLower = stripLatex(sourceText).toLowerCase();
   const journalChecklist = checklistItems.map((text, idx) => {
-    // Quick deterministic pre-check; AI evaluation gives full reasoning
     let status = 'pending';
     let note = 'Bereit für KI-Prüfung gegen die Journal-Richtlinien.';
     if (/abstract/i.test(text)) {
-      const ok = mandatory.limitChecks[0]?.ok;
-      status = ok ? 'passed' : 'warning';
-      note = ok ? `Abstract hat ${technical.abstractWords} Wörter.` : `Abstract-Prüfung: ${technical.abstractWords} Wörter.`;
+      const absCheck = mandatory.limitChecks[0];
+      status = absCheck?.status === 'ok' ? 'passed' : absCheck?.status === 'violation' ? 'warning' : (technical.abstractWords >= 20 ? 'passed' : 'warning');
+      note = absCheck?.limit
+        ? `Abstract: ${technical.abstractWords} / ${absCheck.limit} Wörter.`
+        : `Abstract: ${technical.abstractWords} Wörter (kein fixes Limit im Profil hinterlegt).`;
     } else if (/keyword|index term/i.test(text)) {
       const ok = mandatory.sections.find((s) => s.id === 'keywords')?.present;
       status = ok ? 'passed' : 'open';
@@ -421,9 +471,6 @@ export function runFullPreFlightReport({
       const ok = mandatory.sections.find((s) => s.id === 'credit')?.present;
       status = ok ? 'passed' : 'open';
       note = ok ? 'Author Contributions erkannt.' : 'Kein CRediT / Author Contributions Statement erkannt.';
-    } else if (/blind|anonym/i.test(text)) {
-      status = doubleBlind.passed ? 'passed' : 'open';
-      note = doubleBlind.passed ? 'Keine offensichtlichen Identifikationsmerkmale.' : `${doubleBlind.errors} mögliche Identifikationsstellen gefunden.`;
     } else if (/abbildung|figure|table|tabelle|caption/i.test(text)) {
       const figIssues = technical.issues.filter((i) => i.category === 'Abbildungen & Tabellen').length;
       status = figIssues === 0 ? 'passed' : 'warning';
@@ -434,13 +481,29 @@ export function runFullPreFlightReport({
     return { id: `jc-${idx + 1}`, text, status, note };
   });
 
-  const combinedErrors = technical.errors + (teamGate.openNotesCount > 0 ? 1 : 0) + mandatory.missingRequired;
-  const combinedWarnings = technical.warnings + mandatory.limitViolations + doubleBlind.warnings;
-  const overallScore = Math.max(0, Math.min(100, 100 - combinedErrors * 11 - combinedWarnings * 3));
+  // Honest count of verifiable checks instead of an opaque weighted percentage
+  const requiredSections = mandatory.sections.filter((s) => s.required);
+  const verifiedLimits = mandatory.limitChecks.filter((l) => l.limit !== null);
+  const verifiableChecks = [
+    technical.errors === 0,
+    teamGate.passed,
+    ...requiredSections.map((s) => s.present),
+    ...verifiedLimits.map((l) => l.ok === true),
+  ];
+  const passedChecks = verifiableChecks.filter(Boolean).length;
+  const totalChecks = verifiableChecks.length;
+  const overallScore = totalChecks > 0 ? Math.round((passedChecks / totalChecks) * 100) : 100;
+
+  const latexInstructions = officialProfile?.latexInstructions
+    || guideline?.latexInstructions
+    || (officialProfile ? `Vorlagen-Hinweise: ${(officialProfile.templateHints || []).join(', ') || 'Standard'} · Spalten: ${officialProfile.columns || 'journalabhängig'} · Zitierstil: ${officialProfile.citationStyle || 'journalabhängig'} · SI-Modus: ${officialProfile.siMode || 'separat'}.` : '');
 
   return {
     ...technical,
     readinessScore: overallScore,
+    passedChecks,
+    totalChecks,
+    repoConfig,
     activeJournal: guideline
       ? {
           id: guideline.id,
@@ -449,7 +512,9 @@ export function runFullPreFlightReport({
           source: guideline.source,
           imported: Boolean(guideline.imported),
           files: guideline.files || [],
-          limits: guideline.limits || {},
+          limits: mergedLimits,
+          limitNote: officialProfile?.limitNote || guideline.limitNote || '',
+          latexInstructions,
         }
       : null,
     availableJournals: catalog.journals,
@@ -458,7 +523,9 @@ export function runFullPreFlightReport({
       technical,
       journalChecklist: {
         items: journalChecklist,
-        rawGuidelinesPreview: String(guideline?.rawText || '').slice(0, 3000),
+        rawGuidelinesPreview: String(guideline?.rawText || '').slice(0, 6000),
+        latexInstructions,
+        importedSource: guideline?.imported ? guideline.source : '',
       },
       teamGate,
       doubleBlind,

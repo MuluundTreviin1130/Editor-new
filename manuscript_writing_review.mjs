@@ -12,10 +12,16 @@ export function installWritingReview({editor,toggle,canvas,popup,project=()=>'',
   let selectionId=0;
   let currentIssue=null;
   let activeFilter='';
+  let dialect=(localStorage.getItem('manuscript.englishDialect')==='en-US')?'en-US':'en-GB';
   const LT_KEY='manuscript.languagetool.public';
   const isPublicLanguageTool=()=>localStorage.getItem(LT_KEY)==='1';
   const setPublicLanguageTool=val=>{
     localStorage.setItem(LT_KEY,val?'1':'0');
+    schedule();
+  };
+  const setDialect=next=>{
+    dialect=next==='en-US'?'en-US':'en-GB';
+    try{localStorage.setItem('manuscript.englishDialect',dialect);}catch{}
     schedule();
   };
   const dismissKey=()=>'manuscript.review.dismissed:'+project();
@@ -116,7 +122,7 @@ export function installWritingReview({editor,toggle,canvas,popup,project=()=>'',
     timer=setTimeout(()=>{
       toggle.title='Lokale Schreibprüfung läuft';
       document.dispatchEvent(new CustomEvent('manuscript-review',{detail:{running:true,issues:[],source:editor.value}}));
-      pending={id:request,source:editor.value,languagetool:true,usePublic:isPublicLanguageTool()};
+      pending={id:request,source:editor.value,languagetool:true,usePublic:isPublicLanguageTool(),dialect};
       startPending();
     },600);
   }
@@ -239,7 +245,7 @@ export function installWritingReview({editor,toggle,canvas,popup,project=()=>'',
     return new Promise((resolve,reject)=>{
       const request=++selectionId;
       selections.set(request,{resolve,reject,source});
-      worker.postMessage({id:request,source,selection:{start,end}});
+      worker.postMessage({id:request,source,selection:{start,end},dialect});
     });
   }
 
@@ -254,13 +260,23 @@ export function installWritingReview({editor,toggle,canvas,popup,project=()=>'',
   async function applyReplacement(source,issue,replacement){
     if(editor.value!==source)return closePopup();
     closePopup();
+    const delta=replacement.length-(issue.end-issue.start);
+    const remaining=issues
+      .filter(i=>i!==issue && !(i.start<issue.end && i.end>issue.start))
+      .map(i=>i.start>=issue.end ? {...i,start:i.start+delta,end:i.end+delta} : i);
     if(rich()?.active){
       await rich().editMarkup({source,start:issue.start,end:issue.end},{start:issue.start,end:issue.end,text:replacement,position:issue.start+replacement.length});
-      return;
+    }else{
+      editor.setRangeText(replacement,issue.start,issue.end,'end');
+      editor.focus({preventScroll:true});
+      editor.dispatchEvent(new Event('input',{bubbles:true}));
     }
-    editor.setRangeText(replacement,issue.start,issue.end,'end');
-    editor.focus({preventScroll:true});
-    editor.dispatchEvent(new Event('input',{bubbles:true}));
+    // Immediately prune accepted/overlapping cards and keep offsets aligned while background recheck runs
+    checkedSource=editor.value;
+    issues=remaining;
+    requestRedraw();
+    document.dispatchEvent(new CustomEvent('manuscript-review',{detail:{issues:issues.map(item=>({...item})),source:checkedSource,filter:activeFilter}}));
+    document.dispatchEvent(new CustomEvent('manuscript-request-save',{detail:{reason:'writing-review-accept'}}));
   }
 
   function openIssue(issue,hit) {
@@ -367,5 +383,5 @@ export function installWritingReview({editor,toggle,canvas,popup,project=()=>'',
     schedule();
     return true;
   }
-  return {schedule,inspect,redraw:requestRedraw,reveal,dismiss,addToDictionary,removeFromDictionary,getDictionary:()=>userDictList.slice(),applyReplacement,setCategoryFilter,focusIssueInSidebar,isPublicLanguageTool,setPublicLanguageTool,current:()=>issues.slice()};
+  return {schedule,inspect,redraw:requestRedraw,reveal,dismiss,addToDictionary,removeFromDictionary,getDictionary:()=>userDictList.slice(),applyReplacement,setCategoryFilter,focusIssueInSidebar,isPublicLanguageTool,setPublicLanguageTool,setDialect,getDialect:()=>dialect,current:()=>issues.slice()};
 }

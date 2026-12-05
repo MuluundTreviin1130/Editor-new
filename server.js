@@ -6,6 +6,7 @@ import {
   handleOAuthCallback,
   testProviderConnection,
   buildConnectionsSummary,
+  fetchOpenAiLiveModels,
 } from './server/oauth.js';
 import {
   runOpenSciencePlagiarismCheck,
@@ -104,6 +105,8 @@ import {
   importJournalGuidelinesZip,
   listJournalGuidelines,
   resolveJournalGuideline,
+  getGuidelinesRepoConfig,
+  saveGuidelinesRepoConfig,
   syncTemplatesFromGitHubBranch,
   syncGuidelinesFromGitHubBranch,
   listGitHubCodebaseFiles,
@@ -730,6 +733,15 @@ app.post('/project/template-preview', async (req, res) => {
         citations: citationForms(sourcePath),
         references: listReferences(sourcePath),
       });
+      if (req.body?.persistPreview && entry.pdfPath && fs.existsSync(entry.pdfPath)) {
+        try {
+          const compiledDir = path.join(PROJECTS_ROOT, projectKey(sourcePath), 'compiled');
+          fs.mkdirSync(compiledDir, { recursive: true });
+          fs.copyFileSync(entry.pdfPath, path.join(compiledDir, 'preview.pdf'));
+        } catch {
+          // best-effort sync to preview.pdf
+        }
+      }
     }
     res.json({
       ok: true,
@@ -1030,6 +1042,17 @@ app.get('/authoring/capabilities', async (_req, res) => {
   res.json(await getCapabilities());
 });
 
+app.get('/api/openai/models', async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  try {
+    const force = req.query.force === '1' || req.query.force === 'true';
+    const data = await fetchOpenAiLiveModels({ force });
+    res.json(data);
+  } catch (error) {
+    res.status(500).json({ message: error?.message || 'OpenAI-Modelle konnten nicht geladen werden.' });
+  }
+});
+
 app.post('/authoring/generate', async (req, res) => {
   try {
     const body = { ...(req.body || {}) };
@@ -1081,6 +1104,7 @@ app.post('/api/authoring/fact-check', async (req, res) => {
       bibText,
       sourceText,
       model: req.body?.model || '',
+      engine: req.body?.engine || '',
     });
     res.json(result);
   } catch (error) {
@@ -1941,6 +1965,7 @@ app.post('/project/preflight', (req, res) => {
       reviewData,
       templateId: String(req.body?.templateId || ''),
       journalId: String(req.body?.journalId || ''),
+      officialProfileId: String(req.body?.officialProfileId || ''),
       publisher: String(req.body?.publisher || ''),
       docclassName,
       customGuidelines: String(req.body?.customGuidelines || ''),
@@ -2410,41 +2435,71 @@ app.post('/api/qa/deep-review', async (req, res) => {
   try {
     const sourcePath = getProjectForRequest(req);
     const latex = typeof req.body?.text === 'string' ? req.body.text : readSourceText(sourcePath);
-    const strictness = ['standard', 'strict', 'top_journal'].includes(req.body?.strictness) ? req.body.strictness : 'strict';
+    const strictness = 'strict';
     const requestedModel = String(req.body?.model || '').trim();
     const { bibText, siLatex } = readProjectSupportFiles(sourcePath);
     const audit = runManuscriptQualityAudit({ latex, bibText, siLatex, project: sourcePath, strictness });
 
+    const cleanQa = (v) => String(v || '').replace(/\bnullnull\b/gi, '').replace(/^(?:null|undefined)$/i, '').trim();
+    const locateQuote = (quote) => {
+      const q = cleanQa(quote);
+      if (!q || q.length < 6) return { start: 0, end: 0 };
+      const direct = latex.indexOf(q);
+      if (direct >= 0) return { start: direct, end: direct + q.length };
+      const words = q.replace(/[^\p{L}\p{N}\s-]/gu, ' ').split(/\s+/).filter((w) => w.length >= 4).slice(0, 4);
+      if (words.length >= 2) {
+        const re = new RegExp(words.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('[\\s\\S]{0,60}'), 'i');
+        const m = re.exec(latex);
+        if (m) return { start: m.index, end: m.index + m[0].length };
+      }
+      return { start: 0, end: 0 };
+    };
+
     const findings = [];
     for (const r of (audit.rigorFindings || []).slice(0, 6)) {
       findings.push({
-        category: r.category || 'Wissenschaftliche Strenge',
-        title: r.title,
-        detail: r.message,
+        category: cleanQa(r.category) || 'Wissenschaftliche Strenge',
+        title: cleanQa(r.title),
+        detail: cleanQa(r.message),
+        quote: cleanQa(r.quote || r.excerpt || ''),
+        start: Number(r.start) || 0,
+        end: Number(r.end) || 0,
         recommendation: 'Vor Einreichung gezielt belegen, quantifizieren oder methodisch ergänzen.',
       });
     }
     if (audit.citations.missingBibKeys.length) {
+      const first = audit.citations.missingBibKeys[0];
       findings.push({
         category: 'Konsistenz & Zitation',
         title: `${audit.citations.missingBibKeys.length} Zitierschlüssel fehlen in der .bib-Datei`,
         detail: audit.citations.missingBibKeys.slice(0, 6).map((m) => m.key).join(', '),
+        quote: first?.key || '',
+        start: first?.start || 0,
+        end: first?.end || 0,
         recommendation: 'Fehlende Quellen über Literatursuche oder Zotero nachimportieren.',
       });
     }
     if (audit.claims.length) {
+      const first = audit.claims[0];
       findings.push({
         category: 'Beleg-Audit',
         title: `${audit.claims.length} starke empirische oder kausale Aussagen ohne Zitat/Querverweis`,
-        detail: audit.claims[0].excerpt,
+        detail: cleanQa(first.excerpt),
+        quote: cleanQa(first.excerpt),
+        start: first.start || 0,
+        end: first.end || 0,
         recommendation: 'Über den Reiter „Beleg-Audit“ direkt passende Literatur suchen und einfügen.',
       });
     }
     if (audit.numbers.conflicts.length) {
+      const first = audit.numbers.conflicts[0];
       findings.push({
         category: 'Zahlen-Konsistenz',
         title: `${audit.numbers.conflicts.length} potenzielle Kennzahlen-Abweichungen zwischen Abschnitten`,
-        detail: audit.numbers.conflicts[0].message,
+        detail: cleanQa(first.message),
+        quote: cleanQa(first.first?.display || ''),
+        start: first.first?.start || 0,
+        end: (first.first?.start || 0) + 30,
         recommendation: 'Kennzahlen in Abstract, Ergebnissen und Fazit exakt abgleichen.',
       });
     }
@@ -2453,6 +2508,9 @@ app.post('/api/qa/deep-review', async (req, res) => {
         category: 'Roter Faden',
         title: `Forschungsfragen nur zu ${audit.redThread.coveragePercent} % durchgängig beantwortet`,
         detail: 'Nicht jede in Einleitung/Abstract genannte Forschungsfrage findet sich in Methode, Ergebnis und Fazit wieder.',
+        quote: cleanQa(audit.redThread.items[0]?.text || ''),
+        start: audit.redThread.items[0]?.start || 0,
+        end: (audit.redThread.items[0]?.start || 0) + 40,
         recommendation: 'Im Reiter „Roter Faden“ offene Lücken schließen.',
       });
     }
@@ -2463,22 +2521,40 @@ app.post('/api/qa/deep-review', async (req, res) => {
       const caps = await getCapabilities();
       const chosen = requestedModel || (caps.models || []).find((m) => m.ready)?.id || '';
       if (chosen) {
-        const rigorTone =
-          strictness === 'top_journal'
-            ? 'Prüfe kompromisslos streng wie ein Nature-/Science-/IEEE-Transactions-Gutachter. Benenne jede methodische, statistische, logische oder belegbezogene Schwachstelle konkret und direkt.'
-            : strictness === 'strict'
-              ? 'Prüfe streng und präzise wie ein kritischer Peer-Reviewer. Sei nicht höflich-beschönigend, sondern nenne konkrete Lücken bei Methodik, Belegen, Zahlen und Argumentation.'
-              : 'Prüfe ausgewogen und konstruktiv auf Argumentationsfluss, Terminologie-Konsistenz und Vollständigkeit.';
-        const ai = await generateAuthoring({
-          feature: 'chat',
-          model: chosen,
-          projectId: projectKey(sourcePath),
-          projectName: getProjectName(sourcePath),
+        const critique = await runPaperCritiqueAi({
           manuscriptText: latex,
-          text: `${rigorTone} Gib maximal 6 präzise, konkrete Prüfbefunde als nummerierte Punkte auf Deutsch aus. WICHTIG: Kein pauschales Lob und KEIN abschließendes Gesamturteil oder Fazit am Ende.`,
-        });
-        aiNotes = String(ai?.answer || '').trim();
-        usedModel = ai?.model || chosen;
+          bibKeys: extractBibKeys(bibText),
+          journalName: '',
+          language: 'de',
+          model: chosen,
+        }).catch(() => null);
+        if (critique && Array.isArray(critique.findings) && critique.findings.length) {
+          usedModel = critique.model || chosen;
+          for (const f of critique.findings.slice(0, 8)) {
+            const loc = locateQuote(f.quote);
+            findings.unshift({
+              category: cleanQa(f.dimension) || 'KI-Tiefenprüfung',
+              title: cleanQa(f.title) || 'Konkreter Prüfbefund',
+              detail: cleanQa(f.detail),
+              quote: cleanQa(f.quote),
+              start: loc.start,
+              end: loc.end,
+              recommendation: '',
+              source: 'ai',
+            });
+          }
+        } else {
+          const ai = await generateAuthoring({
+            feature: 'chat',
+            model: chosen,
+            projectId: projectKey(sourcePath),
+            projectName: getProjectName(sourcePath),
+            manuscriptText: latex,
+            text: 'Prüfe streng und konkret wie ein Peer-Reviewer. Nenne maximal 6 konkrete Schwachstellen mit kurzen wörtlichen Zitaten aus dem Manuskript als nummerierte Punkte auf Deutsch. WICHTIG: Kein pauschales Lob und KEIN abschließendes Gesamturteil oder Fazit am Ende.',
+          });
+          aiNotes = cleanQa(ai?.answer || '');
+          usedModel = ai?.model || chosen;
+        }
       }
     } catch {}
 
@@ -2487,7 +2563,7 @@ app.post('/api/qa/deep-review', async (req, res) => {
       strictness,
       model: usedModel,
       notes: aiNotes,
-      findings,
+      findings: findings.filter((f) => f.title || f.detail),
       audit: audit.summary,
     });
   } catch (error) {
@@ -2502,8 +2578,25 @@ app.get('/api/guidelines/catalog', (_req, res) => {
     ok: true,
     count: OFFICIAL_JOURNAL_PROFILES.length,
     profiles: OFFICIAL_JOURNAL_PROFILES,
+    repoConfig: getGuidelinesRepoConfig(),
     aiDeclarationPresets: AI_DECLARATION_PRESETS.map(({ id, publisher, title }) => ({ id, publisher, title })),
   });
+});
+
+app.get('/api/guidelines/repo-config', (_req, res) => {
+  res.json({ ok: true, config: getGuidelinesRepoConfig(), catalog: listJournalGuidelines() });
+});
+
+app.post('/api/guidelines/repo-config', requireAuthIfEnabled, (req, res) => {
+  try {
+    const config = saveGuidelinesRepoConfig({
+      repository: String(req.body?.repository || '').trim(),
+      branch: String(req.body?.branch || 'main').trim() || 'main',
+    });
+    res.json({ ok: true, config });
+  } catch (error) {
+    res.status(400).json({ ok: false, message: error.message || 'Konfiguration konnte nicht gespeichert werden.' });
+  }
 });
 
 app.post('/api/guidelines/evaluate', (req, res) => {
@@ -2671,10 +2764,12 @@ app.post('/api/submission/kit', (req, res) => {
       latex,
       siLatex,
       profileId: req.body?.profileId || 'elsevier-cas',
+      templateId: String(req.body?.templateId || ''),
       aiTools: req.body?.aiTools || '',
       aiPurpose: req.body?.aiPurpose || 'language editing and clarity improvement',
       suggestedReviewers: Array.isArray(req.body?.suggestedReviewers) ? req.body.suggestedReviewers : [],
       customHighlights: Array.isArray(req.body?.highlights) ? req.body.highlights : null,
+      overrides: req.body?.overrides && typeof req.body.overrides === 'object' ? req.body.overrides : {},
     });
     res.json({ ok: true, kit });
   } catch (error) {
@@ -2687,16 +2782,19 @@ app.post('/api/submission/kit-zip', async (req, res) => {
     const sourcePath = getProjectForRequest(req);
     const latex = typeof req.body?.text === 'string' ? req.body.text : readSourceText(sourcePath);
     const { bibText, siLatex } = readProjectSupportFiles(sourcePath);
+    const templateId = String(req.body?.templateId || '');
     const kit = buildSubmissionKit({
       latex,
       siLatex,
       profileId: req.body?.profileId || 'elsevier-cas',
+      templateId,
       aiTools: req.body?.aiTools || '',
       aiPurpose: req.body?.aiPurpose || 'language editing and clarity improvement',
       suggestedReviewers: Array.isArray(req.body?.suggestedReviewers) ? req.body.suggestedReviewers : [],
       customHighlights: Array.isArray(req.body?.highlights) ? req.body.highlights : null,
+      overrides: req.body?.overrides && typeof req.body.overrides === 'object' ? req.body.overrides : {},
     });
-    const zipBuf = await exportSubmissionKitZip(kit, { latex, siLatex, bibText });
+    const zipBuf = await exportSubmissionKitZip(kit, { latex, siLatex, bibText, templateId });
     const slug = sanitizeSlug(kit.profile.id || 'submission-kit');
     res.setHeader('Content-Type', 'application/zip');
     res.setHeader('Content-Disposition', `attachment; filename="4writing-submission-kit-${slug}.zip"`);
@@ -2735,6 +2833,8 @@ app.post('/api/submission/generate-ai', async (req, res) => {
       profile,
       language: String(req.body?.language || 'en'),
       model: String(req.body?.model || ''),
+      variation: Number(req.body?.variation || 0),
+      previous: Array.isArray(req.body?.previous) ? req.body.previous : [],
     });
     res.json(out);
   } catch (error) {

@@ -175,6 +175,10 @@ export function installWordTools(shared,hint,source,openPreview,projectRequest=r
     finally{layout.disabled=false;}
   };
   el('word-paragraph-styles').onclick=()=>{
+    if(typeof window.manuscriptWorkspace?.openStylesDesigner==='function'){
+      window.manuscriptWorkspace.openStylesDesigner();
+      return;
+    }
     body.replaceChildren();status.textContent='';
     el('word-insert-title').textContent='Absatz- und Überschriftenstile';
     const rows=[];

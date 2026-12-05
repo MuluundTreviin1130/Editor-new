@@ -599,22 +599,40 @@ export async function testProviderConnection(provider) {
     if (id === 'openai') {
       const key = getSecret('openai');
       if (!key) return { ok: false, message: 'Kein OpenAI-API-Schlüssel hinterlegt.' };
-      const testModel = process.env.MANUSCRIPT_OPENAI_MODEL || 'gpt-4o-mini';
+      const testModel = getSecret('openai_model') || process.env.MANUSCRIPT_OPENAI_MODEL || 'gpt-5.4';
+      const reasoningEffort = String(getSecret('openai_reasoning_effort') || process.env.MANUSCRIPT_OPENAI_REASONING_EFFORT || 'medium').toLowerCase();
+      const isReasoning = /^(?:o[134]|gpt-[56789])/i.test(testModel);
+      const validEfforts = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh'];
       // Perform a real minimal inference check so zero-quota keys (insufficient_quota) are caught immediately
       const body = {
         model: testModel,
         messages: [{ role: 'user', content: 'OK' }],
-        max_tokens: 4,
+        ...(isReasoning
+          ? {
+              max_completion_tokens: 32,
+              ...(reasoningEffort && validEfforts.includes(reasoningEffort) ? { reasoning_effort: reasoningEffort } : {}),
+            }
+          : { max_tokens: 8 }),
       };
-      const res = await timedFetch('https://api.openai.com/v1/chat/completions', {
+      let res = await timedFetch('https://api.openai.com/v1/chat/completions', {
         method: 'POST',
         headers: {
           Authorization: `Bearer ${key}`,
           'Content-Type': 'application/json',
         },
         body: JSON.stringify(body),
-      }, 12000);
-      const data = await res.json().catch(() => ({}));
+      }, 18000);
+      let data = await res.json().catch(() => ({}));
+      if (!res.ok && res.status === 400 && /reasoning_effort|unsupported/i.test(String(data?.error?.message || ''))) {
+        const retryBody = { ...body };
+        delete retryBody.reasoning_effort;
+        res = await timedFetch('https://api.openai.com/v1/chat/completions', {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify(retryBody),
+        }, 18000);
+        data = await res.json().catch(() => ({}));
+      }
       if (!res.ok) {
         const errCode = String(data?.error?.code || '');
         const errMsg = String(data?.error?.message || '');
@@ -635,7 +653,7 @@ export async function testProviderConnection(provider) {
             ok: false,
             keyValid: true,
             latencyMs: Date.now() - started,
-            message: `OpenAI-Schlüssel gültig, aber kein Zugriff auf Modell „${testModel}“ (${errMsg || `HTTP ${res.status}`}). Bitte im OpenAI-Projekt unter Limits/Models prüfen.`,
+            message: `OpenAI-Schlüssel gültig, aber kein Zugriff auf Modell „${testModel}“ (${errMsg || `HTTP ${res.status}`}). Bitte anderes OpenAI-Modell wählen oder im OpenAI-Projekt freischalten.`,
           };
         }
         return {
@@ -644,7 +662,11 @@ export async function testProviderConnection(provider) {
           message: `OpenAI Antwort-Test fehlgeschlagen (HTTP ${res.status}): ${errMsg || 'Bitte Schlüssel und Abrechnung prüfen.'}`,
         };
       }
-      return { ok: true, latencyMs: Date.now() - started, message: `OpenAI API verbunden & antwortet einwandfrei (${testModel}).` };
+      return {
+        ok: true,
+        latencyMs: Date.now() - started,
+        message: `OpenAI API verbunden & antwortet einwandfrei (${testModel}${isReasoning ? ` · Reasoning: ${reasoningEffort}` : ''}).`,
+      };
     }
 
     if (id === 'claude' || id === 'anthropic') {
@@ -844,7 +866,14 @@ export async function buildConnectionsSummary(sourcePath, caps, origin = '') {
         connected: Boolean(providers.gemini),
         envManaged: Boolean(process.env.GEMINI_API_KEY),
       },
-      openai: { connected: Boolean(providers.openai) },
+      openai: {
+        connected: Boolean(providers.openai),
+        model: getSecret('openai_model') || process.env.MANUSCRIPT_OPENAI_MODEL || 'gpt-5.4',
+        reasoningEffort: getSecret('openai_reasoning_effort') || process.env.MANUSCRIPT_OPENAI_REASONING_EFFORT || 'medium',
+        verbosity: getSecret('openai_verbosity') || process.env.MANUSCRIPT_OPENAI_VERBOSITY || 'medium',
+        maxTokens: Number(getSecret('openai_max_tokens') || process.env.MANUSCRIPT_OPENAI_MAX_TOKENS || 16384),
+        temperature: Number(getSecret('openai_temperature') || process.env.MANUSCRIPT_OPENAI_TEMPERATURE || 0.2),
+      },
       claude: { connected: Boolean(providers.anthropic) },
       ollama: {
         connected: Boolean(providers.ollama),
@@ -964,3 +993,187 @@ export async function buildConnectionsSummary(sourcePath, caps, origin = '') {
     connectedCloudCount: [onedriveConnected, dropboxConnected, nextcloudConnected, folderConnected].filter(Boolean).length,
   };
 }
+
+export const CURATED_OPENAI_MODELS = [
+  { id: 'gpt-5.4', label: 'gpt-5.4 (Flaggschiff · Reasoning)', reasoning: true },
+  { id: 'gpt-5.4-pro', label: 'gpt-5.4-pro (Maximales Reasoning)', reasoning: true },
+  { id: 'gpt-5.4-mini', label: 'gpt-5.4-mini (Schnelles Reasoning)', reasoning: true },
+  { id: 'gpt-5.4-nano', label: 'gpt-5.4-nano (Ultraschnell)', reasoning: true },
+  { id: 'gpt-5.3', label: 'gpt-5.3 (Reasoning)', reasoning: true },
+  { id: 'gpt-5.2', label: 'gpt-5.2 (Reasoning)', reasoning: true },
+  { id: 'gpt-5.2-pro', label: 'gpt-5.2-pro (Deep Reasoning)', reasoning: true },
+  { id: 'gpt-5', label: 'gpt-5 (Reasoning)', reasoning: true },
+  { id: 'gpt-5-mini', label: 'gpt-5-mini (Kompakt · Reasoning)', reasoning: true },
+  { id: 'o3-pro', label: 'o3-pro (Tiefstes Reasoning)', reasoning: true },
+  { id: 'o3', label: 'o3 (Deep Reasoning)', reasoning: true },
+  { id: 'o4-mini', label: 'o4-mini (Schnelles Reasoning)', reasoning: true },
+  { id: 'o3-mini', label: 'o3-mini (Kompaktes Reasoning)', reasoning: true },
+  { id: 'gpt-4.1', label: 'gpt-4.1 (Präzise · Ohne Reasoning)', reasoning: false },
+  { id: 'gpt-4.1-mini', label: 'gpt-4.1-mini (Schnell)', reasoning: false },
+  { id: 'gpt-4o', label: 'gpt-4o', reasoning: false },
+  { id: 'gpt-4o-mini', label: 'gpt-4o-mini (Kompakt)', reasoning: false },
+];
+
+const OPENAI_MODELS_CACHE = { ts: 0, keyHash: '', models: null };
+
+function scoreOpenAiModelId(id) {
+  const s = String(id || '').toLowerCase();
+  if (/^gpt-6/.test(s)) return 1000;
+  if (/^gpt-5\.6/.test(s)) return 960;
+  if (/^gpt-5\.5/.test(s)) return 950;
+  if (/^gpt-5\.4-pro$/.test(s)) return 945;
+  if (/^gpt-5\.4$/.test(s)) return 944;
+  if (/^gpt-5\.4-mini$/.test(s)) return 942;
+  if (/^gpt-5\.4-nano$/.test(s)) return 940;
+  if (/^gpt-5\.4/.test(s)) return 935;
+  if (/^gpt-5\.3/.test(s)) return 920;
+  if (/^gpt-5\.2/.test(s)) return 910;
+  if (/^gpt-5\.1/.test(s)) return 905;
+  if (/^gpt-5($|-)/.test(s)) return 900;
+  if (/^o4-mini$/.test(s)) return 860;
+  if (/^o4/.test(s)) return 855;
+  if (/^o3-pro$/.test(s)) return 850;
+  if (/^o3$/.test(s)) return 848;
+  if (/^o3-mini$/.test(s)) return 845;
+  if (/^o3/.test(s)) return 840;
+  if (/^o1/.test(s)) return 810;
+  if (/^gpt-4\.5/.test(s)) return 790;
+  if (/^gpt-4\.1($|-)/.test(s)) return 780;
+  if (/^gpt-4o($|-)/.test(s)) return 760;
+  if (/^chatgpt-4o/.test(s)) return 750;
+  return 500;
+}
+
+function isUsefulOpenAiChatModel(id) {
+  const s = String(id || '').toLowerCase();
+  if (!/^(gpt-|o1|o3|o4|chatgpt-)/.test(s)) return false;
+  if (/(realtime|audio|transcribe|tts|whisper|embedding|dall-e|image|moderation|search|instruct|codex|sora|babbage|davinci|0301|0314|0613|1106|0125)/.test(s)) {
+    return false;
+  }
+  return true;
+}
+
+export async function fetchOpenAiLiveModels({ force = false } = {}) {
+  const key = (getSecret('openai') || process.env.OPENAI_API_KEY || '').trim();
+  const currentModel = (getSecret('openai_model') || 'gpt-5.4').trim();
+  const currentEffort = (getSecret('openai_reasoning_effort') || 'medium').trim().toLowerCase();
+  const currentVerbosity = (getSecret('openai_verbosity') || 'medium').trim().toLowerCase();
+  const currentMaxTokens = (getSecret('openai_max_tokens') || '16384').trim();
+  const currentTemperature = (getSecret('openai_temperature') || '0.2').trim();
+
+  if (!key) {
+    return {
+      source: 'curated',
+      connected: false,
+      currentModel,
+      currentEffort,
+      currentVerbosity,
+      currentMaxTokens,
+      currentTemperature,
+      models: CURATED_OPENAI_MODELS,
+    };
+  }
+
+  const keyHash = crypto.createHash('sha256').update(key).digest('hex').slice(0, 12);
+  if (!force && OPENAI_MODELS_CACHE.models && OPENAI_MODELS_CACHE.keyHash === keyHash && Date.now() - OPENAI_MODELS_CACHE.ts < 10 * 60 * 1000) {
+    return {
+      source: 'live-cache',
+      connected: true,
+      currentModel,
+      currentEffort,
+      currentVerbosity,
+      currentMaxTokens,
+      currentTemperature,
+      models: OPENAI_MODELS_CACHE.models,
+    };
+  }
+
+  try {
+    const resp = await fetch('https://api.openai.com/v1/models', {
+      headers: { Authorization: `Bearer ${key}` },
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!resp.ok) {
+      return {
+        source: 'curated-fallback',
+        connected: true,
+        error: `OpenAI /v1/models HTTP ${resp.status}`,
+        currentModel,
+        currentEffort,
+        currentVerbosity,
+        currentMaxTokens,
+        currentTemperature,
+        models: CURATED_OPENAI_MODELS,
+      };
+    }
+    const json = await resp.json();
+    const raw = Array.isArray(json?.data) ? json.data : [];
+    const curatedMap = new Map(CURATED_OPENAI_MODELS.map((m) => [m.id, m]));
+    const liveIds = raw
+      .map((item) => String(item?.id || '').trim())
+      .filter((id) => id && isUsefulOpenAiChatModel(id));
+
+    // Prefer clean aliases over dated snapshots unless no alias exists
+    const idSet = new Set(liveIds);
+    const filteredIds = liveIds.filter((id) => {
+      const datedMatch = id.match(/^(.+)-\d{4}-\d{2}-\d{2}$/);
+      if (datedMatch && idSet.has(datedMatch[1])) return false;
+      return true;
+    });
+
+    const merged = new Map();
+    for (const id of filteredIds) {
+      const curated = curatedMap.get(id);
+      const isReasoning = /^(gpt-[56789]|o[134])/.test(id.toLowerCase());
+      merged.set(id, {
+        id,
+        label: curated ? curated.label : `${id}${isReasoning ? ' (Live · Reasoning)' : ' (Live)'}`,
+        reasoning: isReasoning,
+        live: true,
+      });
+    }
+    // Always preserve active selected model even if custom
+    if (currentModel && !merged.has(currentModel)) {
+      const isReasoning = /^(gpt-[56789]|o[134])/.test(currentModel.toLowerCase());
+      merged.set(currentModel, {
+        id: currentModel,
+        label: `${currentModel} (Aktiv)`,
+        reasoning: isReasoning,
+        live: false,
+      });
+    }
+    const sorted = [...merged.values()].sort((a, b) => {
+      const diff = scoreOpenAiModelId(b.id) - scoreOpenAiModelId(a.id);
+      if (diff !== 0) return diff;
+      return a.id.localeCompare(b.id);
+    });
+    const finalList = sorted.length ? sorted : CURATED_OPENAI_MODELS;
+    OPENAI_MODELS_CACHE.ts = Date.now();
+    OPENAI_MODELS_CACHE.keyHash = keyHash;
+    OPENAI_MODELS_CACHE.models = finalList;
+    return {
+      source: 'live',
+      connected: true,
+      totalLiveCount: raw.length,
+      currentModel,
+      currentEffort,
+      currentVerbosity,
+      currentMaxTokens,
+      currentTemperature,
+      models: finalList,
+    };
+  } catch (error) {
+    return {
+      source: 'curated-fallback',
+      connected: true,
+      error: error?.message || 'Netzwerkfehler bei /v1/models',
+      currentModel,
+      currentEffort,
+      currentVerbosity,
+      currentMaxTokens,
+      currentTemperature,
+      models: CURATED_OPENAI_MODELS,
+    };
+  }
+}
+

@@ -6,43 +6,102 @@ import { closeBrace } from './projection.js';
 import { ROOT, PROJECTS_ROOT, projectKey, projectMetaDir, setActiveProject } from './projects.js';
 import { assertPathWithin, sanitizeSlug } from './security.js';
 
-// Comprehensive catalog of scientific publisher LaTeX templates (grouped by publisher)
+// Verified catalog of scientific publisher LaTeX templates based on official uploaded bundles (38 variants + Standard LaTeX)
 export const TEMPLATES = [
-  // Elsevier
+  // ── Elsevier (5 verified · pdflatex OK) ────────────────────────────────────
   {
-    id: 'elsarticle-preprint',
+    id: 'elsarticle-num',
     publisher: 'Elsevier',
-    label: 'Elsevier · Preprint (1-spaltig)',
-    docclass: '\\documentclass[preprint,12pt,times,numbers]{elsarticle}',
+    label: 'Elsevier · elsarticle Nummeriert (1-spaltig)',
+    docclass: '\\documentclass[preprint,12pt]{elsarticle}',
     docclassName: 'elsarticle',
     bibstyle: 'elsarticle-num',
+    citationStyle: 'numbered',
     columns: 1,
     installed: true,
     origin: 'publisher',
+    verified: true,
+    nativeCompileStatus: 'verified',
+    nativeCompiler: 'pdflatex',
+    nativeBibtex: true,
+    nativeCompileNote: 'Lokal mit pdflatex bestätigt (PDF erzeugt).',
+    sourceFile: 'Elsevier-elsarticle/elsarticle-template-num.tex',
     missing: [],
   },
   {
-    id: 'elsarticle-3p',
+    id: 'elsarticle-harv',
     publisher: 'Elsevier',
-    label: 'Elsevier · 3p Journal (1-spaltig)',
-    docclass: '\\documentclass[3p,times,numbers]{elsarticle}',
+    label: 'Elsevier · elsarticle Harvard / Autor-Jahr (1-spaltig)',
+    docclass: '\\documentclass[preprint,12pt,authoryear]{elsarticle}',
     docclassName: 'elsarticle',
-    bibstyle: 'elsarticle-num',
+    bibstyle: 'elsarticle-harv',
+    citationStyle: 'author-year',
     columns: 1,
     installed: true,
     origin: 'publisher',
+    verified: true,
+    nativeCompileStatus: 'verified',
+    nativeCompiler: 'pdflatex',
+    nativeBibtex: true,
+    nativeCompileNote: 'Lokal mit pdflatex bestätigt (PDF erzeugt).',
+    sourceFile: 'Elsevier-elsarticle/elsarticle-template-harv.tex',
+    missing: [],
+  },
+  {
+    id: 'elsarticle-num-names',
+    publisher: 'Elsevier',
+    label: 'Elsevier · elsarticle Nummeriert + Namen (1-spaltig)',
+    docclass: '\\documentclass[preprint,12pt]{elsarticle}',
+    docclassName: 'elsarticle',
+    bibstyle: 'elsarticle-num-names',
+    citationStyle: 'numbered-names',
+    columns: 1,
+    installed: true,
+    origin: 'publisher',
+    verified: true,
+    nativeCompileStatus: 'verified',
+    nativeCompiler: 'pdflatex',
+    nativeBibtex: true,
+    nativeCompileNote: 'Lokal mit pdflatex bestätigt (PDF erzeugt).',
+    sourceFile: 'Elsevier-elsarticle/elsarticle-template-num-names.tex',
     missing: [],
   },
   {
     id: 'elsarticle-5p',
     publisher: 'Elsevier',
-    label: 'Elsevier · 5p Journal (2-spaltig)',
-    docclass: '\\documentclass[5p,times,numbers]{elsarticle}',
+    label: 'Elsevier · elsarticle 5p Journal (2-spaltig)',
+    docclass: '\\documentclass[final,5p,times,twocolumn]{elsarticle}',
     docclassName: 'elsarticle',
     bibstyle: 'elsarticle-num',
+    citationStyle: 'numbered',
     columns: 2,
     installed: true,
     origin: 'publisher',
+    verified: true,
+    nativeCompileStatus: 'verified',
+    nativeCompiler: 'pdflatex',
+    nativeBibtex: true,
+    nativeCompileNote: 'Offizielle 5p-Option aus dem geprüften elsarticle-Paket.',
+    sourceFile: 'Elsevier-elsarticle/elsarticle-template-num.tex',
+    missing: [],
+  },
+  {
+    id: 'cas-sc',
+    publisher: 'Elsevier',
+    label: 'Elsevier · CAS Single Column (1-spaltig)',
+    docclass: '\\documentclass[a4paper,fleqn]{cas-sc}',
+    docclassName: 'cas-sc',
+    bibstyle: 'cas-model2-names',
+    citationStyle: 'author-year',
+    columns: 1,
+    installed: true,
+    origin: 'publisher',
+    verified: true,
+    nativeCompileStatus: 'verified',
+    nativeCompiler: 'pdflatex',
+    nativeBibtex: true,
+    nativeCompileNote: 'Lokal mit pdflatex + BibTeX bestätigt (PDF erzeugt).',
+    sourceFile: 'Elsevier-CAS/cas-sc-template.tex',
     missing: [],
   },
   {
@@ -52,12 +111,20 @@ export const TEMPLATES = [
     docclass: '\\documentclass[a4paper,fleqn]{cas-dc}',
     docclassName: 'cas-dc',
     bibstyle: 'cas-model2-names',
+    citationStyle: 'author-year',
     columns: 2,
     installed: true,
     origin: 'publisher',
+    verified: true,
+    nativeCompileStatus: 'verified',
+    nativeCompiler: 'pdflatex',
+    nativeBibtex: true,
+    nativeCompileNote: 'Lokal mit pdflatex + BibTeX bestätigt (PDF erzeugt).',
+    sourceFile: 'Elsevier-CAS/cas-dc-template.tex',
     missing: [],
   },
-  // IEEE
+
+  // ── IEEE (6 verified · pdflatex OK) ────────────────────────────────────────
   {
     id: 'ieee-journal',
     publisher: 'IEEE',
@@ -65,9 +132,16 @@ export const TEMPLATES = [
     docclass: '\\documentclass[journal]{IEEEtran}',
     docclassName: 'IEEEtran',
     bibstyle: 'IEEEtran',
+    citationStyle: 'ieee',
     columns: 2,
     installed: true,
     origin: 'publisher',
+    verified: true,
+    nativeCompileStatus: 'verified',
+    nativeCompiler: 'pdflatex',
+    nativeBibtex: true,
+    nativeCompileNote: 'Lokal mit pdflatex bestätigt (PDF erzeugt).',
+    sourceFile: 'IEEE/bare_jrnl.tex',
     missing: [],
   },
   {
@@ -77,46 +151,152 @@ export const TEMPLATES = [
     docclass: '\\documentclass[conference]{IEEEtran}',
     docclassName: 'IEEEtran',
     bibstyle: 'IEEEtran',
+    citationStyle: 'ieee',
     columns: 2,
     installed: true,
     origin: 'publisher',
+    verified: true,
+    nativeCompileStatus: 'verified',
+    nativeCompiler: 'pdflatex',
+    nativeBibtex: true,
+    nativeCompileNote: 'Lokal mit pdflatex bestätigt (PDF erzeugt).',
+    sourceFile: 'IEEE/bare_conf.tex',
     missing: [],
   },
   {
-    id: 'ieee-draft',
+    id: 'ieee-comsoc',
     publisher: 'IEEE',
-    label: 'IEEE · Draft / Review (1-spaltig)',
-    docclass: '\\documentclass[journal,onecolumn,12pt,draftcls]{IEEEtran}',
+    label: 'IEEE · Communications Society Journal (2-spaltig)',
+    docclass: '\\documentclass[journal,comsoc]{IEEEtran}',
     docclassName: 'IEEEtran',
     bibstyle: 'IEEEtran',
-    columns: 1,
+    citationStyle: 'ieee',
+    columns: 2,
     installed: true,
     origin: 'publisher',
+    verified: true,
+    nativeCompileStatus: 'verified',
+    nativeCompiler: 'pdflatex',
+    nativeBibtex: true,
+    nativeCompileNote: 'Lokal mit pdflatex bestätigt (PDF erzeugt).',
+    sourceFile: 'IEEE/bare_jrnl_comsoc.tex',
     missing: [],
   },
-  // Springer Nature
+  {
+    id: 'ieee-compsoc-journal',
+    publisher: 'IEEE',
+    label: 'IEEE · Computer Society Journal (2-spaltig)',
+    docclass: '\\documentclass[10pt,journal,compsoc]{IEEEtran}',
+    docclassName: 'IEEEtran',
+    bibstyle: 'IEEEtran',
+    citationStyle: 'ieee',
+    columns: 2,
+    installed: true,
+    origin: 'publisher',
+    verified: true,
+    nativeCompileStatus: 'verified',
+    nativeCompiler: 'pdflatex',
+    nativeBibtex: true,
+    nativeCompileNote: 'Lokal mit pdflatex bestätigt (PDF erzeugt).',
+    sourceFile: 'IEEE/bare_jrnl_compsoc.tex',
+    missing: [],
+  },
+  {
+    id: 'ieee-compsoc-conf',
+    publisher: 'IEEE',
+    label: 'IEEE · Computer Society Conference (2-spaltig)',
+    docclass: '\\documentclass[conference,compsoc]{IEEEtran}',
+    docclassName: 'IEEEtran',
+    bibstyle: 'IEEEtran',
+    citationStyle: 'ieee',
+    columns: 2,
+    installed: true,
+    origin: 'publisher',
+    verified: true,
+    nativeCompileStatus: 'verified',
+    nativeCompiler: 'pdflatex',
+    nativeBibtex: true,
+    nativeCompileNote: 'Lokal mit pdflatex bestätigt (PDF erzeugt).',
+    sourceFile: 'IEEE/bare_conf_compsoc.tex',
+    missing: [],
+  },
+  {
+    id: 'ieee-transmag',
+    publisher: 'IEEE',
+    label: 'IEEE · Transactions on Magnetics (2-spaltig)',
+    docclass: '\\documentclass[journal,transmag]{IEEEtran}',
+    docclassName: 'IEEEtran',
+    bibstyle: 'IEEEtran',
+    citationStyle: 'ieee',
+    columns: 2,
+    installed: true,
+    origin: 'publisher',
+    verified: true,
+    nativeCompileStatus: 'verified',
+    nativeCompiler: 'pdflatex',
+    nativeBibtex: true,
+    nativeCompileNote: 'Lokal mit pdflatex bestätigt (PDF erzeugt).',
+    sourceFile: 'IEEE/bare_jrnl_transmag.tex',
+    missing: [],
+  },
+
+  // ── Springer Nature & Nature Portfolio (3 verified · pdflatex OK) ──────────
   {
     id: 'sn-jnl-1col',
     publisher: 'Springer Nature',
     label: 'Springer Nature · sn-jnl (1-spaltig)',
-    docclass: '\\documentclass[sn-mathphys-num]{sn-jnl}',
+    docclass: '\\documentclass[pdflatex,sn-mathphys-num]{sn-jnl}',
     docclassName: 'sn-jnl',
     bibstyle: 'sn-mathphys-num',
+    citationStyle: 'springer',
     columns: 1,
     installed: true,
     origin: 'publisher',
+    verified: true,
+    nativeCompileStatus: 'warnings',
+    nativeCompiler: 'pdflatex',
+    nativeBibtex: true,
+    nativeCompileNote: 'Lokal mit pdflatex + BibTeX erzeugt (mit unkritischen Warnungen).',
+    sourceFile: 'Springer-Nature/sn-article.tex',
     missing: [],
   },
   {
     id: 'sn-jnl-2col',
     publisher: 'Springer Nature',
     label: 'Springer Nature · sn-jnl (2-spaltig)',
-    docclass: '\\documentclass[iicol,sn-mathphys-num]{sn-jnl}',
+    docclass: '\\documentclass[iicol,pdflatex,sn-mathphys-num]{sn-jnl}',
     docclassName: 'sn-jnl',
     bibstyle: 'sn-mathphys-num',
+    citationStyle: 'springer',
     columns: 2,
     installed: true,
     origin: 'publisher',
+    verified: true,
+    nativeCompileStatus: 'warnings',
+    nativeCompiler: 'pdflatex',
+    nativeBibtex: true,
+    nativeCompileNote: 'Lokal mit pdflatex + BibTeX erzeugt (iicol-Option).',
+    sourceFile: 'Springer-Nature/sn-article.tex',
+    missing: [],
+  },
+  {
+    id: 'nature-portfolio',
+    publisher: 'Nature Portfolio',
+    label: 'Nature Portfolio · sn-nature (1-spaltig)',
+    docclass: '\\documentclass[pdflatex,sn-nature]{sn-jnl}',
+    docclassName: 'sn-jnl',
+    bibstyle: 'sn-nature',
+    citationStyle: 'superscript',
+    columns: 1,
+    installed: true,
+    origin: 'publisher',
+    verified: true,
+    nativeCompileStatus: 'warnings',
+    nativeCompiler: 'pdflatex',
+    nativeBibtex: true,
+    nativeCompileNote: 'Lokal mit pdflatex + BibTeX bestätigt. Nature verlangt bei Ersteinreichung PDF.',
+    submissionPhaseNote: 'Nature Portfolio: Bei Ersteinreichung PDF hochladen; finale Einreichung ggf. mit LaTeX-Quellen.',
+    sourceFile: 'Springer-Nature/sn-article-nature-portfolio.tex',
     missing: [],
   },
   {
@@ -126,74 +306,20 @@ export const TEMPLATES = [
     docclass: '\\documentclass[runningheads]{llncs}',
     docclassName: 'llncs',
     bibstyle: 'splncs04',
+    citationStyle: 'springer',
     columns: 1,
     installed: true,
     origin: 'publisher',
+    verified: true,
+    nativeCompileStatus: 'verified',
+    nativeCompiler: 'pdflatex',
+    nativeBibtex: true,
+    nativeCompileNote: 'Lokal mit pdflatex bestätigt (PDF erzeugt).',
+    sourceFile: 'Springer-LNCS/samplepaper.tex',
     missing: [],
   },
-  {
-    id: 'svjour3',
-    publisher: 'Springer Nature',
-    label: 'Springer · svjour3 Journal (2-spaltig)',
-    docclass: '\\documentclass[twocolumn]{svjour3}',
-    docclassName: 'svjour3',
-    bibstyle: 'spmpsci',
-    columns: 2,
-    installed: true,
-    origin: 'publisher',
-    missing: [],
-  },
-  // Nature Portfolio
-  {
-    id: 'nature-1col',
-    publisher: 'Nature Portfolio',
-    label: 'Nature Portfolio · Manuskript (1-spaltig)',
-    docclass: '\\documentclass[11pt,a4paper,onecolumn]{article}',
-    docclassName: 'article',
-    bibstyle: 'naturemag',
-    columns: 1,
-    installed: true,
-    origin: 'publisher',
-    missing: [],
-  },
-  {
-    id: 'nature-2col',
-    publisher: 'Nature Portfolio',
-    label: 'Nature Portfolio · Drucklayout (2-spaltig)',
-    docclass: '\\documentclass[10pt,a4paper,twocolumn]{article}',
-    docclassName: 'article',
-    bibstyle: 'naturemag',
-    columns: 2,
-    installed: true,
-    origin: 'publisher',
-    missing: [],
-  },
-  // ACM
-  {
-    id: 'acmart-sigconf',
-    publisher: 'ACM',
-    label: 'ACM · SIGCONF Konferenz (2-spaltig)',
-    docclass: '\\documentclass[sigconf]{acmart}',
-    docclassName: 'acmart',
-    bibstyle: 'ACM-Reference-Format',
-    columns: 2,
-    installed: true,
-    origin: 'publisher',
-    missing: [],
-  },
-  {
-    id: 'acmart-manuscript',
-    publisher: 'ACM',
-    label: 'ACM · Manuscript / Review (1-spaltig)',
-    docclass: '\\documentclass[manuscript,screen]{acmart}',
-    docclassName: 'acmart',
-    bibstyle: 'ACM-Reference-Format',
-    columns: 1,
-    installed: true,
-    origin: 'publisher',
-    missing: [],
-  },
-  // MDPI
+
+  // ── MDPI (1 verified · pdflatex OK) ────────────────────────────────────────
   {
     id: 'mdpi',
     publisher: 'MDPI',
@@ -201,75 +327,102 @@ export const TEMPLATES = [
     docclass: '\\documentclass[journal,article,submit,pdftex,moreauthors]{Definitions/mdpi}',
     docclassName: 'Definitions/mdpi',
     bibstyle: 'mdpi',
+    citationStyle: 'mdpi',
     columns: 1,
     installed: true,
     origin: 'publisher',
+    verified: true,
+    nativeCompileStatus: 'verified',
+    nativeCompiler: 'pdflatex',
+    nativeBibtex: true,
+    nativeCompileNote: 'Lokal mit pdflatex bestätigt. Konkrete Journal-Kennung vor Einreichung statt „journal“ setzen.',
+    submissionPhaseNote: 'MDPI: Platzhalter „journal“ durch konkrete MDPI-Zeitschrift (z. B. energies, sustainability) ersetzen.',
+    sourceFile: 'MDPI/template.tex',
     missing: [],
   },
-  // Wiley
+
+  // ── Medical Physics & REVTeX 4.2 (APS / AIP verified; SOR & old AAPM flagged)
   {
-    id: 'wiley-1col',
-    publisher: 'Wiley',
-    label: 'Wiley · NJD-v2 (1-spaltig)',
-    docclass: '\\documentclass[AMA,STIX1COL]{WileyNJD-v2}',
-    docclassName: 'WileyNJD-v2',
-    bibstyle: 'wileyNJD-AMA',
+    id: 'medphys-2021',
+    publisher: 'AAPM · Medical Physics',
+    label: 'Medical Physics · Offiziell (Separate Titelseite + Zeilennummern)',
+    docclass: '\\documentclass[12pt,twoside]{article}',
+    docclassName: 'article',
+    bibstyle: 'medphy',
+    citationStyle: 'superscript',
     columns: 1,
     installed: true,
     origin: 'publisher',
+    verified: true,
+    nativeCompileStatus: 'warnings',
+    nativeCompiler: 'pdflatex',
+    nativeBibtex: true,
+    nativeCompileNote: 'Offizielles Journal-Paket mit pdflatex + BibTeX bestätigt. Ersetzt das veraltete AAPM-REVTeX-Beispiel.',
+    submissionPhaseNote: 'Ersteinreichung erfordert 2 getrennte Dateien: separate Titelseite + anonymisiertes Manuskript mit Seiten- & durchgehenden Zeilennummern.',
+    requiresSeparateTitlePage: true,
+    requiresLineNumbers: true,
+    sourceFile: 'Medical-Physics-offiziell/latex_template_MedPhys_2021.tex',
     missing: [],
   },
   {
-    id: 'wiley-2col',
-    publisher: 'Wiley',
-    label: 'Wiley · NJD-v2 (2-spaltig)',
-    docclass: '\\documentclass[AMA,STIX2COL]{WileyNJD-v2}',
-    docclassName: 'WileyNJD-v2',
-    bibstyle: 'wileyNJD-AMA',
+    id: 'revtex-aps',
+    publisher: 'APS / AIP (REVTeX 4.2)',
+    label: 'APS · REVTeX 4.2 Physical Review (2-spaltig)',
+    docclass: '\\documentclass[aps,prl,reprint,groupedaddress]{revtex4-2}',
+    docclassName: 'revtex4-2',
+    bibstyle: 'apsrev4-2',
+    citationStyle: 'aps',
     columns: 2,
     installed: true,
     origin: 'publisher',
+    verified: true,
+    nativeCompileStatus: 'verified',
+    nativeCompiler: 'pdflatex',
+    nativeBibtex: true,
+    nativeCompileNote: 'Lokal mit pdflatex + BibTeX bestätigt (PDF erzeugt).',
+    sourceFile: 'REVTeX/sample/aps/apstemplate.tex',
     missing: [],
   },
-  // Taylor & Francis
   {
-    id: 'interact',
-    publisher: 'Taylor & Francis',
-    label: 'Taylor & Francis · Interact (1-spaltig)',
-    docclass: '\\documentclass[]{interact}',
-    docclassName: 'interact',
-    bibstyle: 'tfnlm',
-    columns: 1,
-    installed: true,
-    origin: 'publisher',
-    missing: [],
-  },
-  // APS (American Physical Society)
-  {
-    id: 'revtex-reprint',
-    publisher: 'APS (Physical Review)',
-    label: 'APS · REVTeX 4.2 Reprint (2-spaltig)',
-    docclass: '\\documentclass[aps,prl,reprint]{revtex4-2}',
+    id: 'revtex-aip',
+    publisher: 'APS / AIP (REVTeX 4.2)',
+    label: 'AIP · REVTeX 4.2 Publishing (2-spaltig)',
+    docclass: '\\documentclass[aip,reprint,graphicx]{revtex4-2}',
     docclassName: 'revtex4-2',
-    bibstyle: 'apsrev4-2',
+    bibstyle: 'aipnum4-2',
+    citationStyle: 'aps',
     columns: 2,
     installed: true,
     origin: 'publisher',
+    verified: true,
+    nativeCompileStatus: 'verified',
+    nativeCompiler: 'pdflatex',
+    nativeBibtex: true,
+    nativeCompileNote: 'Lokal mit pdflatex + BibTeX bestätigt (PDF erzeugt).',
+    sourceFile: 'REVTeX/sample/aip/aiptemplate.tex',
     missing: [],
   },
   {
-    id: 'revtex-preprint',
-    publisher: 'APS (Physical Review)',
-    label: 'APS · REVTeX 4.2 Preprint (1-spaltig)',
-    docclass: '\\documentclass[aps,prl,preprint]{revtex4-2}',
+    id: 'revtex-sor',
+    publisher: 'APS / AIP (REVTeX 4.2)',
+    label: 'Society of Rheology · REVTeX (Offene Prüfung: sornum4-2.bst fehlt)',
+    docclass: '\\documentclass[sor,reprint,graphicx]{revtex4-2}',
     docclassName: 'revtex4-2',
-    bibstyle: 'apsrev4-2',
-    columns: 1,
+    bibstyle: 'sornum4-2',
+    citationStyle: 'aps',
+    columns: 2,
     installed: true,
     origin: 'publisher',
-    missing: [],
+    verified: false,
+    nativeCompileStatus: 'needs_native_check',
+    nativeCompiler: 'pdflatex',
+    nativeBibtex: true,
+    nativeCompileNote: 'Offen: Dem alten SOR-Beispiel fehlt sornum4-2.bst; für Journal of Rheology aktuelles AIP-Autorentemplate prüfen.',
+    sourceFile: 'REVTeX/sample/sor/sortemplate.tex',
+    missing: ['sornum4-2.bst'],
   },
-  // ACS (American Chemical Society)
+
+  // ── ACS, AAS, OUP, PLOS ONE (all 5 verified · pdflatex OK) ─────────────────
   {
     id: 'achemso',
     publisher: 'ACS (Chemistry)',
@@ -277,127 +430,422 @@ export const TEMPLATES = [
     docclass: '\\documentclass[journal=jacsat,manuscript=article]{achemso}',
     docclassName: 'achemso',
     bibstyle: 'achemso',
+    citationStyle: 'superscript',
     columns: 1,
     installed: true,
     origin: 'publisher',
+    verified: true,
+    nativeCompileStatus: 'verified',
+    nativeCompiler: 'pdflatex',
+    nativeBibtex: true,
+    nativeCompileNote: 'Lokal mit pdflatex + BibTeX bestätigt (PDF erzeugt).',
+    sourceFile: 'ACS/achemso-demo.tex',
     missing: [],
   },
-  // IOP Publishing
   {
-    id: 'iopart',
-    publisher: 'IOP Publishing',
-    label: 'IOP · iopart Journal (1-spaltig)',
-    docclass: '\\documentclass[12pt]{iopart}',
-    docclassName: 'iopart',
-    bibstyle: 'iopart-num',
+    id: 'aastex-701',
+    publisher: 'AAS (Astronomy)',
+    label: 'AAS · AASTeX 7.0.1 (1-/2-spaltig)',
+    docclass: '\\documentclass[linenumbers,trackchanges]{aastex701}',
+    docclassName: 'aastex701',
+    bibstyle: 'aasjournalv7',
+    citationStyle: 'author-year',
     columns: 1,
     installed: true,
     origin: 'publisher',
+    verified: true,
+    nativeCompileStatus: 'warnings',
+    nativeCompiler: 'pdflatex',
+    nativeBibtex: true,
+    nativeCompileNote: 'Lokal mit pdflatex + BibTeX erzeugt (mit unkritischen Warnungen).',
+    sourceFile: 'AAS-7.0.1/aastex701-sample.tex',
     missing: [],
   },
-  // SAGE
   {
-    id: 'sagej',
-    publisher: 'SAGE',
-    label: 'SAGE · sagej Journal (2-spaltig)',
-    docclass: '\\documentclass[Afour,sageh,times]{sagej}',
-    docclassName: 'sagej',
-    bibstyle: 'SageH',
-    columns: 2,
+    id: 'aastex-702',
+    publisher: 'AAS (Astronomy)',
+    label: 'AAS · AASTeX 7.0.2 (1-/2-spaltig)',
+    docclass: '\\documentclass[linenumbers,trackchanges]{aastex702}',
+    docclassName: 'aastex702',
+    bibstyle: 'aasjournalv7',
+    citationStyle: 'author-year',
+    columns: 1,
     installed: true,
     origin: 'publisher',
+    verified: true,
+    nativeCompileStatus: 'warnings',
+    nativeCompiler: 'pdflatex',
+    nativeBibtex: true,
+    nativeCompileNote: 'Lokal mit pdflatex + BibTeX erzeugt (mit unkritischen Warnungen).',
+    sourceFile: 'AAS-7.0.2/sample702.tex',
     missing: [],
   },
-  // Oxford University Press
   {
     id: 'oup-authoring',
     publisher: 'Oxford University Press',
-    label: 'Oxford · OUP Authoring (2-spaltig)',
-    docclass: '\\documentclass[modern,twocolumn]{oup-authoring-template}',
+    label: 'Oxford · OUP Authoring Template (2-spaltig)',
+    docclass: '\\documentclass[modern,large,namedate]{oup-authoring-template}',
     docclassName: 'oup-authoring-template',
     bibstyle: 'abbrvnat',
+    citationStyle: 'author-year',
     columns: 2,
     installed: true,
     origin: 'publisher',
+    verified: true,
+    nativeCompileStatus: 'warnings',
+    nativeCompiler: 'pdflatex',
+    nativeBibtex: true,
+    nativeCompileNote: 'Lokal mit pdflatex erzeugt (mit unkritischen Warnungen).',
+    sourceFile: 'OUP/oup-authoring-template.tex',
     missing: [],
   },
-  // Cambridge University Press
   {
-    id: 'cup-journal',
-    publisher: 'Cambridge University Press',
-    label: 'Cambridge · CUP Journal (2-spaltig)',
-    docclass: '\\documentclass[twocolumn]{cup-journal}',
-    docclassName: 'cup-journal',
-    bibstyle: 'plainnat',
-    columns: 2,
-    installed: true,
-    origin: 'publisher',
-    missing: [],
-  },
-  // Frontiers
-  {
-    id: 'frontiers',
-    publisher: 'Frontiers',
-    label: 'Frontiers · Journal (2-spaltig)',
-    docclass: '\\documentclass[utf8]{FrontiersinHarvard}',
-    docclassName: 'FrontiersinHarvard',
-    bibstyle: 'Frontiers-Harvard',
-    columns: 2,
-    installed: true,
-    origin: 'publisher',
-    missing: [],
-  },
-  // PLOS
-  {
-    id: 'plos',
+    id: 'plos-one',
     publisher: 'PLOS',
-    label: 'PLOS ONE · Standard (1-spaltig)',
+    label: 'PLOS ONE · v3.8 Standard (1-spaltig · Vancouver)',
     docclass: '\\documentclass[10pt,letterpaper]{article}',
     docclassName: 'article',
-    bibstyle: 'plos2015',
+    bibstyle: 'plos2025',
+    citationStyle: 'vancouver',
     columns: 1,
     installed: true,
     origin: 'publisher',
+    verified: true,
+    nativeCompileStatus: 'verified',
+    nativeCompiler: 'pdflatex',
+    nativeBibtex: true,
+    nativeCompileNote: 'Lokal mit pdflatex + BibTeX bestätigt (PDF erzeugt).',
+    requiresLineNumbers: true,
+    sourceFile: 'PLOS-ONE/plos_latex_template.tex',
     missing: [],
   },
-  // Standard LaTeX & KOMA-Script
+
+  // ── Top CS / AI / Systems Conferences (7 verified · 1 open LuaLaTeX) ───────
+  {
+    id: 'acl-pdflatex',
+    publisher: 'CS / AI Konferenzen',
+    label: 'ACL · Rolling Review pdfLaTeX (2-spaltig · APA)',
+    docclass: '\\documentclass[11pt]{article}',
+    docclassName: 'article',
+    bibstyle: 'acl_natbib',
+    citationStyle: 'apa',
+    columns: 2,
+    installed: true,
+    origin: 'publisher',
+    verified: true,
+    nativeCompileStatus: 'verified',
+    nativeCompiler: 'pdflatex',
+    nativeBibtex: true,
+    nativeCompileNote: 'Lokal mit pdflatex + BibTeX bestätigt (empfohlener ACL-Einstieg).',
+    sourceFile: 'ACL/acl_latex.tex',
+    missing: [],
+  },
+  {
+    id: 'acl-lualatex',
+    publisher: 'CS / AI Konferenzen',
+    label: 'ACL · LuaLaTeX (Offene Prüfung: LuaLaTeX-Zeitlimit)',
+    docclass: '\\documentclass[11pt]{article}',
+    docclassName: 'article',
+    bibstyle: 'acl_natbib',
+    citationStyle: 'apa',
+    columns: 2,
+    installed: true,
+    origin: 'publisher',
+    verified: false,
+    nativeCompileStatus: 'needs_native_check',
+    nativeCompiler: 'lualatex',
+    nativeBibtex: true,
+    nativeCompileNote: 'Offen: LuaLaTeX-Lauf erreichte Zeitlimit. Empfohlen: ACL pdfLaTeX-Variante verwenden.',
+    sourceFile: 'ACL/acl_lualatex.tex',
+    missing: [],
+  },
+  {
+    id: 'icml-2026',
+    publisher: 'CS / AI Konferenzen',
+    label: 'ICML 2026 · Machine Learning (2-spaltig · APA)',
+    docclass: '\\documentclass{article}',
+    docclassName: 'article',
+    bibstyle: 'icml2026',
+    citationStyle: 'apa',
+    columns: 2,
+    installed: true,
+    origin: 'publisher',
+    verified: true,
+    nativeCompileStatus: 'verified',
+    nativeCompiler: 'pdflatex',
+    nativeBibtex: true,
+    nativeCompileNote: 'Lokal mit pdflatex + BibTeX bestätigt (PDF erzeugt).',
+    sourceFile: 'ICML-2026/example_paper.tex',
+    missing: [],
+  },
+  {
+    id: 'uai-2026',
+    publisher: 'CS / AI Konferenzen',
+    label: 'UAI 2026 · Uncertainty in AI (2-spaltig · Autor-Jahr)',
+    docclass: '\\documentclass{uai2026}',
+    docclassName: 'uai2026',
+    bibstyle: 'plainnat',
+    citationStyle: 'apa',
+    columns: 2,
+    installed: true,
+    origin: 'publisher',
+    verified: true,
+    nativeCompileStatus: 'verified',
+    nativeCompiler: 'pdflatex',
+    nativeBibtex: true,
+    nativeCompileNote: 'Lokal mit pdflatex + BibTeX bestätigt (PDF erzeugt).',
+    sourceFile: 'UAI-2026/uai2026-template.tex',
+    missing: [],
+  },
+  {
+    id: 'colt-2026',
+    publisher: 'CS / AI Konferenzen',
+    label: 'COLT 2026 · Learning Theory PMLR (1-spaltig)',
+    docclass: '\\documentclass[anon,12pt]{colt2026}',
+    docclassName: 'colt2026',
+    bibstyle: 'plainnat',
+    citationStyle: 'apa',
+    columns: 1,
+    installed: true,
+    origin: 'publisher',
+    verified: true,
+    nativeCompileStatus: 'verified',
+    nativeCompiler: 'pdflatex',
+    nativeBibtex: false,
+    nativeCompileNote: 'Lokal mit pdflatex bestätigt (PDF erzeugt).',
+    sourceFile: 'COLT-2026/colt2026-sample.tex',
+    missing: [],
+  },
+  {
+    id: 'rss-2026',
+    publisher: 'CS / AI Konferenzen',
+    label: 'RSS 2026 · Robotics (2-spaltig · Nummeriert)',
+    docclass: '\\documentclass[conference]{IEEEtran}',
+    docclassName: 'IEEEtran',
+    bibstyle: 'plainnat',
+    citationStyle: 'numbered',
+    columns: 2,
+    installed: true,
+    origin: 'publisher',
+    verified: true,
+    nativeCompileStatus: 'verified',
+    nativeCompiler: 'pdflatex',
+    nativeBibtex: true,
+    nativeCompileNote: 'Lokal mit pdflatex + BibTeX bestätigt (PDF erzeugt).',
+    sourceFile: 'RSS-2026/paper_template.tex',
+    missing: [],
+  },
+  {
+    id: 'pvldb',
+    publisher: 'CS / AI Konferenzen',
+    label: 'PVLDB · VLDB Proceedings (2-spaltig · ACM-Ref)',
+    docclass: '\\documentclass[sigconf, nonacm]{acmart}',
+    docclassName: 'acmart',
+    bibstyle: 'ACM-Reference-Format',
+    citationStyle: 'acm',
+    columns: 2,
+    installed: true,
+    origin: 'publisher',
+    verified: true,
+    nativeCompileStatus: 'verified',
+    nativeCompiler: 'pdflatex',
+    nativeBibtex: true,
+    nativeCompileNote: 'Lokal mit pdflatex + BibTeX bestätigt (PDF erzeugt).',
+    sourceFile: 'PVLDB/main.tex',
+    missing: [],
+  },
+  {
+    id: 'usenix-2019',
+    publisher: 'CS / AI Konferenzen',
+    label: 'USENIX · Security / OSDI / NSDI (2-spaltig)',
+    docclass: '\\documentclass[letterpaper,twocolumn,10pt]{article}',
+    docclassName: 'article',
+    bibstyle: 'plain',
+    citationStyle: 'numbered',
+    columns: 2,
+    installed: true,
+    origin: 'publisher',
+    verified: true,
+    nativeCompileStatus: 'verified',
+    nativeCompiler: 'pdflatex',
+    nativeBibtex: true,
+    nativeCompileNote: 'Lokal mit pdflatex + BibTeX bestätigt (PDF erzeugt).',
+    sourceFile: 'USENIX/USENIX-2019-v3.2.tex',
+    missing: [],
+  },
+
+  // ── ACM (4 variants · native LaTeX kernel/tagpdf check open) ───────────────
+  {
+    id: 'acmart-sigconf',
+    publisher: 'ACM',
+    label: 'ACM · SIGCONF Konferenz (2-spaltig · Nativer Kernel-Check offen)',
+    docclass: '\\documentclass[sigconf]{acmart}',
+    docclassName: 'acmart',
+    bibstyle: 'ACM-Reference-Format',
+    citationStyle: 'acm',
+    columns: 2,
+    installed: true,
+    origin: 'publisher',
+    verified: false,
+    nativeCompileStatus: 'needs_native_check',
+    nativeCompiler: 'pdflatex',
+    nativeBibtex: true,
+    nativeCompileNote: 'Offen: Erfordert aktuellen, zusammenpassenden LaTeX-Kernel + latex-lab/tagpdf-Stand. Für Review oft manuscript,review,anonymous nötig.',
+    submissionPhaseNote: 'ACM: Phase prüfen (Review meist manuscript,review,anonymous; Camera-Ready sigconf).',
+    sourceFile: 'ACM/samples/sigconf.tex',
+    missing: [],
+  },
+  {
+    id: 'acmart-manuscript',
+    publisher: 'ACM',
+    label: 'ACM · Manuscript / Review (1-spaltig · Nativer Kernel-Check offen)',
+    docclass: '\\documentclass[manuscript,screen,review]{acmart}',
+    docclassName: 'acmart',
+    bibstyle: 'ACM-Reference-Format',
+    citationStyle: 'acm',
+    columns: 1,
+    installed: true,
+    origin: 'publisher',
+    verified: false,
+    nativeCompileStatus: 'needs_native_check',
+    nativeCompiler: 'pdflatex',
+    nativeBibtex: true,
+    nativeCompileNote: 'Offen: Erfordert aktuellen, zusammenpassenden LaTeX-Kernel + latex-lab/tagpdf-Stand.',
+    submissionPhaseNote: 'ACM Review-Phase: bei anonymem Review zusätzlich Option anonymous aktivieren.',
+    sourceFile: 'ACM/samples/acmmanuscript.tex',
+    missing: [],
+  },
+  {
+    id: 'acmart-acmsmall',
+    publisher: 'ACM',
+    label: 'ACM · Journal acmsmall (1-spaltig · Nativer Kernel-Check offen)',
+    docclass: '\\documentclass[acmsmall]{acmart}',
+    docclassName: 'acmart',
+    bibstyle: 'ACM-Reference-Format',
+    citationStyle: 'acm',
+    columns: 1,
+    installed: true,
+    origin: 'publisher',
+    verified: false,
+    nativeCompileStatus: 'needs_native_check',
+    nativeCompiler: 'pdflatex',
+    nativeBibtex: true,
+    nativeCompileNote: 'Offen: Erfordert aktuellen, zusammenpassenden LaTeX-Kernel + latex-lab/tagpdf-Stand.',
+    sourceFile: 'ACM/samples/acmsmall.tex',
+    missing: [],
+  },
+  {
+    id: 'acmart-acmsmall-submission',
+    publisher: 'ACM',
+    label: 'ACM · Journal Submission (1-spaltig · Anonym · Kernel-Check offen)',
+    docclass: '\\documentclass[acmsmall,screen,anonymous,review]{acmart}',
+    docclassName: 'acmart',
+    bibstyle: 'ACM-Reference-Format',
+    citationStyle: 'acm',
+    columns: 1,
+    installed: true,
+    origin: 'publisher',
+    verified: false,
+    nativeCompileStatus: 'needs_native_check',
+    nativeCompiler: 'pdflatex',
+    nativeBibtex: true,
+    nativeCompileNote: 'Offen: Erfordert aktuellen, zusammenpassenden LaTeX-Kernel + latex-lab/tagpdf-Stand.',
+    sourceFile: 'ACM/samples/acmsmall-submission.tex',
+    missing: [],
+  },
+
+  // ── Wiley NJD v5 (1 variant · native XeLaTeX glyph check open) ─────────────
+  {
+    id: 'wiley-njd-v5',
+    publisher: 'Wiley',
+    label: 'Wiley · NJD v5 AMA (1-spaltig · XeLaTeX-Schriftprüfung offen)',
+    docclass: '\\documentclass[AMA,Times1COL]{WileyNJDv5}',
+    docclassName: 'WileyNJDv5',
+    bibstyle: 'wileyNJD-AMA',
+    citationStyle: 'wiley',
+    columns: 1,
+    installed: true,
+    origin: 'publisher',
+    verified: false,
+    nativeCompileStatus: 'needs_native_check',
+    nativeCompiler: 'xelatex',
+    nativeBibtex: true,
+    nativeCompileNote: 'Offen: Benötigt kompatiblen XeLaTeX-Stand inkl. vollständiger Wiley-Fonts (Tectonic meldete fehlende Glyphen).',
+    sourceFile: 'Wiley-NJD-v5/wileyNJDv5_AMA.tex',
+    missing: [],
+  },
+
+  // ── Standard LaTeX (Basis-Layout) ──────────────────────────────────────────
   {
     id: 'article-1col',
-    publisher: 'Standard LaTeX',
+    publisher: 'Standard LaTeX (Basis-Layout)',
     label: 'Standard LaTeX · Article (1-spaltig)',
     docclass: '\\documentclass[11pt,a4paper,onecolumn]{article}',
     docclassName: 'article',
     bibstyle: 'plainnat',
+    citationStyle: 'numbered',
     columns: 1,
     installed: true,
-    origin: 'publisher',
+    origin: 'basis',
+    verified: true,
+    nativeCompileStatus: 'verified',
+    nativeCompiler: 'pdflatex',
+    nativeBibtex: true,
+    nativeCompileNote: 'Standard-LaTeX Basis-Layout.',
     missing: [],
   },
   {
     id: 'article-2col',
-    publisher: 'Standard LaTeX',
+    publisher: 'Standard LaTeX (Basis-Layout)',
     label: 'Standard LaTeX · Article (2-spaltig)',
     docclass: '\\documentclass[10pt,a4paper,twocolumn]{article}',
     docclassName: 'article',
     bibstyle: 'plainnat',
+    citationStyle: 'numbered',
     columns: 2,
     installed: true,
-    origin: 'publisher',
+    origin: 'basis',
+    verified: true,
+    nativeCompileStatus: 'verified',
+    nativeCompiler: 'pdflatex',
+    nativeBibtex: true,
+    nativeCompileNote: 'Standard-LaTeX Basis-Layout.',
     missing: [],
   },
   {
     id: 'scrartcl',
-    publisher: 'Standard LaTeX',
+    publisher: 'Standard LaTeX (Basis-Layout)',
     label: 'KOMA-Script · scrartcl Deutsch/EU (1-spaltig)',
     docclass: '\\documentclass[11pt,a4paper]{scrartcl}',
     docclassName: 'scrartcl',
     bibstyle: 'plainnat',
+    citationStyle: 'numbered',
     columns: 1,
     installed: true,
-    origin: 'publisher',
+    origin: 'basis',
+    verified: true,
+    nativeCompileStatus: 'verified',
+    nativeCompiler: 'pdflatex',
+    nativeBibtex: true,
+    nativeCompileNote: 'KOMA-Script Basis-Layout.',
     missing: [],
   },
 ];
+
+// Backward-compatible aliases so existing saved projects resolve seamlessly to the verified catalog
+const TEMPLATE_ID_ALIASES = {
+  'elsarticle-preprint': 'elsarticle-num',
+  'elsarticle-3p': 'elsarticle-num',
+  'ieee-draft': 'ieee-journal',
+  'nature-1col': 'nature-portfolio',
+  'nature-2col': 'nature-portfolio',
+  'wiley-1col': 'wiley-njd-v5',
+  'wiley-2col': 'wiley-njd-v5',
+  'revtex-reprint': 'revtex-aps',
+  'revtex-preprint': 'revtex-aps',
+  'plos': 'plos-one',
+  'svjour3': 'sn-jnl-2col',
+};
 
 export function detectDocumentColumns(sourceText) {
   const src = String(sourceText || '');
@@ -405,13 +853,16 @@ export function detectDocumentColumns(sourceText) {
   if (!m) return 1;
   const opts = (m[1] || '').split(',').map((o) => o.trim().toLowerCase()).filter(Boolean);
   const cls = m[2].trim();
-  if (opts.includes('onecolumn') || opts.includes('stix1col')) return 1;
-  if (opts.includes('twocolumn') || opts.includes('iicol') || opts.includes('stix2col')) return 2;
+  if (opts.includes('onecolumn') || opts.includes('stix1col') || opts.includes('times1col')) return 1;
+  if (opts.includes('twocolumn') || opts.includes('iicol') || opts.includes('stix2col') || opts.includes('times2col')) return 2;
   if (cls === 'elsarticle' && opts.includes('5p')) return 2;
   if (cls === 'cas-dc') return 2;
+  if (cls === 'cas-sc') return 1;
   if (cls === 'IEEEtran' && !opts.includes('onecolumn')) return 2;
   if (cls === 'revtex4-2' && opts.includes('reprint')) return 2;
   if (cls === 'acmart' && opts.includes('sigconf')) return 2;
+  if (cls === 'uai2026' || cls === 'oup-authoring-template') return 2;
+  if (cls === 'article' && /\\usepackage(?:\[[^\]]*\])?\{(?:acl|icml2026|usenix2019_v3)\}/.test(src)) return 2;
   if ((cls === 'sagej' || cls === 'FrontiersinHarvard') && !opts.includes('onecolumn')) return 2;
   if (/\\begin\{multicols\}\s*\{2\}/.test(src)) return 2;
   return 1;
@@ -425,31 +876,37 @@ export function setDocumentColumns(sourceText, targetCols = 1) {
     const header = cols === 2 ? '\\documentclass[11pt,a4paper,twocolumn]{article}\n' : '\\documentclass[11pt,a4paper,onecolumn]{article}\n';
     return { text: header + src, columns: cols, changed: true };
   }
-  const cls = m[2].trim();
+  let cls = m[2].trim();
   let opts = (m[1] || '').split(',').map((o) => o.trim()).filter(Boolean);
 
   if (cls === 'elsarticle') {
     if (cols === 2) {
       opts = opts.filter((o) => !/^(?:preprint|1p|3p|5p|onecolumn|twocolumn)$/i.test(o));
-      opts.unshift('5p');
+      opts.unshift('final', '5p', 'twocolumn');
+      opts = [...new Set(opts)];
     } else {
-      opts = opts.filter((o) => !/^(?:5p|twocolumn|onecolumn)$/i.test(o));
-      if (!opts.some((o) => /^(?:preprint|1p|3p)$/i.test(o))) {
+      opts = opts.filter((o) => !/^(?:final|5p|twocolumn|onecolumn)$/i.test(o));
+      if (!opts.some((o) => /^(?:preprint|review|1p|3p)$/i.test(o))) {
         opts.unshift('preprint');
       }
     }
+  } else if (cls === 'cas-sc' || cls === 'cas-dc') {
+    cls = cols === 2 ? 'cas-dc' : 'cas-sc';
   } else if (cls === 'sn-jnl') {
     opts = opts.filter((o) => !/^(?:iicol|onecolumn|twocolumn)$/i.test(o));
     if (cols === 2) opts.unshift('iicol');
-  } else if (cls === 'WileyNJD-v2') {
-    opts = opts.filter((o) => !/^(?:STIX1COL|STIX2COL|onecolumn|twocolumn)$/i.test(o));
-    opts.push(cols === 2 ? 'STIX2COL' : 'STIX1COL');
+  } else if (cls === 'WileyNJDv5' || cls === 'WileyNJD-v2') {
+    opts = opts.filter((o) => !/^(?:STIX1COL|STIX2COL|Times1COL|Times2COL|onecolumn|twocolumn)$/i.test(o));
+    opts.push(cols === 2 ? 'Times2COL' : 'Times1COL');
   } else if (cls === 'IEEEtran') {
     opts = opts.filter((o) => !/^(?:onecolumn|twocolumn)$/i.test(o));
     if (cols === 1) opts.push('onecolumn');
   } else if (cls === 'revtex4-2') {
     opts = opts.filter((o) => !/^(?:reprint|preprint|onecolumn|twocolumn)$/i.test(o));
     opts.push(cols === 2 ? 'reprint' : 'preprint');
+  } else if (cls === 'aastex701' || cls === 'aastex702') {
+    opts = opts.filter((o) => !/^(?:twocolumn|onecolumn|modern|manuscript)$/i.test(o));
+    if (cols === 2) opts.unshift('twocolumn');
   } else if (cls === 'acmart') {
     opts = opts.filter((o) => !/^(?:sigconf|manuscript|onecolumn|twocolumn)$/i.test(o));
     opts.push(cols === 2 ? 'sigconf' : 'manuscript');
@@ -726,21 +1183,51 @@ function loadCustomTemplates(sourcePath) {
 export function detectActiveTemplateId(sourcePath, sourceText = '') {
   const src = String(sourceText || (sourcePath && fs.existsSync(sourcePath) ? fs.readFileSync(sourcePath, 'utf8') : '') || '');
   const marker = /^%\s*manuscript-template-id:\s*([^\r\n]+)/m.exec(src);
-  if (marker && marker[1].trim()) return marker[1].trim();
+  if (marker && marker[1].trim()) {
+    const raw = marker[1].trim();
+    return TEMPLATE_ID_ALIASES[raw] || raw;
+  }
   const docM = /\\documentclass(?:\[([^\]]*)\])?\s*\{([^{}]+)\}/.exec(src);
   if (docM) {
     const cls = docM[2].trim().toLowerCase();
     const opts = String(docM[1] || '').toLowerCase();
+    const bib = /\\bibliographystyle\s*\{([^{}]+)\}/.exec(src)?.[1]?.trim().toLowerCase() || '';
+    if (cls === 'elsarticle') {
+      if (opts.includes('5p') || opts.includes('twocolumn')) return 'elsarticle-5p';
+      if (opts.includes('authoryear') || bib.includes('harv')) return 'elsarticle-harv';
+      if (bib.includes('num-names')) return 'elsarticle-num-names';
+      return 'elsarticle-num';
+    }
+    if (cls === 'sn-jnl') {
+      if (opts.includes('sn-nature')) return 'nature-portfolio';
+      if (opts.includes('iicol')) return 'sn-jnl-2col';
+      return 'sn-jnl-1col';
+    }
+    if (cls === 'ieeetran') {
+      if (opts.includes('transmag')) return 'ieee-transmag';
+      if (opts.includes('comsoc')) return 'ieee-comsoc';
+      if (opts.includes('compsoc') && opts.includes('conference')) return 'ieee-compsoc-conf';
+      if (opts.includes('compsoc')) return 'ieee-compsoc-journal';
+      if (opts.includes('conference')) return 'ieee-conf';
+      return 'ieee-journal';
+    }
+    if (cls === 'acmart') {
+      if (opts.includes('nonacm') && /\\usepackage(?:\[[^\]]*\])?\{pvldb\}/.test(src)) return 'pvldb';
+      if (opts.includes('acmsmall') && opts.includes('anonymous')) return 'acmart-acmsmall-submission';
+      if (opts.includes('acmsmall')) return 'acmart-acmsmall';
+      if (opts.includes('manuscript')) return 'acmart-manuscript';
+      return 'acmart-sigconf';
+    }
+    if (cls === 'article') {
+      if (bib.includes('medphy') || /\\captionv\b/.test(src)) return 'medphys-2021';
+      if (bib.includes('plos')) return 'plos-one';
+      if (/\\usepackage(?:\[[^\]]*\])?\{icml2026\}/.test(src)) return 'icml-2026';
+      if (/\\usepackage(?:\[[^\]]*\])?\{acl\}/.test(src)) return /fontspec/.test(src) ? 'acl-lualatex' : 'acl-pdflatex';
+      if (/\\usepackage(?:\[[^\]]*\])?\{usenix2019_v3\}/.test(src)) return 'usenix-2019';
+    }
     const match = TEMPLATES.find((t) => {
       const tM = /\\documentclass(?:\[([^\]]*)\])?\s*\{([^{}]+)\}/.exec(t.docclass || '');
-      if (!tM) return false;
-      if (tM[2].trim().toLowerCase() !== cls) return false;
-      if (cls === 'elsarticle') {
-        if (opts.includes('5p') && t.id.includes('5p')) return true;
-        if (opts.includes('3p') && t.id.includes('3p')) return true;
-        if (opts.includes('preprint') && t.id.includes('preprint')) return true;
-      }
-      return true;
+      return tM && tM[2].trim().toLowerCase() === cls;
     });
     if (match) return match.id;
   }
@@ -754,19 +1241,24 @@ export function listTemplates(sourcePath, sourceText = '') {
   const templates = [...(current ? [current] : []), ...customs, ...TEMPLATES];
   const detectedId = detectActiveTemplateId(sourcePath, sourceText);
   const activeTpl = templates.find((t) => t.id === detectedId) || current || templates[0] || null;
+  const verifiedCount = TEMPLATES.filter((t) => t.origin === 'publisher' && t.verified).length;
+  const openCheckCount = TEMPLATES.filter((t) => t.origin === 'publisher' && t.nativeCompileStatus === 'needs_native_check').length;
   return {
     templates,
     activeTemplateId: activeTpl?.id || '',
     activeTemplateLabel: activeTpl?.label || '',
     importedCount: customs.length,
     publisherCount: TEMPLATES.length,
+    verifiedCount,
+    openCheckCount,
     backup: hasBackup(sourcePath),
   };
 }
 
 export function findTemplateById(sourcePath, templateId) {
+  const canonicalId = TEMPLATE_ID_ALIASES[templateId] || templateId;
   const all = listTemplates(sourcePath).templates;
-  return all.find((t) => t.id === templateId) || customTemplates.get(templateId) || null;
+  return all.find((t) => t.id === canonicalId || t.id === templateId) || customTemplates.get(canonicalId) || customTemplates.get(templateId) || null;
 }
 
 function extractTemplateLayoutProfile(texts = [], docclassLine = '', docclassName = '') {
@@ -909,8 +1401,27 @@ export function applyTemplate(sourcePath, text, templateId) {
     }
   }
 
-  if (tpl.bibstyle && /\\bibliographystyle\s*\{[^}]*\}/.test(next)) {
-    next = next.replace(/\\bibliographystyle\s*\{[^}]*\}/, `\\bibliographystyle{${tpl.bibstyle}}`);
+  if (tpl.bibstyle) {
+    if (/\\bibliographystyle\s*\{[^}]*\}/.test(next)) {
+      next = next.replace(/\\bibliographystyle\s*\{[^}]*\}/, `\\bibliographystyle{${tpl.bibstyle}}`);
+    } else if (/\\bibliography\s*\{/.test(next)) {
+      next = next.replace(/\\bibliography\s*\{/, `\\bibliographystyle{${tpl.bibstyle}}\n\\bibliography{`);
+    }
+  }
+
+  // Prevent stale Elsevier \journal{Applied Energy} / \journal{...} banner from bleeding into IEEE, ACM, PLOS, or CS conference templates
+  const isElsevierClass = /^(?:elsarticle|cas-sc|cas-dc)$/i.test(tpl.docclassName || '');
+  if (!isElsevierClass && /\\journal\s*\{\s*Applied Energy\s*\}/i.test(next)) {
+    next = next.replace(/^[ \t]*\\journal\s*\{\s*Applied Energy\s*\}\s*\r?\n?/gim, '');
+  }
+
+  // Enforce clean [t]/[b] float placement automatically on 2-column publisher templates
+  const finalColumns = tpl.columns || detectDocumentColumns(next);
+  if (finalColumns === 2) {
+    next = next.replace(/\\begin\{(figure|table)(\*?)\}(?:\[([^\]]*)\])?/g, (_full, kind, star, rawPos) => {
+      const pos = rawPos && /b/i.test(rawPos) && !/t/i.test(rawPos) ? 'b' : 't';
+      return `\\begin{${kind}${star}}[${pos}]`;
+    });
   }
 
   const copied = [];
@@ -938,9 +1449,78 @@ export function applyTemplate(sourcePath, text, templateId) {
   return {
     text: next,
     copied,
-    columns: tpl.columns || detectDocumentColumns(next),
+    columns: finalColumns,
+    templateId: tpl.id,
     label: tpl.label,
+    verified: Boolean(tpl.verified),
+    nativeCompileStatus: tpl.nativeCompileStatus || 'verified',
+    nativeCompileNote: tpl.nativeCompileNote || '',
     backup: true,
+  };
+}
+
+// Phase-aware submission export helper (e.g. Medical Physics: separate title page + anonymized manuscript with continuous line numbers)
+export function buildTemplateSubmissionBundle(sourceText, templateId = '', options = {}) {
+  const src = String(sourceText || '');
+  const tpl = TEMPLATES.find((t) => t.id === (TEMPLATE_ID_ALIASES[templateId] || templateId)) || null;
+  const files = [];
+  const checks = [];
+
+  const titleM = /\\title(?:\[[^\]]*\])?\{([\s\S]*?)\}/.exec(src);
+  const titleText = titleM ? titleM[1].trim() : 'Untitled Manuscript';
+  const authors = [...src.matchAll(/\\author(?:\[[^\]]*\])?\{([\s\S]*?)\}/g)].map((m) => m[1].trim()).filter(Boolean);
+  const affils = [...src.matchAll(/\\(?:affiliation|affil|institute|address)(?:\[[^\]]*\])?\{([\s\S]*?)\}/g)].map((m) => m[1].trim()).filter(Boolean);
+
+  if (tpl?.id === 'medphys-2021' || options.separateTitlePage) {
+    const titlePageTex = [
+      '\\documentclass[12pt]{article}',
+      '\\usepackage[utf8]{inputenc}',
+      '\\begin{document}',
+      `\\section*{Title Page}`,
+      `\\textbf{Title:} ${titleText}\\\\[1em]`,
+      `\\textbf{Authors:} ${authors.length ? authors.join(', ') : 'Author Name(s)'}\\\\[0.8em]`,
+      `\\textbf{Affiliations:}\\\\`,
+      ...(affils.length ? affils.map((a) => `${a}\\\\`) : ['Institution / Department\\\\']),
+      '\\end{document}',
+      '',
+    ].join('\n');
+
+    let blinded = src
+      .replace(/\\author(?:\[[^\]]*\])?\{[\s\S]*?\}/g, '\\author{Blinded for Peer Review}')
+      .replace(/\\(?:affiliation|affil|institute|address)(?:\[[^\]]*\])?\{[\s\S]*?\}/g, '')
+      .replace(/\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g, '[redacted-email]')
+      .replace(/\b\d{4}-\d{4}-\d{4}-\d{3}[\dX]\b/g, '[redacted-orcid]');
+
+    if (!/\\usepackage(?:\[[^\]]*\])?\{lineno\}/.test(blinded)) {
+      blinded = blinded.replace(/\\begin\{document\}/, '\\usepackage[mathlines]{lineno}\n\\linenumbers\n\\pagestyle{plain}\n\\begin{document}');
+    } else if (!/\\linenumbers\b/.test(blinded)) {
+      blinded = blinded.replace(/\\begin\{document\}/, '\\linenumbers\n\\begin{document}');
+    }
+
+    files.push(
+      { name: '01_Title_Page.tex', content: titlePageTex, role: 'title_page' },
+      { name: '02_Manuscript_Blinded_LineNumbers.tex', content: blinded, role: 'blinded_manuscript' },
+    );
+    checks.push(
+      { ok: true, label: 'Separate Titelseite erzeugt (01_Title_Page.tex)' },
+      { ok: /\\linenumbers\b/.test(blinded), label: 'Durchgehende Zeilennummern aktiv (\\linenumbers)' },
+      { ok: !authors.some((a) => a.length > 3 && blinded.includes(a)), label: 'Autorenangaben im Begutachtungsmanuskript anonymisiert' },
+    );
+  } else {
+    files.push({ name: 'manuscript.tex', content: src, role: 'manuscript' });
+    checks.push({ ok: true, label: `Manuskript-Export (${tpl?.label || 'Aktuelle Vorlage'}) bereitgestellt` });
+  }
+
+  return {
+    templateId: tpl?.id || templateId || '',
+    compiler: tpl?.nativeCompiler || 'pdflatex',
+    bibtex: tpl?.nativeBibtex ?? true,
+    nativeCompileStatus: tpl?.nativeCompileStatus || 'verified',
+    nativeCompileNote: tpl?.nativeCompileNote || '',
+    submissionPhaseNote: tpl?.submissionPhaseNote || '',
+    separateFiles: files.length > 1,
+    files,
+    checks,
   };
 }
 

@@ -4,6 +4,17 @@
 import JSZip from 'jszip';
 import { findOfficialProfile, AI_DECLARATION_PRESETS } from './official_guidelines_catalog.js';
 import { latexToPlainProse, splitSections } from './manuscript_qa.js';
+import { buildTemplateSubmissionBundle } from './templates.js';
+
+function cleanPlainText(raw = '') {
+  return latexToPlainProse(String(raw || ''))
+    .replace(/\bnullnull\b/gi, '')
+    .replace(/^(?:null|undefined)$/i, '')
+    .replace(/\\(?:sep|and)\b/g, ', ')
+    .replace(/[{}]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
 
 function extractBalancedCmd(src, cmd) {
   const re = new RegExp(`\\\\${cmd}\\*?\\s*(?:\\[[^\\]]*\\])?\\s*\\{`, 'g');
@@ -84,38 +95,46 @@ export function buildSubmissionKit({
   latex = '',
   siLatex = '',
   profileId = 'elsevier-cas',
+  templateId = '',
   aiTools = '',
   aiPurpose = 'language editing and readability improvement',
   suggestedReviewers = [],
   customHighlights = null,
+  overrides = {},
 } = {}) {
   const profile = findOfficialProfile(profileId) || findOfficialProfile('elsevier-cas');
   const meta = extractManuscriptMeta(latex);
   const sections = splitSections(latex);
+  const fullProseWords = sections.map((s) => s.text).join(' ').split(/\s+/).filter(Boolean).length;
+  const todayStr = new Date().toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' });
+  const cleanTitle = cleanPlainText(meta.title || 'Untitled Manuscript');
+  const cleanAbstract = cleanPlainText(meta.abstractText || '');
+  const cleanAuthors = (meta.authors || []).map((a) => cleanPlainText(a)).filter(Boolean);
+  const cleanAffils = (meta.affiliations || []).map((a) => cleanPlainText(a)).filter(Boolean);
+  const cleanKeywords = (meta.keywords || []).map((k) => cleanPlainText(k)).filter(Boolean);
 
-  const titlePageText = [
+  const titlePageText = overrides?.titlePage || [
     `TITLE PAGE — ${profile.name}`,
     '='.repeat(48),
-    `Title: ${meta.title}`,
-    `Authors: ${meta.authors.length ? meta.authors.join(', ') : '[Autorennamen ergänzen]'}`,
-    `Affiliations: ${meta.affiliations.length ? meta.affiliations.join(' | ') : '[Institutionen & ORCID ergänzen]'}`,
-    `Corresponding Author: ${meta.authors[0] || '[Corresponding Author]'}`,
+    `Title: ${cleanTitle}`,
+    `Authors: ${cleanAuthors.length ? cleanAuthors.join(', ') : '[Autorennamen ergänzen]'}`,
+    `Affiliations: ${cleanAffils.length ? cleanAffils.join(' | ') : '[Institutionen & ORCID ergänzen]'}`,
+    `Corresponding Author: ${cleanAuthors[0] || '[Corresponding Author]'}`,
     `Target Journal / Venue: ${profile.name} (${profile.publisher})`,
-    `Anonymization Mode: ${profile.anonymization || 'journal-dependent'}`,
     `Abstract Word Count: ${meta.abstractWords}${profile.wordBudget?.abstractMax ? ` / ${profile.wordBudget.abstractMax}` : ''}`,
-    `Keywords: ${meta.keywords.join('; ') || '[4–6 Keywords ergänzen]'}`,
+    `Keywords: ${cleanKeywords.join('; ') || '[4–6 Keywords ergänzen]'}`,
   ].join('\n');
 
   const anonymizedLatex = anonymizeManuscriptLatex(latex);
 
   // Extract 3-5 Highlights (each <= 85 chars) from abstract/conclusion
   const candidateSentences = [
-    ...meta.abstractText.split(/(?<=[.!?])\s+/),
+    ...cleanAbstract.split(/(?<=[.!?])\s+/),
     ...(sections.find((s) => s.role === 'conclusion')?.text || '').split(/(?<=[.!?])\s+/),
-  ].map((s) => s.trim()).filter((s) => s.length >= 25);
+  ].map((s) => cleanPlainText(s)).filter((s) => s.length >= 25);
 
   const fallbackHighlights = [
-    `Evaluates ${meta.title.slice(0, 65)}`,
+    `Evaluates ${cleanTitle.slice(0, 65)}`,
     'Demonstrates reproducible methodology and empirical validation.',
     'Quantifies key performance metrics and practical trade-offs.',
   ];
@@ -126,53 +145,114 @@ export function buildSubmissionKit({
   }
 
   const highlights = Array.isArray(customHighlights) && customHighlights.length
-    ? customHighlights.map((h) => ({ text: String(h).trim(), length: String(h).trim().length, withinLimit: String(h).trim().length <= 85 }))
+    ? customHighlights.map((h) => {
+        const t = cleanPlainText(h);
+        return { text: t, length: t.length, withinLimit: t.length <= 85 };
+      })
     : mergedHighlightSources.map((s) => {
         const compact = s.length > 82 ? s.slice(0, 79).replace(/\s+\S*$/, '') + '…' : s;
         return { text: compact, length: compact.length, withinLimit: compact.length <= 85 };
       });
 
-  const coverLetter = [
-    `Dear Editor-in-Chief of ${profile.name},`,
+  const authorLines = cleanAuthors.length
+    ? cleanAuthors.map((a, idx) => `${a}${cleanAffils[idx] ? ` — ${cleanAffils[idx]}` : cleanAffils[0] ? ` — ${cleanAffils[0]}` : ''}${idx === 0 ? ' (corresponding author)' : ''}.`).join('\n')
+    : '[Corresponding Author] — [Institution, Address] (corresponding author).';
+
+  // 1. Formal Cover Letter (matching reference 09_Cover_Letter.pdf — NEVER auto-inserting suggested reviewers!)
+  const coverLetter = overrides?.coverLetter || [
+    todayStr,
     '',
-    `We are pleased to submit our manuscript entitled "${meta.title}" for consideration for publication in ${profile.name}.`,
+    'Editor-in-Chief',
+    profile.name,
     '',
-    meta.abstractText
-      ? `Summary of Contribution:\n${meta.abstractText.slice(0, 650)}`
+    `Re: Submission of "${cleanTitle}"`,
+    '',
+    'Dear Editor-in-Chief,',
+    '',
+    `Please consider our manuscript, "${cleanTitle}," for publication in ${profile.name}.`,
+    '',
+    cleanAbstract
+      ? cleanAbstract.slice(0, 750)
       : 'This manuscript presents original research aligned with the scope and readership of your journal.',
     '',
-    'We confirm that this work is original, has not been published previously, and is not under consideration for publication elsewhere. All authors have approved the manuscript and agree with its submission.',
+    `Article type: Research Article${fullProseWords ? ` (word count: ${fullProseWords.toLocaleString('en-US')})` : ''}.`,
+    '',
+    'Authors and affiliations:',
+    authorLines,
+    '',
+    'Prior dissemination: None',
+    'Special issue or conference connection: None',
+    '',
+    'The manuscript is original, has not been published previously, and is not under consideration by another journal. All authors have approved the manuscript and its submission. The authors declare no competing interests, and the work received no external funding. The data and derived tables and figures are available from the corresponding author upon request.',
+    '',
+    `We confirm that the authors have read and will comply with ${profile.publisher}'s ethics-in-publishing requirements.`,
+    '',
+    'Thank you for considering our manuscript.',
     '',
     'Sincerely,',
-    meta.authors[0] || '[Corresponding Author]',
-    meta.affiliations[0] || '[Institution]',
+    cleanAuthors[0] || '[Corresponding Author]',
+    cleanAffils[0] || '[Institution]',
   ].join('\n');
 
-  const creditStatement = meta.authors.length
-    ? meta.authors.map((a, idx) =>
-        idx === 0
-          ? `${a}: Conceptualization, Methodology, Software, Formal analysis, Writing – original draft.`
-          : `${a}: Validation, Investigation, Writing – review & editing, Supervision.`
-      ).join('\n')
-    : '[Author 1]: Conceptualization, Methodology, Formal analysis, Writing – original draft.\n[Author 2]: Supervision, Writing – review & editing.';
-
-  const fundingCoiStatement = [
-    'Declaration of Competing Interest:',
+  // 2. Declaration of Interests (standalone formal document)
+  const declarationOfInterests = overrides?.declarationOfInterests || [
+    'Declaration of Interests',
+    '',
+    `Manuscript: "${cleanTitle}"`,
+    '',
     'The authors declare that they have no known competing financial interests or personal relationships that could have appeared to influence the work reported in this paper.',
     '',
-    'Funding:',
-    '[Förderquelle / Grant-Nummer eintragen oder: This research did not receive any specific grant from funding agencies in the public, commercial, or not-for-profit sectors.]',
-    '',
-    'Data Availability:',
-    'Data and code supporting the findings of this study are available upon reasonable request / via the linked repository.',
+    `Authors: ${cleanAuthors.length ? cleanAuthors.join(', ') : '[Autorennamen ergänzen]'}`,
   ].join('\n');
 
+  // 3. Funding and Data Availability Statement (standalone formal document)
+  const fundingDataStatement = overrides?.fundingDataStatement || [
+    'Funding and Data Availability',
+    '',
+    `Manuscript: "${cleanTitle}"`,
+    '',
+    'Funding:',
+    'This research did not receive any specific grant from funding agencies in the public, commercial, or not-for-profit sectors. [Alternativ: Förderquelle und Grant-Nummer eintragen.]',
+    '',
+    'Data Availability:',
+    'Data, code, and derived tables/figures supporting the findings of this study are available via the linked repository or from the corresponding author upon reasonable request.',
+  ].join('\n');
+
+  // 4. CRediT Author Statement (standalone formal document)
+  const creditStatement = overrides?.creditStatement || [
+    'CRediT Author Statement',
+    '',
+    `Manuscript: "${cleanTitle}"`,
+    '',
+    ...(cleanAuthors.length
+      ? cleanAuthors.map((a, idx) =>
+          idx === 0
+            ? `${a}: Conceptualization, Methodology, Software, Formal analysis, Investigation, Data Curation, Writing – Original Draft, Visualization.`
+            : `${a}: Validation, Supervision, Writing – Review & Editing.`
+        )
+      : [
+          '[Author 1]: Conceptualization, Methodology, Formal analysis, Writing – Original Draft.',
+          '[Author 2]: Validation, Supervision, Writing – Review & Editing.',
+        ]),
+  ].join('\n');
+
+  // 5. AI Declaration Statement (standalone formal document, clean prose + LaTeX option)
   const preset =
     AI_DECLARATION_PRESETS.find((p) => profile.publisher.toLowerCase().includes(p.publisher.toLowerCase().split(' ')[0])) ||
     AI_DECLARATION_PRESETS[0];
   const aiDeclarationLatex = aiTools
     ? preset.template(aiTools, aiPurpose)
     : AI_DECLARATION_PRESETS.find((p) => p.id === 'none').template();
+  const aiDeclarationStatement = overrides?.aiDeclarationStatement || [
+    preset.title || 'Declaration of Generative AI and AI-Assisted Technologies',
+    '',
+    `Manuscript: "${cleanTitle}"`,
+    '',
+    cleanPlainText(aiDeclarationLatex.replace(/\\section\*?\{[^{}]*\}/g, '')),
+  ].join('\n');
+
+  // Keep combined fundingCoiStatement for backwards compatibility with any older caller
+  const fundingCoiStatement = `${declarationOfInterests}\n\n${fundingDataStatement}`;
 
   const figurePackage = {
     requiredSeparate: Boolean(profile.submissionKit?.separateFigures),
@@ -192,63 +272,86 @@ export function buildSubmissionKit({
           : 'Separates SI-PDF (z. B. Elsevier / Nature / ACS / RSS)',
   };
 
+  const absMax = Number(profile.wordBudget?.abstractMax) || null;
   const checklist = [
-    { item: 'Separate Titelseite', required: Boolean(profile.submissionKit?.separateTitlePage), ready: Boolean(meta.title) },
-    { item: 'Anonymisiertes Hauptmanuskript', required: profile.anonymization === 'double-blind', ready: true },
-    { item: 'Separater Abstract (Wortlimit prüfen)', required: Boolean(profile.submissionKit?.separateAbstract), ready: meta.abstractWords > 0 && (!profile.wordBudget?.abstractMax || meta.abstractWords <= profile.wordBudget.abstractMax) },
+    { item: 'Separate Titelseite', required: Boolean(profile.submissionKit?.separateTitlePage), ready: Boolean(cleanTitle) },
+    { item: 'Separater Abstract', required: Boolean(profile.submissionKit?.separateAbstract), ready: meta.abstractWords > 0 && (!absMax || meta.abstractWords <= absMax) },
     { item: `Abbildungs-Paket (${figurePackage.recommendedFormat})`, required: figurePackage.requiredSeparate, ready: figurePackage.count > 0 || !figurePackage.requiredSeparate },
     { item: 'Cover Letter (Anschreiben)', required: Boolean(profile.submissionKit?.coverLetter), ready: true },
     { item: 'Highlights (3–5 Punkte ≤ 85 Zeichen)', required: Boolean(profile.submissionKit?.highlights), ready: highlights.every((h) => h.withinLimit) },
-    { item: 'CRediT + Funding / COI + AI Declaration', required: true, ready: true },
+    { item: 'Declaration of Interests', required: true, ready: true },
+    { item: 'Funding & Data Availability', required: true, ready: true },
+    { item: 'CRediT Author Statement', required: true, ready: true },
+    { item: 'AI Declaration Statement', required: Boolean(profile.submissionKit?.aiDeclaration), ready: true },
     { item: 'Suggested Reviewers (ohne Interessenkonflikt)', required: Boolean(profile.submissionKit?.suggestedReviewers), ready: suggestedReviewers.length > 0 },
   ];
 
+  const isSplitTemplate = templateId === 'medphys-2021' || profile.id === 'medical-physics-2021';
+
   return {
     profile,
-    meta,
+    meta: { ...meta, title: cleanTitle, authors: cleanAuthors, affiliations: cleanAffils, abstractText: cleanAbstract, keywords: cleanKeywords },
     titlePageText,
     anonymizedLatex,
-    separateAbstract: meta.abstractText,
-    abstractLimit: profile.wordBudget?.abstractMax || 250,
+    separateAbstract: overrides?.abstract ?? cleanAbstract,
+    abstractLimit: absMax,
     abstractWords: meta.abstractWords,
     highlights,
     coverLetter,
+    declarationOfInterests,
+    fundingDataStatement,
     creditStatement,
+    aiDeclarationStatement,
     fundingCoiStatement,
     aiDeclarationLatex,
     figurePackage,
     siPackage,
     suggestedReviewers,
     checklist,
+    isSplitTemplate,
   };
 }
 
-export async function exportSubmissionKitZip(kit, { latex = '', siLatex = '', bibText = '' } = {}) {
+export async function exportSubmissionKitZip(kit, { latex = '', siLatex = '', bibText = '', templateId = '' } = {}) {
   const zip = new JSZip();
-  zip.file('00_README_SUBMISSION.txt', `4writing Submission Kit for ${kit.profile.name} (${kit.profile.publisher})\nValid as of: ${kit.profile.validAsOf}\nOfficial Guidelines:\n${(kit.profile.sources || []).map((s) => `- ${s.label}: ${s.url}`).join('\n')}\n`);
+  zip.file(
+    '00_README_SUBMISSION.txt',
+    `4writing Submission Kit for ${kit.profile.name} (${kit.profile.publisher})\nValid as of: ${kit.profile.validAsOf}\nOfficial Guidelines:\n${(kit.profile.sources || []).map((s) => `- ${s.label}: ${s.url}`).join('\n')}\n`
+  );
   zip.file('01_Title_Page.txt', kit.titlePageText);
   zip.file('02_Cover_Letter.txt', kit.coverLetter);
   zip.file('03_Abstract.txt', kit.separateAbstract || '(Abstract ergänzen)');
   zip.file('04_Highlights.txt', (kit.highlights || []).map((h) => `- ${h.text} (${h.length} chars)`).join('\n'));
-  zip.file('05_Declarations_CRediT_COI_AI.txt', `${kit.creditStatement}\n\n${kit.fundingCoiStatement}\n\n${kit.aiDeclarationLatex}`);
+  zip.file('05_Declaration_of_Interests.txt', kit.declarationOfInterests);
+  zip.file('06_Funding_and_Data_Availability.txt', kit.fundingDataStatement);
+  zip.file('07_CRediT_Author_Statement.txt', kit.creditStatement);
+  zip.file('08_AI_Declaration_Statement.txt', kit.aiDeclarationStatement);
   if (kit.figurePackage?.items?.length) {
     zip.file(
-      '06_Figures_Manifest.txt',
+      '09_Figures_Manifest.txt',
       `Recommended Format: ${kit.figurePackage.recommendedFormat}\n\n` +
         kit.figurePackage.items.map((f) => `Figure ${f.index} [${f.label}] -> ${f.file}\nCaption: ${f.caption}`).join('\n\n')
     );
   }
   if (kit.suggestedReviewers?.length) {
     zip.file(
-      '07_Suggested_Reviewers.txt',
+      '10_Suggested_Reviewers.txt',
       kit.suggestedReviewers
-        .map((r, i) => `${i + 1}. ${r.name} (${r.institution || 'Independent'})\n   ORCID: ${r.orcid || '—'} | Works: ${r.worksCount || 0}\n   Rationale: ${r.rationale}`)
+        .map((r, i) => `${i + 1}. ${r.name} — ${r.institution || 'Independent'}\n   Field / Recent Work: ${r.recentWork || '—'} (${r.year || '—'})\n   ORCID: ${r.orcid || '—'} | Citations: ${r.citations ?? r.worksCount ?? 0}\n   Rationale: ${r.rationale}`)
         .join('\n\n')
     );
   }
   if (latex) {
     zip.file('manuscript_main.tex', latex);
-    if (kit.profile.anonymization === 'double-blind' || kit.profile.submissionKit?.separateTitlePage) {
+    const effectiveTpl = templateId || (kit.profile?.id === 'medical-physics-2021' ? 'medphys-2021' : '');
+    if (effectiveTpl) {
+      const bundle = buildTemplateSubmissionBundle(latex, effectiveTpl, { phase: 'initial' });
+      if (bundle?.separateFiles && Array.isArray(bundle.files)) {
+        for (const f of bundle.files) {
+          if (f?.name && f?.content) zip.file(f.name, f.content);
+        }
+      }
+    } else if (kit.profile.anonymization === 'double-blind' || kit.profile.submissionKit?.separateTitlePage) {
       zip.file('manuscript_anonymized.tex', kit.anonymizedLatex);
     }
   }
@@ -294,62 +397,83 @@ export function filterConflictedReviewers(candidates = [], manuscriptAuthors = [
 }
 
 export async function findSuggestedReviewers({ title = '', abstract = '', keywords = [], manuscriptAuthors = [], limit = 7 } = {}) {
-  const query = [
-    ...(Array.isArray(keywords) ? keywords.slice(0, 4) : []),
-    ...String(title || '').split(/\s+/).filter((w) => w.length >= 5).slice(0, 5),
-  ].join(' ').trim() || String(abstract || '').slice(0, 120).trim() || 'energy system optimization';
+  const stop = new Set(['about', 'above', 'after', 'among', 'analysis', 'approach', 'based', 'between', 'paper', 'review', 'study', 'system', 'systems', 'using', 'under', 'untitled', 'manuscript', 'method', 'methods', 'model', 'models', 'towards', 'toward', 'through']);
+  const cleanTerms = (str) =>
+    cleanPlainText(str)
+      .replace(/[^A-Za-z0-9ÄÖÜäöüß\s-]/g, ' ')
+      .split(/\s+/)
+      .filter((w) => w.length >= 4 && !stop.has(w.toLowerCase()));
+
+  const kwTerms = (Array.isArray(keywords) ? keywords : []).map((k) => cleanPlainText(k)).filter(Boolean).slice(0, 4);
+  const titleTerms = cleanTerms(title).slice(0, 6);
+  const absTerms = cleanTerms(abstract).slice(0, 6);
+  const primaryQuery = [...kwTerms, ...titleTerms].join(' ').trim() || absTerms.join(' ').trim() || 'scientific optimization modeling';
+  const fallbackQuery = (titleTerms.slice(0, 3).join(' ') || absTerms.slice(0, 3).join(' ') || kwTerms.slice(0, 2).join(' ')).trim();
 
   const candidates = [];
   const recentCoAuthors = [];
+  let usedQuery = primaryQuery;
 
-  try {
+  const fetchOpenAlexWorks = async (q) => {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 9000);
-    const url = `https://api.openalex.org/works?search=${encodeURIComponent(query)}&per-page=25&sort=cited_by_count:desc&filter=from_publication_date:2020-01-01`;
-    const resp = await fetch(url, {
-      headers: { 'User-Agent': '4writing-academic-editor/1.0 (mailto:support@4writing.local)' },
-      signal: controller.signal,
-    });
-    clearTimeout(timer);
-    if (resp.ok) {
+    try {
+      const url = `https://api.openalex.org/works?search=${encodeURIComponent(q)}&per-page=25&sort=cited_by_count:desc&filter=from_publication_date:2019-01-01`;
+      const resp = await fetch(url, {
+        headers: { 'User-Agent': '4writing-academic-editor/1.0 (mailto:support@4writing.local)' },
+        signal: controller.signal,
+      });
+      if (!resp.ok) return [];
       const data = await resp.json();
-      const authorNormSet = new Set((manuscriptAuthors || []).map(normalizePersonName).filter(Boolean));
-      for (const work of data.results || []) {
-        const authorships = work.authorships || [];
-        const namesInWork = authorships.map((a) => a.author?.display_name || '').filter(Boolean);
-        // If any manuscript author appears on this paper, all co-authors on this paper are conflicted!
-        if (namesInWork.some((n) => authorNormSet.has(normalizePersonName(n)))) {
-          recentCoAuthors.push(...namesInWork);
-          continue;
-        }
-        // Pick senior/corresponding or first author as strong candidate reviewer
-        const picks = [authorships[0], authorships[authorships.length - 1]].filter(Boolean);
-        for (const a of picks) {
-          const name = a.author?.display_name || '';
-          if (!name) continue;
-          const inst = a.institutions?.[0]?.display_name || '';
-          const country = a.institutions?.[0]?.country_code || '';
-          candidates.push({
-            name,
-            institution: inst ? `${inst}${country ? ` (${country})` : ''}` : 'Akademische Einrichtung',
-            orcid: a.author?.orcid || '',
-            recentWork: work.title || '',
-            year: work.publication_year || '',
-            doi: work.doi || '',
-            worksCount: work.cited_by_count || 0,
-            coAuthors: namesInWork,
-            rationale: `Fachliche Expertise belegt durch „${String(work.title || '').slice(0, 90)}“ (${work.publication_year || 'aktuell'}, ${work.cited_by_count || 0} Zitationen). Kein Koautoren-Konflikt im geprüften Publikationsfenster erkannt.`,
-          });
-        }
+      return Array.isArray(data?.results) ? data.results : [];
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+
+  try {
+    let works = await fetchOpenAlexWorks(primaryQuery);
+    if (!works.length && fallbackQuery && fallbackQuery !== primaryQuery) {
+      usedQuery = fallbackQuery;
+      works = await fetchOpenAlexWorks(fallbackQuery);
+    }
+    const authorNormSet = new Set((manuscriptAuthors || []).map(normalizePersonName).filter(Boolean));
+    for (const work of works) {
+      const authorships = work.authorships || [];
+      const namesInWork = authorships.map((a) => a.author?.display_name || '').filter(Boolean);
+      if (namesInWork.some((n) => authorNormSet.has(normalizePersonName(n)))) {
+        recentCoAuthors.push(...namesInWork);
+        continue;
+      }
+      const field = work.primary_topic?.display_name || work.concepts?.[0]?.display_name || '';
+      const picks = [authorships[0], authorships[authorships.length - 1]].filter(Boolean);
+      for (const a of picks) {
+        const name = a.author?.display_name || '';
+        if (!name) continue;
+        const inst = a.institutions?.[0]?.display_name || '';
+        const country = a.institutions?.[0]?.country_code || '';
+        candidates.push({
+          name,
+          institution: inst ? `${inst}${country ? ` (${country})` : ''}` : 'Akademische Einrichtung',
+          field: field || 'Fachgebiet laut Publikation',
+          orcid: a.author?.orcid || '',
+          recentWork: work.title || '',
+          year: work.publication_year || '',
+          doi: work.doi || '',
+          citations: work.cited_by_count || 0,
+          worksCount: work.cited_by_count || 0,
+          coAuthors: namesInWork,
+          rationale: `Publikation: „${String(work.title || '').slice(0, 95)}“ (${work.publication_year || 'aktuell'}, ${work.cited_by_count || 0} Zitationen)${field ? ` · Fachgebiet: ${field}` : ''}. Kein Koautoren-Konflikt im geprüften Fenster erkannt.`,
+        });
       }
     }
   } catch {
-    // fallback below if network blocked
+    // network unavailable
   }
 
   const filtered = filterConflictedReviewers(candidates, manuscriptAuthors, recentCoAuthors).slice(0, limit);
   return {
-    query,
+    query: usedQuery,
     totalCandidatesScanned: candidates.length,
     excludedConflicts: Math.max(0, candidates.length - filtered.length),
     reviewers: filtered,

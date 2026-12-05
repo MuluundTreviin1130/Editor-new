@@ -731,24 +731,46 @@ export function installDialogs(api){
     await loadTemplates();
     const available=templates.filter(row=>!row.current);
     const view=sheet('template-dialog','Wissenschaftliche Verlagsvorlagen');
-    const searchInput=el('input',{type:'search',placeholder:'Verlag oder Klasse filtern (z. B. Elsevier, IEEE, Springer, Nature, MDPI, Wiley, ACM …)','aria-label':'Vorlage suchen'});
+    const searchInput=el('input',{type:'search',placeholder:'Verlag oder Klasse filtern (z. B. Elsevier, IEEE, Springer, Nature, MDPI, Wiley, ACM, MedPhys …)','aria-label':'Vorlage suchen'});
     const select=el('select',{size:10,style:'width:100%'});
+    const infoBox=el('div',{class:'ws-tpl-info-box',style:'margin-top:8px;padding:10px 12px;border:1px solid var(--line);border-radius:6px;background:var(--panel);font-size:12.5px;line-height:1.45'});
+    const renderSelectedInfo=()=>{
+      const chosen=available.find(r=>r.id===select.value);
+      if(!chosen){infoBox.textContent='Wähle eine Vorlage, um Details zu Layout, Zitierstil und nativem LaTeX-Kompilierungsstatus zu sehen.';return;}
+      const verified=chosen.verified!==false&&chosen.nativeCompileStatus!=='open';
+      const statusBadge=el('span',{
+        style:`display:inline-block;padding:2px 7px;border-radius:4px;font-size:11.5px;font-weight:600;margin-right:8px;${verified?'background:#e3f1ed;color:#145c4e':'background:#fef3c7;color:#92400e'}`,
+        text:verified?'✓ Lokal mit MiKTeX geprüft':'⚠ Nativer TeX-Lauf offen (4writing-Vorschau aktiv)'
+      });
+      const metaText=`${chosen.publisher||'Verlag'} · ${chosen.columns===2?'2-spaltig':'1-spaltig'} · Compiler: ${chosen.nativeCompiler||'pdflatex'}${chosen.citationStyle?' · Zitierstil: '+chosen.citationStyle:''}`;
+      const nodes=[
+        el('div',{style:'display:flex;align-items:center;flex-wrap:wrap;gap:4px;margin-bottom:4px'},statusBadge,el('strong',{text:chosen.label||chosen.id})),
+        el('div',{class:'muted',text:metaText}),
+      ];
+      if(chosen.nativeCompileNote)nodes.push(el('div',{style:'margin-top:4px;color:var(--warn)',text:'Hinweis zum nativen LaTeX-Lauf: '+chosen.nativeCompileNote}));
+      if(chosen.submissionPhaseNote)nodes.push(el('div',{style:'margin-top:4px',text:'Einreichungsphase: '+chosen.submissionPhaseNote}));
+      infoBox.replaceChildren(...nodes);
+    };
     const repaintSelect=()=>{
       const q=searchInput.value.trim().toLowerCase();
-      const filtered=q?available.filter(r=>`${r.publisher||''} ${r.label||''} ${r.docclassName||''}`.toLowerCase().includes(q)):available;
+      const filtered=q?available.filter(r=>`${r.publisher||''} ${r.label||''} ${r.docclassName||''} ${r.citationStyle||''}`.toLowerCase().includes(q)):available;
       populateTemplateSelect(select,filtered,false);
       if(lastTemplate&&filtered.some(r=>r.id===lastTemplate))select.value=lastTemplate;
       else if(filtered[0])select.value=filtered[0].id;
+      renderSelectedInfo();
     };
     searchInput.addEventListener('input',repaintSelect);
+    select.addEventListener('change',renderSelectedInfo);
     repaintSelect();
     const titleInput=el('input',{type:'text',placeholder:'Optionaler Titel für neues Dokument'});
+    const verifiedCount=available.filter(r=>r.verified!==false&&r.nativeCompileStatus!=='open').length;
     view.body.append(
-      el('p',{class:'muted',text:'Wähle eine Vorlage eines wissenschaftlichen Verlags (oder eine eigene importierte Vorlage). Der bisherige Stand wird vor dem Umstellen automatisch gesichert.'}),
+      el('p',{class:'muted',text:`${available.length} Verlagsvorlagen verfügbar (${verifiedCount} lokal mit MiKTeX bestätigt; Vorlagen mit offenem nativen TeX-Lauf sind transparent gekennzeichnet). Der bisherige Stand wird vor dem Umstellen gesichert.`}),
       el('div',{class:'grid2'},
         field('Verlag / Vorlage suchen',searchInput,true),
         field('Verlagsvorlage',select,true),
-        field('Titel (bei neuem Dokument)',titleInput,true)));
+        field('Titel (bei neuem Dokument)',titleInput,true)),
+      infoBox);
     view.actions.append(
       button('Auf aktuelles Manuskript anwenden',async()=>{
         if(!select.value){view.status.textContent='Bitte eine Vorlage wählen.';return;}

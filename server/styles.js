@@ -314,6 +314,7 @@ export function sanitizeStyleEntry(raw, fallback = DEFAULT_ACADEMIC_STYLES[0]) {
   const align = ['left', 'center', 'right', 'justify'].includes(raw?.align) ? raw.align : (base.align || 'left');
   const textTransform = ['none', 'uppercase', 'lowercase', 'capitalize'].includes(raw?.textTransform) ? raw.textTransform : 'none';
   const border = ['none', 'bottom', 'top', 'left', 'box'].includes(raw?.border) ? raw.border : 'none';
+  const listStyle = ['none', 'bullet', 'number', 'letter', 'arrow'].includes(raw?.listStyle) ? raw.listStyle : (base.listStyle || 'none');
   return {
     id,
     name,
@@ -325,6 +326,8 @@ export function sanitizeStyleEntry(raw, fallback = DEFAULT_ACADEMIC_STYLES[0]) {
     italic: Boolean(raw?.italic),
     underline: Boolean(raw?.underline),
     strike: Boolean(raw?.strike),
+    subscript: Boolean(raw?.subscript) && !Boolean(raw?.superscript),
+    superscript: Boolean(raw?.superscript),
     textTransform,
     color: safeColor(raw?.color, base.color || '#1b2428'),
     highlight: safeColor(raw?.highlight, ''),
@@ -334,6 +337,7 @@ export function sanitizeStyleEntry(raw, fallback = DEFAULT_ACADEMIC_STYLES[0]) {
     spaceAfterPt: clampNum(raw?.spaceAfterPt, 0, 48, base.spaceAfterPt || 6),
     indentLeftEm: clampNum(raw?.indentLeftEm, 0, 8, base.indentLeftEm || 0),
     firstLineEm: clampNum(raw?.firstLineEm, 0, 5, base.firstLineEm || 0),
+    listStyle,
     shading: safeColor(raw?.shading, ''),
     border,
   };
@@ -438,6 +442,13 @@ function styleToCssBody(s) {
   decls.push(`font-style:${s.italic ? 'italic' : 'normal'}`);
   const dec = [s.underline ? 'underline' : '', s.strike ? 'line-through' : ''].filter(Boolean).join(' ') || 'none';
   decls.push(`text-decoration:${dec}`);
+  if (s.superscript) {
+    decls.push('vertical-align:super');
+    decls.push('font-size:0.78em');
+  } else if (s.subscript) {
+    decls.push('vertical-align:sub');
+    decls.push('font-size:0.78em');
+  }
   if (s.textTransform && s.textTransform !== 'none') decls.push(`text-transform:${s.textTransform}`);
   if (s.color) {
     const inkKind = classifyNeutralInk(s.color);

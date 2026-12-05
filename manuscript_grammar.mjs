@@ -2,7 +2,17 @@ import {Dialect,LocalLinter,SuggestionKind} from './index.js';
 import {slimBinary} from './slimBinary.js';
 import {TECHNICAL_WORDS, applyRuleSet, deduplicateIssues} from './style_rules.mjs';
 
-const linter=new LocalLinter({binary:slimBinary,dialect:Dialect.British});
+const linters = new Map();
+function getLinter(dialectPref = 'en-GB') {
+  const key = dialectPref === 'en-US' || dialectPref === 'us' ? 'en-US' : 'en-GB';
+  if (!linters.has(key)) {
+    linters.set(key, new LocalLinter({
+      binary: slimBinary,
+      dialect: key === 'en-US' ? Dialect.American : Dialect.British,
+    }));
+  }
+  return linters.get(key);
+}
 const technicalWords=TECHNICAL_WORDS;
 
 function maskBalancedCommand(source, names) {
@@ -67,11 +77,25 @@ function category(kind) {
   return null;
 }
 
-export async function review(source, windowStart=0, windowEnd=source.length, onPartial=null) {
+function isLikelyProperName(original, start, word) {
+  if (!/^[A-ZÄÖÜ][a-zäöüßA-Z0-9-]{1,}$/.test(word)) return false;
+  const before = original.slice(Math.max(0, start - 32), start);
+  // Preceded by academic title or institutional phrase
+  if (/(?:Prof\.|Dr\.|Ing\.|University of|Institute of|Department of|Faculty of|Technische Universität|Hochschule|FH|TU|ETH|RWTH)\s+(?:[A-ZÄÖÜ][a-zäöüß-]+\s+){0,2}$/.test(before)) {
+    return true;
+  }
+  // Mid-sentence Title-Case proper noun (not after sentence punctuation or newline)
+  if (/[a-zäöüß0-9,);]\s+$/.test(before) && !/[.!?:\n]\s*$/.test(before)) {
+    return true;
+  }
+  return false;
+}
+
+export async function review(source, windowStart=0, windowEnd=source.length, onPartial=null, dialect='en-GB') {
   const prose=proseForReview(source).slice(windowStart,windowEnd);
   const original=source.slice(windowStart,windowEnd);
   if(typeof onPartial==='function'){
-    const quick=applyRuleSet(prose, original, [])
+    const quick=applyRuleSet(prose, original, [], dialect)
       .map(issue=>({...issue,start:issue.start+windowStart,end:issue.end+windowStart}));
     onPartial(quick);
   }
@@ -79,6 +103,7 @@ export async function review(source, windowStart=0, windowEnd=source.length, onP
   // LaTeX in place keeps each diagnostic in the original source.
   const issues=[];
   try {
+    const linter = getLinter(dialect);
     for(const lint of await linter.lint(prose,{language:'plaintext'})) {
       try {
         const type=category(lint.lint_kind());
@@ -90,7 +115,7 @@ export async function review(source, windowStart=0, windowEnd=source.length, onP
         const old=original.slice(start,end);
         if(!old.trim() || old!==prose.slice(start,end))continue;
         if(type==='spelling' && (/^[A-Z][A-Z0-9-]{1,}$/.test(old) ||
-            technicalWords.test(old) || /^[a-z]\.$/i.test(old)))continue;
+            technicalWords.test(old) || /^[a-z]\.$/i.test(old) || isLikelyProperName(original, start, old)))continue;
         const suggestions=lint.suggestions();
         const replacements=suggestions.map(suggestion=>{
           const insert=suggestion.get_replacement_text();
@@ -105,14 +130,14 @@ export async function review(source, windowStart=0, windowEnd=source.length, onP
   } catch {
     // Keep rule-based style and sentence-readability checks active even if WASM fails
   }
-  return applyRuleSet(prose, original, issues)
+  return applyRuleSet(prose, original, issues, dialect)
     .map(issue=>({...issue,start:issue.start+windowStart,end:issue.end+windowStart}));
 }
 
-async function languageTool(source, windowStart, windowEnd, usePublic=false){
+async function languageTool(source, windowStart, windowEnd, usePublic=false, dialect='en-GB'){
   const prose=proseForReview(source).slice(windowStart, Math.min(windowEnd, windowStart+10000));
   try{
-    const response=await fetch('/authoring/languagetool',{method:'POST',headers:{'Content-Type':'application/json','X-Editor-Action':'languagetool'},body:JSON.stringify({text:prose,usePublic})});
+    const response=await fetch('/authoring/languagetool',{method:'POST',headers:{'Content-Type':'application/json','X-Editor-Action':'languagetool'},body:JSON.stringify({text:prose,usePublic,language:dialect})});
     if(!response.ok)return null;
     const data=await response.json();
     if(!data.available)return null;
@@ -131,7 +156,8 @@ async function languageTool(source, windowStart, windowEnd, usePublic=false){
 if(typeof WorkerGlobalScope!=='undefined' && self instanceof WorkerGlobalScope) {
   let languageToolQuietUntil=0;
   self.onmessage=async({data})=>{
-    const {id,source,selection,languagetool,usePublic}=data;
+    const {id,source,selection,languagetool,usePublic,dialect}=data;
+    const targetDialect = dialect === 'en-US' ? 'en-US' : 'en-GB';
     try {
       let start=0,end=source.length;
       if(selection){
@@ -142,9 +168,9 @@ if(typeof WorkerGlobalScope!=='undefined' && self instanceof WorkerGlobalScope) 
       }
       const issues=await review(source,start,end,!selection?(quick)=>{
         self.postMessage({id,selection:false,partial:true,issues:quick});
-      }:null);
+      }:null,targetDialect);
       if(languagetool && (usePublic || Date.now()>languageToolQuietUntil)){
-        const extra=await languageTool(source,start,end,Boolean(usePublic));
+        const extra=await languageTool(source,start,end,Boolean(usePublic),targetDialect);
         if(!extra)languageToolQuietUntil=Date.now()+60000;
         else for(const issue of extra){
           if(!issues.some(item=>item.start<issue.end && item.end>issue.start))issues.push(issue);

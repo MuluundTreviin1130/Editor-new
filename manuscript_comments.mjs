@@ -66,6 +66,15 @@ export function installComments({documentKey,getAnchor,apply,hint}) {
       if(!remember())return;
       const note=draft;
       compose.close();draft=null;
+      if(typeof window.manuscriptSendCommentToChat==='function'){
+        await window.manuscriptSendCommentToChat(note,async(proposed)=>{
+          if(!apply)return false;
+          const ok=await apply(note,proposed);
+          if(ok){note.applied=true;write(note);render();}
+          return ok;
+        });
+        return;
+      }
       showReply(note,true);
       await send(note);
     };

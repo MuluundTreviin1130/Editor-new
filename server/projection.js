@@ -176,9 +176,9 @@ export function soften(raw) {
   if (/^\\(?:label|index|phantom|vphantom|hphantom|vspace|hspace|markboth|markright|pagestyle|thispagestyle)\*?\{[^{}]*\}$/.test(raw)) return '';
   if (/^\\(?:noindent|centering|raggedright|raggedleft|smallskip|medskip|bigskip|newline|linebreak|pagebreak|clearpage|newpage|par|protect|relax)$/.test(raw)) return '';
 
-  // Unwrap font-size / font-family / size-macro groups recursively so Word view never leaks LaTeX
+  // Unwrap font-size / font-family / size-macro / color / style groups recursively so Word view never leaks LaTeX
   let unwrapped = raw;
-  for (let guard = 0; guard < 4; guard++) {
+  for (let guard = 0; guard < 6; guard++) {
     const fsz = FONTSIZE_GROUP_RE.exec(unwrapped);
     if (fsz) {
       unwrapped = fsz[1];
@@ -199,7 +199,12 @@ export function soften(raw) {
       unwrapped = sty[2];
       continue;
     }
-    const anyStyle = /^\\(?:emph|textit|textbf|underline|sout|hl|textsf|texttt|textrm|textsc|textsuperscript|textsubscript)\{([^{}]*)\}$/.exec(unwrapped);
+    const colM = /^\\(?:textcolor|colorbox)(?:\[[^\]]*\])?\{[^{}]*\}\{([\s\S]*)\}$/.exec(unwrapped);
+    if (colM) {
+      unwrapped = colM[1];
+      continue;
+    }
+    const anyStyle = /^\\(?:emph|textit|textbf|underline|uline|sout|hl|textsf|texttt|textrm|textsc|textsuperscript|textsubscript|textnormal|textup|textsl)\{([\s\S]*)\}$/.exec(unwrapped);
     if (anyStyle) {
       unwrapped = anyStyle[1];
       continue;
@@ -207,7 +212,9 @@ export function soften(raw) {
     const inlineCleaned = unwrapped
       .replace(/\{\\fontsize\{[0-9.]+(?:pt)?\}\{[0-9.]+(?:pt)?\}\\selectfont\s+([^{}]*)\}/g, '$1')
       .replace(/\{\\fontfamily\{[a-z0-9]+\}\\selectfont\s+([^{}]*)\}/g, '$1')
-      .replace(/\{\\(?:tiny|scriptsize|footnotesize|small|normalsize|large|Large|LARGE|huge|Huge)\s+([^{}]*)\}/g, '$1');
+      .replace(/\{\\(?:tiny|scriptsize|footnotesize|small|normalsize|large|Large|LARGE|huge|Huge)\s+([^{}]*)\}/g, '$1')
+      .replace(/\\(?:textcolor|colorbox)(?:\[[^\]]*\])?\{[^{}]*\}\{([^{}]*)\}/g, '$1')
+      .replace(/\\(?:textbf|textit|emph|underline|uline|sout|hl|textsf|texttt|textrm|textsc|textsuperscript|textsubscript)\{([^{}]*)\}/g, '$1');
     if (inlineCleaned !== unwrapped) {
       unwrapped = inlineCleaned;
       continue;
@@ -216,7 +223,8 @@ export function soften(raw) {
   }
   if (unwrapped !== raw) {
     return decodeLatexAccents(unwrapped)
-      .replace(/\\(?:textbf|textit|emph|underline|sout|hl|textsf|texttt|textrm|textsc|textsuperscript|textsubscript)\{([^{}]*)\}/g, '$1')
+      .replace(/\\(?:textcolor|colorbox)(?:\[[^\]]*\])?\{[^{}]*\}\{([^{}]*)\}/g, '$1')
+      .replace(/\\(?:textbf|textit|emph|underline|uline|sout|hl|textsf|texttt|textrm|textsc|textsuperscript|textsubscript)\{([^{}]*)\}/g, '$1')
       .replace(/\\,/g, '\u2009')
       .replace(/\\([%&_#$~{}])/g, '$1')
       .replace(/~/g, '\u00a0')
@@ -243,7 +251,7 @@ export function soften(raw) {
 
   const refMatch = /^\\(?:eq|auto|page|[cC])?ref\*?(?:\[[^\]]*\])?\{([^{}]+)\}$/.exec(raw);
   if (refMatch) {
-    return `[${refMatch[1]}]`;
+    return `${refMatch[1]}`;
   }
 
   const footMatch = /^\\footnote\{([\s\S]*)\}$/.exec(raw);

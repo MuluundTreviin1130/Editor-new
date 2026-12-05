@@ -1949,9 +1949,9 @@ body.shell[data-pane-order="pdf-first"] > main:not(.only-editor):not(.only-previ
 #rail-hover-zone{display:none}
 body.shell.rail-autohide{--rail-eff:0px;--rail-gap:0px}
 body.shell.rail-autohide #rail-size{display:none!important}
-body.shell.rail-autohide #rail-hover-zone{display:block;position:fixed;left:0;top:0;bottom:0;width:12px;z-index:42;cursor:pointer;background:linear-gradient(to right,color-mix(in srgb,var(--accent) 18%,transparent),transparent)}
+body.shell.rail-autohide #rail-hover-zone{display:block;position:fixed;left:0;top:120px;bottom:28px;width:12px;z-index:42;cursor:pointer;background:linear-gradient(to right,color-mix(in srgb,var(--accent) 18%,transparent),transparent)}
 body.shell.rail-autohide #rail-hover-zone::after{content:"›";position:fixed;left:2px;top:50%;transform:translateY(-50%);font-size:12px;font-weight:700;color:var(--accent);opacity:.55;pointer-events:none}
-body.shell.rail-autohide #project-rail{position:fixed!important;left:0;top:0;bottom:0;width:var(--rail,232px);z-index:45;transform:translateX(-102%);opacity:0;pointer-events:none;box-shadow:8px 0 28px rgba(15,35,33,.18);transition:transform .2s cubic-bezier(.16,1,.3,1),opacity .18s ease}
+body.shell.rail-autohide #project-rail{position:fixed!important;left:0;top:116px;bottom:28px;width:var(--rail,232px);z-index:45;transform:translateX(-102%);opacity:0;pointer-events:none;box-shadow:8px 0 28px rgba(15,35,33,.18);transition:transform .2s cubic-bezier(.16,1,.3,1),opacity .18s ease}
 body.shell.rail-autohide.rail-hover-open #project-rail,
 body.shell.rail-autohide #project-rail:focus-within{transform:translateX(0);opacity:1;pointer-events:auto}
 body.shell.rail-autohide.reading-mode #rail-hover-zone{display:none!important}
@@ -2662,4 +2662,255 @@ body.shell.mode-si #si-workspace-shell{display:flex}
 .ws-privacy-card{border:1px solid var(--line);border-radius:8px;padding:12px 14px;background:var(--paper);display:flex;flex-direction:column;gap:6px}
 .ws-privacy-card h4{margin:0;font-size:13.5px;color:var(--ink)}
 .ws-privacy-card p{margin:0;font-size:12.5px;line-height:1.52;color:var(--muted)}
+
+/* =====================================================================
+   Calm Classic Ribbon, Status-Bar AI Switcher & Word/PDF Refinements
+   ===================================================================== */
+
+/* Calmer classic ribbon inspired by Reading Mode */
+#tab-row{
+  background:var(--paper);
+  border-bottom:1px solid var(--line);
+  padding:2px 12px 0;
+  gap:2px 6px;
+}
+#tab-row [role=tab]{
+  color:var(--muted);
+  border-bottom:2px solid transparent;
+  padding:7px 11px 6px;
+  font-size:12.5px;
+  font-weight:500;
+  background:transparent;
+  transition:color .14s ease, border-color .14s ease, background .14s ease;
+}
+#tab-row [role=tab]:hover{
+  color:var(--ink);
+  background:color-mix(in srgb, var(--accent) 5%, transparent);
+}
+#tab-row [role=tab][aria-selected="true"]{
+  color:var(--accent);
+  border-bottom-color:var(--accent);
+  background:transparent;
+  font-weight:650;
+}
+#ribbon{
+  background:color-mix(in srgb, var(--panel) 84%, var(--paper));
+  border-bottom:1px solid var(--line);
+  gap:6px;
+  padding:6px 12px 7px;
+  min-height:54px;
+}
+#ribbon .group{
+  background:var(--paper);
+  border:1px solid color-mix(in srgb, var(--line) 85%, transparent);
+  border-radius:8px;
+  padding:5px 9px 4px;
+  box-shadow:0 1px 2px rgba(15,35,32,.03);
+}
+#ribbon .group > .name{
+  color:var(--muted);
+  font-size:10px;
+  letter-spacing:.03em;
+  text-transform:uppercase;
+  opacity:.82;
+}
+#ribbon .group button{
+  border-color:color-mix(in srgb, var(--line) 85%, transparent);
+  background:var(--paper);
+  border-radius:5px;
+  padding:4px 8px;
+  font-size:12px;
+  transition:background .12s ease, border-color .12s ease, color .12s ease;
+}
+#ribbon .group button:hover{
+  background:var(--accent-soft);
+  border-color:color-mix(in srgb, var(--accent) 45%, var(--line));
+}
+
+/* Neutralize loud permanent green fill on #eq-numbers when active */
+.shell #ribbon button#eq-numbers[aria-pressed="true"]{
+  background:color-mix(in srgb, var(--accent) 10%, var(--paper));
+  color:var(--ink);
+  border-color:color-mix(in srgb, var(--accent) 42%, var(--line));
+  font-weight:600;
+}
+.shell #ribbon button#eq-numbers[aria-pressed="true"]:hover{
+  background:var(--accent-soft);
+}
+
+/* Always keep word-count visible in status bar & style quiet AI switcher */
+#status-bar{
+  flex-wrap:nowrap;
+  overflow:visible;
+}
+#status-bar #state{
+  flex:1 1 60px;
+  min-width:0;
+}
+#status-bar .word-count{
+  flex:0 0 auto;
+  flex-shrink:0;
+  display:inline-flex;
+  align-items:center;
+  gap:8px;
+}
+#status-bar #status-ai-chip{
+  flex:0 0 auto;
+  display:inline-flex;
+  align-items:center;
+  gap:6px;
+  font-size:12px;
+  font-weight:500;
+  cursor:pointer;
+  padding:3px 10px;
+  border-left:1px solid color-mix(in srgb,currentColor 22%,transparent);
+  border-right:0;
+}
+#status-bar #status-ai-chip .status-ai-dot{
+  width:7px;
+  height:7px;
+  border-radius:50%;
+  background:currentColor;
+  opacity:.55;
+  flex:none;
+}
+#status-bar #status-ai-chip[data-connected="true"] .status-ai-dot{
+  background:#86efac;
+  opacity:1;
+}
+.status-ai-menu{
+  position:fixed;
+  z-index:1200;
+  min-width:250px;
+  max-width:340px;
+  max-height:52vh;
+  overflow-y:auto;
+  background:var(--paper);
+  color:var(--ink);
+  border:1px solid var(--line);
+  border-radius:8px;
+  box-shadow:0 12px 32px rgba(15,35,32,.18);
+  padding:6px;
+  display:flex;
+  flex-direction:column;
+  gap:3px;
+}
+.status-ai-menu button{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:8px;
+  width:100%;
+  text-align:left;
+  padding:6px 9px;
+  border:1px solid transparent;
+  border-radius:5px;
+  background:transparent;
+  color:var(--ink);
+  font-size:12.5px;
+  cursor:pointer;
+}
+.status-ai-menu button:hover{
+  background:var(--accent-soft);
+  border-color:color-mix(in srgb, var(--accent) 30%, var(--line));
+}
+.status-ai-menu button[aria-current="true"]{
+  background:var(--accent-soft);
+  color:var(--accent);
+  font-weight:650;
+}
+.status-ai-menu .status-ai-sep{
+  border:0;
+  border-top:1px solid var(--line);
+  margin:4px 0;
+}
+
+/* Interactive PDF preview figure drag-resize handle */
+.pdf-fig-frame{
+  position:relative;
+  display:inline-block;
+  max-width:100%;
+  border:1px solid transparent;
+  border-radius:4px;
+  transition:border-color .15s ease;
+}
+.pdf-fig-frame:hover,
+.pdf-fig-frame.is-resizing{
+  border-color:color-mix(in srgb, var(--accent) 65%, transparent);
+}
+.pdf-fig-resize-handle{
+  position:absolute;
+  right:-5px;
+  bottom:-5px;
+  width:14px;
+  height:14px;
+  border-radius:3px;
+  background:var(--accent);
+  border:2px solid #fff;
+  box-shadow:0 1px 4px rgba(0,0,0,.28);
+  cursor:nwse-resize;
+  opacity:0;
+  transition:opacity .15s ease;
+  z-index:5;
+}
+.pdf-fig-frame:hover .pdf-fig-resize-handle,
+.pdf-fig-frame.is-resizing .pdf-fig-resize-handle{
+  opacity:1;
+}
+
+/* Clean inline cross-reference chips in Word prose */
+#word-prose .word-ref-chip{
+  display:inline;
+  padding:0 4px;
+  border-radius:3px;
+  background:color-mix(in srgb, var(--accent) 10%, transparent);
+  color:var(--accent);
+  font-size:.94em;
+  font-weight:500;
+}
+
+/* Inline-editable document comments */
+#side .card .note-editable-text{
+  cursor:text;
+  border-radius:4px;
+  padding:2px 4px;
+  margin:2px -4px;
+}
+#side .card .note-editable-text:hover{
+  background:color-mix(in srgb, var(--accent) 7%, transparent);
+}
+#side .card .note-inline-editor{
+  width:100%;
+  min-height:58px;
+  margin:4px 0;
+  font-size:12.5px;
+  line-height:1.45;
+  resize:vertical;
+}
+
+/* Visible Track Changes active indicator */
+body.track-changes-active #word-prose{
+  box-shadow:inset 4px 0 0 #c97a16;
+}
+body.track-changes-active #word-prose::before{
+  content:"Änderungen verfolgen aktiv — Bearbeitungen werden als Vorschläge protokolliert";
+  display:block;
+  margin:-6px 0 14px;
+  padding:5px 10px;
+  border-radius:6px;
+  background:#fff8eb;
+  border:1px solid #f0d399;
+  color:#8a5108;
+  font:12px/1.35 "Segoe UI",system-ui,sans-serif;
+  font-weight:600;
+}
+
+/* De-emphasized dialect bar in Writing Review */
+.review-dialect-bar{
+  opacity:.88;
+  background:var(--panel);
+  font-size:11.5px;
+  padding:5px 8px;
+}
+
 

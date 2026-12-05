@@ -11,17 +11,57 @@ import { compileBuiltInPdf, validateLatexSource } from './pdf_compiler.js';
 export const GUIDELINES_DIR = path.join(ROOT, '.manuscript-guidelines');
 const INDEX_FILE = path.join(GUIDELINES_DIR, 'index.json');
 
-// Baseline publisher fallback profiles ONLY used when no authentic imported ZIP pack exists for a journal.
+const REPO_CONFIG_FILE = path.join(GUIDELINES_DIR, 'repo_config.json');
+
+export function getGuidelinesRepoConfig() {
+  try {
+    if (fs.existsSync(REPO_CONFIG_FILE)) {
+      const parsed = JSON.parse(fs.readFileSync(REPO_CONFIG_FILE, 'utf8'));
+      if (parsed && typeof parsed === 'object') {
+        return {
+          repository: String(parsed.repository || '').trim(),
+          branch: String(parsed.branch || 'main').trim() || 'main',
+          lastSyncedAt: String(parsed.lastSyncedAt || ''),
+        };
+      }
+    }
+  } catch {
+    // ignore corrupt config
+  }
+  const idx = readIndexRaw();
+  return {
+    repository: String(idx.sourceRepo || '').trim(),
+    branch: String(idx.branch || 'main').trim() || 'main',
+    lastSyncedAt: String(idx.updatedAt || ''),
+  };
+}
+
+export function saveGuidelinesRepoConfig({ repository = '', branch = 'main', lastSyncedAt = '' } = {}) {
+  ensureDir();
+  const prev = getGuidelinesRepoConfig();
+  const next = {
+    repository: String(repository || '').trim(),
+    branch: String(branch || 'main').trim() || 'main',
+    lastSyncedAt: lastSyncedAt || prev.lastSyncedAt || '',
+  };
+  fs.writeFileSync(REPO_CONFIG_FILE, JSON.stringify(next, null, 2), 'utf8');
+  return next;
+}
+
+// Baseline publisher fallback profiles ONLY used when no authentic imported ZIP/GitHub pack exists for a journal.
+// IMPORTANT: Never fabricate global word/figure/table limits; set null whenever limits depend on the specific journal or conference track.
 export const BASELINE_JOURNAL_PROFILES = [
   {
     id: 'baseline-elsevier',
     publisher: 'Elsevier',
     journal: 'Elsevier (Standard-Basis)',
     source: 'baseline',
-    limits: { abstractMaxWords: 250, maxWords: 8000, maxFigures: 10, maxTables: 8 },
+    limits: { abstractMaxWords: null, maxWords: null, maxFigures: null, maxTables: null },
+    limitNote: 'Kein pauschales Verlagslimit — Wort-, Abbildungs- und Tabellenlimits hängen vom jeweiligen Elsevier-Einzeljournal ab.',
+    latexInstructions: 'Offizielle Klasse: elsarticle.cls oder cas-sc.cls / cas-dc.cls. Bibliografie je nach Journal: elsarticle-num, elsarticle-harv oder elsarticle-num-names.',
     checklist: [
-      'Abstract unter 250 Wörtern, eigenständig verständlich ohne unaufgelöste Abkürzungen',
-      'Highlights (3–5 kurze Bulletpoints) und 4–6 Keywords vorhanden',
+      'Abstract eigenständig verständlich ohne unaufgelöste Abkürzungen (Wortlimit im konkreten Einzeljournal prüfen)',
+      'Highlights (3–5 kurze Kernaussagen ≤ 85 Zeichen) und Keywords vorhanden (falls vom Journal verlangt)',
       'CRediT Author Contribution Statement enthalten',
       'Declaration of Competing Interests / Conflict of Interest angegeben',
       'Funding / Förderhinweis und Data Availability Statement vorhanden',
@@ -33,9 +73,11 @@ export const BASELINE_JOURNAL_PROFILES = [
     publisher: 'IEEE',
     journal: 'IEEE Transactions / Conference (Standard-Basis)',
     source: 'baseline',
-    limits: { abstractMaxWords: 250, maxWords: 9000, maxFigures: 12, maxTables: 8 },
+    limits: { abstractMaxWords: null, maxWords: null, maxFigures: null, maxTables: null },
+    limitNote: 'IEEE nutzt seitenbasierte Vorgaben (Konferenzen meist 6–8 Seiten; Transactions je nach Zeitschrift) — kein festes Wortlimit.',
+    latexInstructions: 'Offizielle Klasse: IEEEtran.cls (Optionen conference, journal, compsoc, comsoc, transmag). Bibliografie: IEEEtran.bst.',
     checklist: [
-      'Abstract zwischen 150 und 250 Wörtern ohne Zitate und Formeln',
+      'Abstract ohne Zitate, Gleichungen und unaufgelöste Abkürzungen (Umfang laut Call for Papers / Transactions-Profil)',
       'Index Terms / Keywords unmittelbar nach dem Abstract',
       'Nummerierte Zitate in Erscheinungsreihenfolge (IEEEtran)',
       'Alle Gleichungen, Tabellen und Abbildungen im Text verlinkt',
@@ -47,9 +89,11 @@ export const BASELINE_JOURNAL_PROFILES = [
     publisher: 'Springer Nature',
     journal: 'Springer Nature / Nature Portfolio (Standard-Basis)',
     source: 'baseline',
-    limits: { abstractMaxWords: 200, maxWords: 6000, maxFigures: 8, maxTables: 6 },
+    limits: { abstractMaxWords: null, maxWords: null, maxFigures: null, maxTables: null },
+    limitNote: 'Umfangs- und Abstract-Limits variieren stark zwischen Nature-Portfolio-Titeln und Springer-Fachjournalen.',
+    latexInstructions: 'Offizielle Klasse: sn-jnl.cls (Standard-Springer-Nature-Vorlage) bzw. llncs.cls für LNCS-Konferenzen.',
     checklist: [
-      'Kompakter Abstract (max. 150–200 Wörter) mit Kernbefund',
+      'Prägnanter Abstract mit Kernbefund gemäß Journalvorgabe',
       'Data Availability & Code Availability Statements verbindlich angegeben',
       'Ethics / IRB / Informed Consent (falls Human-/Tierdaten betroffen)',
       'Competing Interests und Author Contributions vollständig',
@@ -61,7 +105,9 @@ export const BASELINE_JOURNAL_PROFILES = [
     publisher: 'MDPI',
     journal: 'MDPI Journals (Standard-Basis)',
     source: 'baseline',
-    limits: { abstractMaxWords: 200, maxWords: 10000, maxFigures: 12, maxTables: 10 },
+    limits: { abstractMaxWords: 200, maxWords: null, maxFigures: null, maxTables: null },
+    limitNote: 'MDPI begrenzt den Abstract offiziell auf ca. 200 Wörter; eine feste Obergrenze für die Gesamtwortzahl gibt es nicht.',
+    latexInstructions: 'Offizielle Klasse: Definitions/mdpi.cls mit mdpi.bst (nummerierter Zitierstil).',
     checklist: [
       'Strukturierter unnummerierter Abstract unter 200 Wörtern',
       '3–10 Keywords nach dem Abstract',
@@ -74,7 +120,9 @@ export const BASELINE_JOURNAL_PROFILES = [
     publisher: 'ACM',
     journal: 'ACM Proceedings / Transactions (Standard-Basis)',
     source: 'baseline',
-    limits: { abstractMaxWords: 250, maxWords: 10000, maxFigures: 10, maxTables: 8 },
+    limits: { abstractMaxWords: null, maxWords: null, maxFigures: null, maxTables: null },
+    limitNote: 'ACM arbeitet mit Seitenlimits je Konferenz-Track bzw. Journal-Artikellänge — kein pauschales Wortlimit.',
+    latexInstructions: 'Offizielle Klasse: acmart.cls (sigconf, acmsmall, manuscript) mit ACM-Reference-Format.bst.',
     checklist: [
       'CCS Concepts und Keywords vorhanden',
       'Double-Blind-Anonymisierung für Begutachtung eingehalten (falls Peer-Review-Phase)',
@@ -87,7 +135,9 @@ export const BASELINE_JOURNAL_PROFILES = [
     publisher: 'Reporting Guidelines',
     journal: 'CONSORT / PRISMA Checkliste (Standard-Basis)',
     source: 'baseline',
-    limits: { abstractMaxWords: 300, maxWords: 8000, maxFigures: 10, maxTables: 8 },
+    limits: { abstractMaxWords: null, maxWords: null, maxFigures: null, maxTables: null },
+    limitNote: 'Reporting-Guidelines definieren Berichtspflichten, keine Wortlimits.',
+    latexInstructions: 'Kombination mit der jeweiligen Verlagsvorlage des Zieljournals.',
     checklist: [
       'Studientyp bzw. Review-Design explizit im Titel oder Abstract benannt',
       'Suchstrategie / Einschluss- & Ausschlusskriterien transparent dokumentiert',
@@ -678,6 +728,7 @@ export async function syncGuidelinesFromGitHubBranch({ repository, branch = 'cod
       }
     }
     if (results.length) {
+      saveGuidelinesRepoConfig({ repository: tree.repository, branch: tree.branch, lastSyncedAt: new Date().toISOString() });
       return {
         ok: true,
         repository: tree.repository,
@@ -688,15 +739,20 @@ export async function syncGuidelinesFromGitHubBranch({ repository, branch = 'cod
     }
   }
 
-  // Fallback: pack any guideline/checklist folder directly from the branch
-  const docFiles = tree.files.filter(
-    (f) => /(?:guideline|checklist|richtlinie|journal)/i.test(f.path) && /\.(md|txt|json|csv|yml|yaml|docx|pdf)$/i.test(f.path)
+  // Fallback: pack guideline/checklist folders OR all readable docs directly from a dedicated guidelines repo
+  let docFiles = tree.files.filter(
+    (f) => /(?:guideline|checklist|richtlinie|journal|author|template|verlag|policy|profile)/i.test(f.path) && /\.(md|txt|json|csv|yml|yaml|docx|pdf)$/i.test(f.path)
   );
   if (!docFiles.length) {
-    throw new Error(`Keine Journal-Checklisten oder Richtlinien-ZIPs im Branch „${tree.branch}“ gefunden.`);
+    docFiles = tree.files.filter(
+      (f) => /\.(md|txt|json|csv|yml|yaml|docx|pdf)$/i.test(f.path) && !/(?:^|\/)(?:package(?:-lock)?\.json|tsconfig\.json|license(?:\.md)?)$/i.test(f.path)
+    );
+  }
+  if (!docFiles.length) {
+    throw new Error(`Keine Journal-Checklisten oder Richtliniendateien (.md, .txt, .json, .pdf, .docx, .zip) im Branch „${tree.branch}“ gefunden.`);
   }
   const zip = new JSZip();
-  for (const df of docFiles.slice(0, 80)) {
+  for (const df of docFiles.slice(0, 100)) {
     const buf = await fetchGitHubBlobBuffer(tree.repository, df.sha, df.path);
     zip.file(df.path, buf);
   }
@@ -707,6 +763,7 @@ export async function syncGuidelinesFromGitHubBranch({ repository, branch = 'cod
     sourceRepo: tree.repository,
     branch: tree.branch,
   });
+  saveGuidelinesRepoConfig({ repository: tree.repository, branch: tree.branch, lastSyncedAt: new Date().toISOString() });
   return {
     ok: true,
     repository: tree.repository,

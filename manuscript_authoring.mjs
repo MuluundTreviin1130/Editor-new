@@ -1,5 +1,5 @@
 import {citationContext, citationEdit, citationKey, citationLabel} from './citations.mjs';
-import {buildLocalStyleVariants} from './style_rules.mjs';
+import {buildLocalStyleVariants, sanitizeStyleVariantText} from './style_rules.mjs';
 const byId = id => document.getElementById(id);
 
 export async function request(url, action, payload, signal) {
@@ -391,21 +391,22 @@ export function installAuthoring({editor, hint, isSaved, citationKeys, addCitati
     if (feature === 'style') {
       const seen = new Set([excerpt]);
       const local = buildLocalStyleVariants(excerpt);
-      const isNullish = v => !v || typeof v !== 'string' || /^(?:null|undefined)$/i.test(v.trim());
+      const isNullish = v => !v || typeof v !== 'string' || /^(?:null|undefined|nullnull)$/i.test(v.trim());
       const merged = {
-        concise: !isNullish(data?.concise) ? data.concise : (local.concise || ''),
-        plain: !isNullish(data?.plain) ? data.plain : (local.plain || ''),
-        academic: !isNullish(data?.academic) ? data.academic : (local.academic || ''),
+        concise: !isNullish(data?.concise) ? sanitizeStyleVariantText(data.concise, excerpt) : (local.concise || ''),
+        plain: !isNullish(data?.plain) ? sanitizeStyleVariantText(data.plain, excerpt) : (local.plain || ''),
+        academic: !isNullish(data?.academic) ? sanitizeStyleVariantText(data.academic, excerpt) : (local.academic || ''),
       };
       const sourceLabel = data?._source === 'local' ? 'Lokale Stilregel' : (provider?.label || 'KI-Formulierung');
       for (const [key, label] of [['concise','Prägnanter'],['plain','Klarer & flüssiger'],['academic','Akademischer Stil']]) {
-        const rawText = typeof merged[key] === 'string' ? merged[key].trim().replace(/^```(?:latex|tex)?\s*|```$/gi, '') : '';
+        const rawText = sanitizeStyleVariantText(merged[key], excerpt);
+        const localClean = sanitizeStyleVariantText(local[key], excerpt);
         const candidate = rawText && !isNullish(rawText) && !seen.has(rawText) && compatibleRewrite(excerpt, rawText)
           ? rawText
-          : (typeof local[key] === 'string' && !seen.has(local[key].trim()) && compatibleRewrite(excerpt, local[key].trim()) ? local[key].trim() : '');
+          : (localClean && !seen.has(localClean) && compatibleRewrite(excerpt, localClean) ? localClean : '');
         if (!candidate) continue;
         seen.add(candidate);
-        const tag = candidate === local[key]?.trim() && data?.[key]?.trim() !== candidate ? 'Lokale Stilregel' : sourceLabel;
+        const tag = candidate === localClean && sanitizeStyleVariantText(data?.[key], excerpt) !== candidate ? 'Lokale Stilregel' : sourceLabel;
         showWording(label, candidate, snapshot, tag);
       }
       if (!preview.children.length) status.textContent = 'Diese Passage ist bereits präzise formuliert. Keine stilistische Abweichung mit identischen Zahlen & Zitaten gefunden.';

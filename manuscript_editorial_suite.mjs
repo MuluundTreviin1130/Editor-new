@@ -13,6 +13,11 @@ const BUDGET_STORAGE_KEY = 'manuscript.word.budget.v1';
 
 export function installEditorialSuite(ctx) {
   const { el, button, get, post, editor, setSource, hint, wordMode, shared, openConnectionsHub } = ctx;
+  const appendSafe = (parent, ...kids) => {
+    if (!parent) return parent;
+    parent.append(...kids.flat().filter((k) => k != null && k !== false && k !== ''));
+    return parent;
+  };
   let catalogCache = null;
   let activeProfileId = localStorage.getItem(PROFILE_STORAGE_KEY) || 'elsevier-cas';
 
@@ -31,7 +36,7 @@ export function installEditorialSuite(ctx) {
       const saved = JSON.parse(localStorage.getItem(BUDGET_STORAGE_KEY) || 'null');
       if (saved && typeof saved === 'object') return saved;
     } catch {}
-    return { totalMax: 8000, abstractMax: 250 };
+    return { totalMax: null, abstractMax: null };
   }
   function saveBudget(b) {
     try { localStorage.setItem(BUDGET_STORAGE_KEY, JSON.stringify(b)); } catch {}
@@ -138,15 +143,16 @@ export function installEditorialSuite(ctx) {
     try { localStorage.setItem(PROFILE_STORAGE_KEY, profile.id); } catch {}
     if (profile.wordBudget) {
       saveBudget({
-        totalMax: profile.wordBudget.totalMax || 8000,
-        abstractMax: profile.wordBudget.abstractMax || 250,
+        totalMax: profile.wordBudget.totalMax || null,
+        abstractMax: profile.wordBudget.abstractMax || null,
       });
     }
     updateStatusChips();
     document.dispatchEvent(new CustomEvent('manuscript-journal-sync', { detail: { profile } }));
     if (!silent) {
       const siLabel = profile.siMode === 'appended' ? 'SI angehängt' : profile.siMode === 'separate_zip' ? 'SI als ZIP' : 'SI separat';
-      hint(`Journal synchronisiert: ${profile.name} (${profile.columns}-spaltig, ${profile.citationStyle}, Budget ≤ ${profile.wordBudget?.totalMax || '—'} W., ${siLabel}).`);
+      const limitStr = profile.wordBudget?.totalMax ? `Budget ≤ ${profile.wordBudget.totalMax} W.` : (profile.pageLimit?.initial ? `Seitenlimit ≤ ${profile.pageLimit.initial} S.` : 'Kein festes Wortlimit');
+      hint(`Journal synchronisiert: ${profile.name} (${profile.columns}-spaltig, ${profile.citationStyle}, ${limitStr}, ${siLabel}).`);
     }
   }
 
@@ -155,15 +161,15 @@ export function installEditorialSuite(ctx) {
     document.getElementById('ws-budget-modal')?.remove();
     const cur = loadBudget();
     const dlg = el('dialog', { id: 'ws-budget-modal', class: 'ws-modal' });
-    const totalInput = el('input', { type: 'number', min: 500, max: 100000, step: 250, value: String(cur.totalMax || 8000) });
-    const absInput = el('input', { type: 'number', min: 50, max: 2000, step: 25, value: String(cur.abstractMax || 250) });
+    const totalInput = el('input', { type: 'number', min: 0, max: 100000, step: 250, placeholder: 'Kein Limit', value: cur.totalMax ? String(cur.totalMax) : '' });
+    const absInput = el('input', { type: 'number', min: 0, max: 2000, step: 25, placeholder: 'Kein Limit', value: cur.abstractMax ? String(cur.abstractMax) : '' });
     const wordsNow = countWordsFast(editor.value);
     const absMatch = /\\begin\{abstract\}([\s\S]*?)\\end\{abstract\}/i.exec(editor.value);
     const absNow = absMatch ? absMatch[1].replace(/\\[a-zA-Z]+(\{[^}]*\})?/g, ' ').trim().split(/\s+/).filter(Boolean).length : 0;
 
     dlg.append(
       el('div', { class: 'ws-modal-head' },
-        el('div', {}, el('h2', { text: 'Journal-Wortbudget' }), el('p', { class: 'muted', text: 'Wird automatisch mit dem gewählten Journal-Profil synchronisiert oder manuell angepasst.' })),
+        el('div', {}, el('h2', { text: 'Journal-Wortbudget' }), el('p', { class: 'muted', text: 'Wird aus dem Profil übernommen (leer lassen, wenn das Journal kein festes Wortlimit vorgibt).' })),
         button('Schließen', () => dlg.close(), { class: 'quiet' })
       ),
       el('div', { style: 'padding:14px 18px;display:flex;flex-direction:column;gap:12px' },
@@ -173,7 +179,9 @@ export function installEditorialSuite(ctx) {
         ),
         el('div', { class: 'actions' },
           button('Budget speichern', () => {
-            saveBudget({ totalMax: Number(totalInput.value) || 8000, abstractMax: Number(absInput.value) || 250 });
+            const tVal = Number(totalInput.value);
+            const aVal = Number(absInput.value);
+            saveBudget({ totalMax: tVal > 0 ? tVal : null, abstractMax: aVal > 0 ? aVal : null });
             hint('Wortbudget aktualisiert.');
             dlg.close();
           }, { class: 'primary' }),
@@ -196,7 +204,7 @@ export function installEditorialSuite(ctx) {
     let phase = 'initial';
     let filterText = '';
 
-    const searchInput = el('input', { type: 'search', placeholder: '28 offizielle Profile filtern (PLOS, IEEE, Elsevier, Nature, ACL, ICML, UAI, PVLDB …)' });
+    const searchInput = el('input', { type: 'search', placeholder: '29 offizielle Profile filtern (PLOS, IEEE, Elsevier, Nature, ACL, ICML, UAI, PVLDB …)' });
     const phaseSel = el('select', { 'aria-label': 'Einreichungsphase' },
       el('option', { value: 'initial', text: 'Phase: Ersteinreichung' }),
       el('option', { value: 'revision', text: 'Phase: Revision' }),
@@ -797,38 +805,57 @@ export function installEditorialSuite(ctx) {
     runScan();
   }
 
-  // ---- 6. Complete Journal-Specific Submission Kit + Suggested Reviewers + AI Generators + Zenodo ----
+  // ---- 6. Complete Journal-Specific Submission Kit + Suggested Reviewers + AI Generators + Unified Export/Cloud ----
   async function openSubmissionKitModal(initialProfileId = activeProfileId) {
     document.getElementById('ws-subkit-modal')?.remove();
     const dlg = el('dialog', { id: 'ws-subkit-modal', class: 'ws-modal ws-subkit-modal' });
     const cat = await ensureCatalog();
     const profiles = cat.profiles || [];
     const profileSel = el('select', {}, ...profiles.map((p) => el('option', { value: p.id, text: `${p.name} (${p.publisher})`, selected: p.id === initialProfileId })));
-    const aiToolsInput = el('input', { type: 'text', placeholder: 'Genutzte KI-Tools (leer = Keine KI)' });
     const tabsBar = el('div', { class: 'ws-pf-tabs' });
     const body = el('div', { class: 'ws-qa-body' });
+
+    const stripLatexUi = (raw = '') => String(raw || '')
+      .replace(/\bnullnull\b/gi, '')
+      .replace(/^(?:null|undefined)$/i, '')
+      .replace(/\\(?:title|textbf|textit|emph|texttt|textrm)\{([^{}]*)\}/g, '$1')
+      .replace(/\\(?:begin|end)\{[^{}]*\}/g, '')
+      .replace(/[{}]/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
 
     let curTab = 'overview';
     let kitData = null;
     let suggestedReviewers = [];
+    let reviewerSearchInfo = '';
     let editedHighlights = null;
     let aiTitles = [];
-    let aiSeoKeywords = [];
+    let aiKeywords = [];
+    let editedTitlePage = null;
     let editedAbstract = null;
     let editedCoverLetter = null;
+    let editedDoi = null;
+    let editedFundingData = null;
+    let editedCredit = null;
+    let editedAiDecl = null;
+    let aiToolsVal = '';
+    const variationCounts = { title: 0, abstract: 0, highlights: 0, seo_keywords: 0, cover_letter: 0 };
 
     const getCentralModel = () => window.manuscriptAiModel?.get?.() || '';
 
-    const runSubAi = async (kind, btnEl, busyLabel) => {
+    const runSubAi = async (kind, btnEl, busyLabel, { another = false, previous = [] } = {}) => {
       const orig = btnEl.textContent;
       btnEl.disabled = true;
       btnEl.textContent = busyLabel || 'KI generiert …';
+      if (another) variationCounts[kind] = (variationCounts[kind] || 0) + 1;
       try {
         const res = await post('/api/submission/generate-ai', {
           kind,
           text: editor.value,
           profileId: profileSel.value,
           model: getCentralModel(),
+          variation: another ? variationCounts[kind] : 0,
+          previous: Array.isArray(previous) ? previous : [previous].filter(Boolean),
         }, `sub-ai-${kind}`);
         return res;
       } catch (err) {
@@ -840,14 +867,25 @@ export function installEditorialSuite(ctx) {
       }
     };
 
+    const currentOverrides = () => ({
+      ...(editedTitlePage !== null ? { titlePage: editedTitlePage } : {}),
+      ...(editedAbstract !== null ? { abstract: editedAbstract } : {}),
+      ...(editedCoverLetter !== null ? { coverLetter: editedCoverLetter } : {}),
+      ...(editedDoi !== null ? { declarationOfInterests: editedDoi } : {}),
+      ...(editedFundingData !== null ? { fundingDataStatement: editedFundingData } : {}),
+      ...(editedCredit !== null ? { creditStatement: editedCredit } : {}),
+      ...(editedAiDecl !== null ? { aiDeclarationStatement: editedAiDecl } : {}),
+    });
+
     const loadKit = async () => {
       body.replaceChildren(el('p', { class: 'muted', text: 'Erstelle journalspezifisches Einreichungspaket …' }));
       const res = await post('/api/submission/kit', {
         profileId: profileSel.value,
         text: editor.value,
-        aiTools: aiToolsInput.value.trim(),
+        aiTools: aiToolsVal.trim(),
         suggestedReviewers,
         highlights: editedHighlights,
+        overrides: currentOverrides(),
       }, 'build-subkit');
       kitData = res.kit;
       paint();
@@ -857,22 +895,116 @@ export function installEditorialSuite(ctx) {
       try { await navigator.clipboard.writeText(txt); hint(`${label} kopiert.`); } catch { hint('Kopieren im Browser blockiert.'); }
     };
 
+    const downloadSingleTxt = (filename, content) => {
+      const blob = new Blob([String(content || '')], { type: 'text/plain;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 3000);
+    };
+
+    const downloadZip = async () => {
+      try {
+        const resp = await fetch('/api/submission/kit-zip', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            profileId: profileSel.value,
+            text: editor.value,
+            aiTools: aiToolsVal.trim(),
+            suggestedReviewers,
+            highlights: editedHighlights,
+            overrides: currentOverrides(),
+          }),
+        });
+        if (!resp.ok) throw new Error('ZIP-Download fehlgeschlagen.');
+        const blob = await resp.blob();
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `4writing-submission-kit-${profileSel.value}.zip`;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 4000);
+        hint('Komplettes Einreichungspaket (.zip) heruntergeladen.');
+      } catch (err) { hint(err.message); }
+    };
+
+    const openExportDestinationDialog = async () => {
+      document.getElementById('ws-subkit-export-dlg')?.remove();
+      const expDlg = el('dialog', { id: 'ws-subkit-export-dlg', class: 'ws-modal', style: 'max-width:560px' });
+      let cloud = {};
+      let ghStatus = {};
+      let zenStatus = {};
+      try {
+        const [cRes, gRes, zRes] = await Promise.all([
+          fetch('/services/cloud').then((r) => r.json()).catch(() => ({})),
+          fetch('/github/status').then((r) => r.json()).catch(() => ({})),
+          fetch('/api/zenodo/status').then((r) => r.json()).catch(() => ({})),
+        ]);
+        cloud = cRes || {};
+        ghStatus = gRes || {};
+        zenStatus = zRes || {};
+      } catch {}
+
+      const destRow = (title, desc, statusText, actionLabel, onClick, isPrimary = false) =>
+        el('div', { class: 'ws-pf-item' },
+          el('div', {},
+            el('strong', { text: title }),
+            el('div', { class: 'muted', style: 'font-size:12px', text: desc }),
+            statusText ? el('div', { style: 'font-size:11.5px;color:#195e54;margin-top:2px', text: statusText }) : null
+          ),
+          button(actionLabel, () => { expDlg.close(); onClick(); }, { class: isPrimary ? 'primary ws-btn-sm' : 'ws-btn-sm' })
+        );
+
+      const openCloud = (provider) => {
+        dlg.close();
+        if (typeof openConnectionsHub === 'function') openConnectionsHub('cloud');
+        else window.manuscriptOpenConnections?.('cloud', provider);
+      };
+
+      expDlg.append(
+        el('div', { class: 'ws-modal-head' },
+          el('div', {},
+            el('h2', { text: 'Exportieren & In Cloud speichern' }),
+            el('p', { class: 'muted', text: 'Wähle das Ziel für dein vollständiges Einreichungspaket.' })
+          ),
+          button('Schließen', () => expDlg.close(), { class: 'quiet' })
+        ),
+        el('div', { style: 'padding:14px 18px;display:flex;flex-direction:column;gap:8px' },
+          destRow('Lokal als ZIP herunterladen', 'Alle 5 Einzelerklärungen, Titelseite, Abstract, Highlights, Gutachter-Liste & Manuskript.', 'Sofort verfügbar', 'ZIP laden', downloadZip, true),
+          destRow('GitHub Repository', 'Manuskript & Einreichungsstand direkt in ein GitHub-Repository pushen.', ghStatus.connected ? `Verbunden${ghStatus.user?.login ? ` (@${ghStatus.user.login})` : ''}` : 'Noch nicht verbunden', ghStatus.connected ? 'Auf GitHub pushen' : 'Verbinden', () => { dlg.close(); if (ghStatus.connected) window.manuscriptOpenGitHubPush?.(); else window.manuscriptOpenConnections?.('github'); }),
+          destRow('Zenodo (DOI-Archivierung)', 'Versionierte Archivierung mit zitierfähiger DOI (Produktiv oder Sandbox).', zenStatus.connected ? `Verbunden (${zenStatus.sandbox ? 'Sandbox' : 'Live'})` : 'Noch nicht verbunden', zenStatus.connected ? 'Auf Zenodo sichern' : 'Verbinden', () => { dlg.close(); if (zenStatus.connected) window.manuscriptOpenZenodoPush?.(); else window.manuscriptOpenConnections?.('zenodo'); }),
+          destRow('Google Drive', 'Einreichungspaket im verknüpften Google-Drive-Ordner ablegen.', cloud.googleDrive?.connected || cloud.provider === 'google-drive' ? 'Verbunden' : 'In Verbindungen einrichten', 'Google Drive', () => openCloud('google-drive')),
+          destRow('OneDrive', 'Einreichungspaket im verknüpften OneDrive-Ordner ablegen.', cloud.oneDrive?.connected || cloud.provider === 'onedrive' ? 'Verbunden' : 'In Verbindungen einrichten', 'OneDrive', () => openCloud('onedrive')),
+          destRow('Dropbox', 'Einreichungspaket im verknüpften Dropbox-Ordner ablegen.', cloud.dropbox?.connected || cloud.provider === 'dropbox' ? 'Verbunden' : 'In Verbindungen einrichten', 'Dropbox', () => openCloud('dropbox'))
+        )
+      );
+      expDlg.addEventListener('close', () => expDlg.remove());
+      document.body.append(expDlg);
+      expDlg.showModal();
+    };
+
     const paint = () => {
       const tabs = [
-        ['overview', 'Übersicht & Paket'],
-        ['title', 'Titel, Titelseite & Anonymisierung'],
-        ['abstract', 'Abstract, Highlights & SEO-Keywords'],
-        ['letters', 'Cover Letter & Erklärungen'],
+        ['overview', 'Übersicht & Checkliste'],
+        ['title', 'Titel & Titelseite'],
+        ['abstract', 'Abstract, Highlights & Keywords'],
+        ['letters', 'Cover Letter & 4 Einzelerklärungen'],
         ['figures', `Abbildungen (${kitData?.figurePackage?.count || 0}) & SI`],
-        ['reviewers', `Suggested Reviewers (${suggestedReviewers.length})`],
+        ['reviewers', `Gutachter-Vorschläge (${suggestedReviewers.length})`],
       ];
       tabsBar.replaceChildren(...tabs.map(([id, label]) => button(label, () => { curTab = id; paint(); }, { class: curTab === id ? 'is-active' : '' })));
       body.innerHTML = '';
       if (!kitData) return;
 
       if (curTab === 'overview') {
-        body.append(
-          el('p', { class: 'muted', text: `Zielprofil: ${kitData.profile.name} · Anonymisierung: ${kitData.profile.anonymization} · SI-Modus: ${kitData.siPackage.modeLabel} · Aktives KI-Modell: ${window.manuscriptAiModel?.getLabel?.() || 'Standard'}` }),
+        appendSafe(body,
+          el('p', { class: 'muted', text: `Zielprofil: ${kitData.profile.name} · SI-Modus: ${kitData.siPackage.modeLabel} · Aktives KI-Modell: ${window.manuscriptAiModel?.getLabel?.() || 'Standard'}` }),
+          kitData.isSplitTemplate
+            ? el('div', { style: 'background:#f4f8f7;border:1px solid #195e54;border-radius:8px;padding:10px 12px;margin-bottom:10px;font-size:12.5px;color:#14332f', text: 'Getrennter Ersteinreichungs-Export aktiv: Im ZIP-Export werden automatisch eine separate Titelseite (title_page.tex) und ein anonymisiertes Hauptmanuskript mit durchgehenden Zeilennummern (manuscript_anonymized_linenumbers.tex) erzeugt.' })
+            : null,
           ...kitData.checklist.map((c) =>
             el('div', { class: `ws-pf-item ${c.ready ? '' : 'ws-pf-warn'}` },
               el('span', {}, el('strong', { text: c.item }), c.required ? ' (Pflicht)' : ' (Optional)'),
@@ -881,31 +1013,40 @@ export function installEditorialSuite(ctx) {
           )
         );
       } else if (curTab === 'title') {
-        const tpArea = el('textarea', { rows: 9, style: 'width:100%', value: kitData.titlePageText });
-        const anonArea = el('textarea', { rows: 8, style: 'width:100%', value: kitData.anonymizedLatex.slice(0, 2500) });
-        const genTitleBtn = button('KI Titel-Vorschläge generieren', async () => {
-          const res = await runSubAi('title', genTitleBtn, 'Generiere Titel-Vorschläge …');
+        const tpArea = el('textarea', { rows: 10, style: 'width:100%', value: editedTitlePage !== null ? editedTitlePage : kitData.titlePageText });
+        tpArea.addEventListener('input', () => { editedTitlePage = tpArea.value; });
+
+        const fetchTitles = async (btnEl, another = false) => {
+          const res = await runSubAi('title', btnEl, another ? 'Generiere neue Vorschläge …' : 'Generiere Titel-Vorschläge …', { another, previous: aiTitles });
           if (!res) return;
-          aiTitles = Array.isArray(res.items) && res.items.length
+          const rawList = Array.isArray(res.items) && res.items.length
             ? res.items
             : String(res.text || '').split(/\r?\n/).map((s) => s.replace(/^[-*•\d.)\s]+/, '').trim()).filter((s) => s.length > 8);
+          aiTitles = rawList.map(stripLatexUi).filter(Boolean);
           paint();
-        }, { class: 'primary ws-btn-sm' });
+        };
+        const genTitleBtn = button('KI-Titelvorschläge', () => fetchTitles(genTitleBtn, false), { class: 'primary ws-btn-sm' });
+        const anotherTitleBtn = button('Anderer Vorschlag', () => fetchTitles(anotherTitleBtn, true), { class: 'ws-btn-sm' });
 
         const titleCards = aiTitles.length
           ? el('div', { class: 'ws-qa-section' },
-              el('h4', { text: 'KI-Titelvorschläge (1-Klick übernehmen)' }),
+              el('div', { class: 'ws-snap-diff-head' },
+                el('h4', { text: 'KI-Titelvorschläge' }),
+                anotherTitleBtn
+              ),
               ...aiTitles.map((t) =>
                 el('div', { class: 'ws-pf-item' },
                   el('span', { text: t }),
                   el('div', { class: 'tools' },
                     button('Kopieren', () => copyText(t, 'Titel'), { class: 'ws-btn-sm' }),
-                    button('Als \\title übernehmen', () => {
+                    button('Titel übernehmen', () => {
+                      const cleanT = stripLatexUi(t);
                       const next = /\\title\{[\s\S]*?\}/.test(editor.value)
-                        ? editor.value.replace(/\\title\{[\s\S]*?\}/, `\\title{${t}}`)
-                        : `\\title{${t}}\n` + editor.value;
+                        ? editor.value.replace(/\\title\{[\s\S]*?\}/, `\\title{${cleanT}}`)
+                        : `\\title{${cleanT}}\n` + editor.value;
                       editor.value = next;
                       editor.dispatchEvent(new Event('input', { bubbles: true }));
+                      editedTitlePage = null;
                       hint('Titel im Manuskript aktualisiert.');
                       loadKit();
                     }, { class: 'primary ws-btn-sm' })
@@ -915,30 +1056,39 @@ export function installEditorialSuite(ctx) {
             )
           : null;
 
-        body.append(
-          el('div', { class: 'ws-snap-diff-head' }, el('h4', { text: 'Titel & Separate Titelseite' }), el('div', { class: 'tools' }, genTitleBtn, button('Titelseite kopieren', () => copyText(tpArea.value, 'Titelseite'), { class: 'ws-btn-sm' }))),
-          titleCards || '',
-          tpArea,
-          el('div', { class: 'ws-snap-diff-head' }, el('h4', { text: 'Anonymisierte Manuskript-Vorschau (Double-Blind)' }), button('Vollständig kopieren', () => copyText(kitData.anonymizedLatex, 'Anonymisiertes LaTeX'), { class: 'ws-btn-sm' })),
-          anonArea
+        appendSafe(body,
+          el('div', { class: 'ws-snap-diff-head' },
+            el('h4', { text: 'Titel & Separate Titelseite' }),
+            el('div', { class: 'tools' },
+              genTitleBtn,
+              anotherTitleBtn,
+              button('Kopieren', () => copyText(tpArea.value, 'Titelseite'), { class: 'ws-btn-sm' }),
+              button('.txt laden', () => downloadSingleTxt('01_Title_Page.txt', tpArea.value), { class: 'ws-btn-sm' })
+            )
+          ),
+          titleCards,
+          tpArea
         );
       } else if (curTab === 'abstract') {
         const absVal = editedAbstract !== null ? editedAbstract : kitData.separateAbstract;
         const absArea = el('textarea', { rows: 7, style: 'width:100%', value: absVal });
         absArea.addEventListener('input', () => { editedAbstract = absArea.value; });
         const curAbsWords = absArea.value.trim().split(/\s+/).filter(Boolean).length;
-        const overAbs = curAbsWords > kitData.abstractLimit;
+        const hasAbsLimit = Boolean(kitData.abstractLimit);
+        const overAbs = hasAbsLimit && curAbsWords > kitData.abstractLimit;
 
-        const genAbsBtn = button('KI Abstract generieren / optimieren', async () => {
-          const res = await runSubAi('abstract', genAbsBtn, 'Erstelle Abstract …');
+        const fetchAbstract = async (btnEl, another = false) => {
+          const res = await runSubAi('abstract', btnEl, another ? 'Erstelle Alternative …' : 'Erstelle Abstract …', { another, previous: absArea.value });
           if (!res) return;
-          const txt = String(res.text || '').trim();
+          const txt = stripLatexUi(res.text || '');
           if (txt) {
             editedAbstract = txt;
             paint();
-            hint('KI-Abstract erstellt.');
+            hint(another ? 'Alternativer Abstract erstellt.' : 'KI-Abstract erstellt.');
           }
-        }, { class: 'primary ws-btn-sm' });
+        };
+        const genAbsBtn = button('KI-Abstract erstellen', () => fetchAbstract(genAbsBtn, false), { class: 'primary ws-btn-sm' });
+        const anotherAbsBtn = button('Anderer Vorschlag', () => fetchAbstract(anotherAbsBtn, true), { class: 'ws-btn-sm' });
 
         const applyAbsBtn = button('Ins Manuskript übernehmen', () => {
           const val = absArea.value.trim();
@@ -951,39 +1101,49 @@ export function installEditorialSuite(ctx) {
           hint('Abstract im Manuskript aktualisiert.');
         }, { class: 'ws-btn-sm' });
 
-        const genHlBtn = button('KI Highlights generieren (3–5 Punkte ≤ 85 Z.)', async () => {
-          const res = await runSubAi('highlights', genHlBtn, 'Generiere Highlights …');
+        const fetchHighlights = async (btnEl, another = false) => {
+          const prevHl = (editedHighlights || (kitData.highlights || []).map((h) => h.text)).filter(Boolean);
+          const res = await runSubAi('highlights', btnEl, another ? 'Neue Highlights …' : 'Generiere Highlights …', { another, previous: prevHl });
           if (!res) return;
-          const list = Array.isArray(res.items) && res.items.length
+          const list = (Array.isArray(res.items) && res.items.length
             ? res.items
-            : String(res.text || '').split(/\r?\n/).map((s) => s.replace(/^[-*•\d.)\s]+/, '').trim()).filter((s) => s.length > 10);
+            : String(res.text || '').split(/\r?\n/).map((s) => s.replace(/^[-*•\d.)\s]+/, '').trim()).filter((s) => s.length > 10)
+          ).map(stripLatexUi).filter(Boolean);
           if (list.length) {
             editedHighlights = list.slice(0, 5);
             kitData.highlights = editedHighlights.map((t) => ({ text: t, length: t.length, withinLimit: t.length <= 85 }));
             paint();
-            hint(`${editedHighlights.length} KI-Highlights generiert.`);
+            hint(`${editedHighlights.length} Highlights generiert.`);
           }
-        }, { class: 'primary ws-btn-sm' });
+        };
+        const genHlBtn = button('KI-Highlights (3–5 Punkte ≤ 85 Z.)', () => fetchHighlights(genHlBtn, false), { class: 'primary ws-btn-sm' });
+        const anotherHlBtn = button('Anderer Vorschlag', () => fetchHighlights(anotherHlBtn, true), { class: 'ws-btn-sm' });
 
-        const genSeoBtn = button('KI SEO-Keywords generieren', async () => {
-          const res = await runSubAi('seo_keywords', genSeoBtn, 'Generiere SEO-Keywords …');
+        const fetchKeywords = async (btnEl, another = false) => {
+          const res = await runSubAi('seo_keywords', btnEl, another ? 'Neue Keywords …' : 'Generiere Keywords …', { another, previous: aiKeywords });
           if (!res) return;
-          aiSeoKeywords = Array.isArray(res.items) && res.items.length
+          const list = (Array.isArray(res.items) && res.items.length
             ? res.items
-            : String(res.text || '').split(/[\n,;]+/).map((s) => s.replace(/^[-*•\d.)\s]+/, '').trim()).filter(Boolean);
+            : String(res.text || '').split(/[\n,;]+/).map((s) => s.replace(/^[-*•\d.)\s]+/, '').trim()).filter(Boolean)
+          ).map(stripLatexUi).filter(Boolean);
+          aiKeywords = list;
           paint();
-        }, { class: 'primary ws-btn-sm' });
+        };
+        const genKwBtn = button('KI-Keywords generieren', () => fetchKeywords(genKwBtn, false), { class: 'primary ws-btn-sm' });
+        const anotherKwBtn = button('Anderer Vorschlag', () => fetchKeywords(anotherKwBtn, true), { class: 'ws-btn-sm' });
 
         body.append(
           el('div', { class: 'ws-snap-diff-head' },
-            el('h4', { text: `Separater Abstract (${curAbsWords} / ${kitData.abstractLimit} Wörter)` }),
-            el('div', { class: 'tools' }, genAbsBtn, applyAbsBtn, button('Kopieren', () => copyText(absArea.value, 'Abstract'), { class: 'ws-btn-sm' }))
+            el('h4', { text: hasAbsLimit ? `Separater Abstract (${curAbsWords} / ${kitData.abstractLimit} Wörter)` : `Separater Abstract (${curAbsWords} Wörter)` }),
+            el('div', { class: 'tools' }, genAbsBtn, anotherAbsBtn, applyAbsBtn, button('Kopieren', () => copyText(absArea.value, 'Abstract'), { class: 'ws-btn-sm' }))
           ),
-          el('p', { class: overAbs ? 'ws-state-err' : 'ws-state-ok', text: overAbs ? `Achtung: Abstract überschreitet das Limit um ${curAbsWords - kitData.abstractLimit} Wörter.` : 'Abstract liegt im Wortlimit des Journals.' }),
+          hasAbsLimit
+            ? el('p', { class: overAbs ? 'ws-state-err' : 'ws-state-ok', text: overAbs ? `Achtung: Abstract überschreitet das Limit um ${curAbsWords - kitData.abstractLimit} Wörter.` : 'Abstract liegt im Wortlimit des Journals.' })
+            : el('p', { class: 'muted', text: 'Kein festes Abstract-Wortlimit im gewählten Profil hinterlegt.' }),
           absArea,
           el('div', { class: 'ws-snap-diff-head', style: 'margin-top:14px' },
-            el('h4', { text: 'Highlights (3–5 Kernaussagen ≤ 85 Zeichen · keine Keywords!)' }),
-            genHlBtn
+            el('h4', { text: 'Highlights (3–5 Kernaussagen ≤ 85 Zeichen)' }),
+            el('div', { class: 'tools' }, genHlBtn, anotherHlBtn, button('Kopieren', () => copyText((editedHighlights || (kitData.highlights || []).map((h) => h.text)).map((x) => `• ${x}`).join('\n'), 'Highlights'), { class: 'ws-btn-sm' }))
           )
         );
         const hlList = kitData.highlights && kitData.highlights.length ? kitData.highlights : [{ text: '', length: 0, withinLimit: true }];
@@ -1001,47 +1161,128 @@ export function installEditorialSuite(ctx) {
         body.append(
           ...hlInputs.map((x) => x.row),
           el('div', { class: 'ws-snap-diff-head', style: 'margin-top:16px' },
-            el('h4', { text: 'SEO-Keywords (getrennt von Highlights · für Scopus / WoS / Google Scholar)' }),
+            el('div', {},
+              el('h4', { style: 'margin:0', text: 'Keywords' }),
+              el('span', { class: 'muted', style: 'font-size:12px', text: 'SEO-optimiert für Scopus, Web of Science & Google Scholar' })
+            ),
             el('div', { class: 'tools' },
-              genSeoBtn,
-              aiSeoKeywords.length ? button('Kopieren', () => copyText(aiSeoKeywords.join('; '), 'SEO-Keywords'), { class: 'ws-btn-sm' }) : '',
-              aiSeoKeywords.length ? button('Als \\begin{keyword} einfügen', () => {
-                const kwBlock = `\n\\begin{keyword}\n${aiSeoKeywords.join(' \\sep ')}\n\\end{keyword}\n`;
+              genKwBtn,
+              anotherKwBtn,
+              aiKeywords.length ? button('Kopieren', () => copyText(aiKeywords.join('; '), 'Keywords'), { class: 'ws-btn-sm' }) : null,
+              aiKeywords.length ? button('Ins Manuskript einfügen', () => {
+                const kwBlock = `\n\\begin{keyword}\n${aiKeywords.join(' \\sep ')}\n\\end{keyword}\n`;
                 const idx = editor.value.indexOf('\\end{abstract}');
                 editor.value = idx >= 0
                   ? editor.value.slice(0, idx + '\\end{abstract}'.length) + kwBlock + editor.value.slice(idx + '\\end{abstract}'.length)
                   : editor.value + kwBlock;
                 editor.dispatchEvent(new Event('input', { bubbles: true }));
-                hint('SEO-Keywords ins Manuskript eingefügt.');
-              }, { class: 'ws-btn-sm' }) : ''
+                hint('Keywords ins Manuskript eingefügt.');
+              }, { class: 'ws-btn-sm' }) : null
             )
           ),
-          aiSeoKeywords.length
+          aiKeywords.length
             ? el('div', { style: 'display:flex;flex-wrap:wrap;gap:6px;margin-top:6px' },
-                ...aiSeoKeywords.map((kw) => el('span', { style: 'background:#f4f8f7;border:1px solid #195e54;color:#14332f;border-radius:6px;padding:3px 8px;font-size:12px', text: kw }))
+                ...aiKeywords.map((kw) => el('span', { style: 'background:#f4f8f7;border:1px solid #195e54;color:#14332f;border-radius:6px;padding:3px 8px;font-size:12px', text: kw }))
               )
-            : el('p', { class: 'muted', text: 'Klicke auf „KI SEO-Keywords generieren“, um suchmaschinenoptimierte Fach-Schlagwörter vorzuschlagen.' })
+            : el('p', { class: 'muted', text: 'Klicke auf „KI-Keywords generieren“, um suchmaschinenoptimierte Fach-Schlagwörter vorzuschlagen.' })
         );
       } else if (curTab === 'letters') {
-        const cl = el('textarea', { rows: 10, style: 'width:100%', value: editedCoverLetter !== null ? editedCoverLetter : kitData.coverLetter });
-        cl.addEventListener('input', () => { editedCoverLetter = cl.value; });
-        const decl = el('textarea', { rows: 10, style: 'width:100%', value: `${kitData.creditStatement}\n\n${kitData.fundingCoiStatement}\n\n${kitData.aiDeclarationLatex}` });
-        const genClBtn = button('KI Cover Letter verfassen', async () => {
-          const res = await runSubAi('cover_letter', genClBtn, 'Verfasse Cover Letter …');
+        // 5 separate standalone cards matching the user's 4 reference PDFs + AI Declaration!
+        const makeStatementCard = ({ title, subtitle, value, rows = 6, filename, onInput, extraHeader = [], topNotice = null }) => {
+          const area = el('textarea', { rows, style: 'width:100%', value });
+          area.addEventListener('input', () => onInput(area.value));
+          return el('div', { class: 'ws-qa-card', style: 'display:flex;flex-direction:column;gap:8px;margin-bottom:12px' },
+            el('div', { class: 'ws-snap-diff-head' },
+              el('div', {},
+                el('h4', { style: 'margin:0', text: title }),
+                subtitle ? el('div', { class: 'muted', style: 'font-size:12px', text: subtitle }) : null
+              ),
+              el('div', { class: 'tools' },
+                ...extraHeader,
+                button('Kopieren', () => copyText(area.value, title), { class: 'ws-btn-sm' }),
+                button('.txt laden', () => downloadSingleTxt(filename, area.value), { class: 'ws-btn-sm' })
+              )
+            ),
+            topNotice,
+            area
+          );
+        };
+
+        const fetchCoverLetter = async (btnEl, another = false) => {
+          const curVal = editedCoverLetter !== null ? editedCoverLetter : kitData.coverLetter;
+          const res = await runSubAi('cover_letter', btnEl, another ? 'Neuen Entwurf erstellen …' : 'Verfasse Cover Letter …', { another, previous: curVal });
           if (!res) return;
           const txt = String(res.text || '').trim();
           if (txt) {
             editedCoverLetter = txt;
             paint();
-            hint('KI Cover Letter erstellt.');
+            hint(another ? 'Alternativer Cover Letter erstellt.' : 'KI Cover Letter erstellt.');
           }
-        }, { class: 'primary ws-btn-sm' });
+        };
+        const genClBtn = button('KI Cover Letter', () => fetchCoverLetter(genClBtn, false), { class: 'primary ws-btn-sm' });
+        const anotherClBtn = button('Anderer Vorschlag', () => fetchCoverLetter(anotherClBtn, true), { class: 'ws-btn-sm' });
+
+        // AI tools input placed inside the AI Declaration card with clear explanation
+        const aiToolsField = el('input', {
+          type: 'text',
+          value: aiToolsVal,
+          placeholder: 'z. B. ChatGPT / Claude / DeepL (leer lassen = Keine KI genutzt)',
+          style: 'flex:1;min-width:220px',
+        });
+        const updateAiToolsBtn = button('Erklärung aktualisieren', () => {
+          aiToolsVal = aiToolsField.value.trim();
+          editedAiDecl = null;
+          loadKit();
+        }, { class: 'ws-btn-sm' });
+
+        const aiToolsBar = el('div', { style: 'background:#f7faf9;border:1px solid #d5e2df;border-radius:6px;padding:8px 10px;display:flex;flex-direction:column;gap:6px' },
+          el('div', { class: 'muted', style: 'font-size:12px', text: 'Gib hier optional an, welche KI-Werkzeuge beim sprachlichen Überarbeiten eingesetzt wurden — daraus wird automatisch die verlagsgerechte AI Declaration erzeugt. Bleibt das Feld leer, wird bestätigt, dass keine generative KI verwendet wurde.' }),
+          el('div', { style: 'display:flex;gap:8px;flex-wrap:wrap;align-items:center' }, aiToolsField, updateAiToolsBtn)
+        );
 
         body.append(
-          el('div', { class: 'ws-snap-diff-head' }, el('h4', { text: 'Cover Letter (Anschreiben an Editor-in-Chief)' }), el('div', { class: 'tools' }, genClBtn, button('Kopieren', () => copyText(cl.value, 'Cover Letter'), { class: 'ws-btn-sm' }))),
-          cl,
-          el('div', { class: 'ws-snap-diff-head' }, el('h4', { text: 'CRediT, Funding, COI & AI Declaration' }), button('Kopieren', () => copyText(decl.value, 'Erklärungen'), { class: 'ws-btn-sm' })),
-          decl
+          makeStatementCard({
+            title: '1. Cover Letter (Anschreiben an Editor-in-Chief)',
+            subtitle: 'Formelles Anschreiben nach Verlagsstandard (ohne automatisch eingefügte Gutachter-Liste).',
+            value: editedCoverLetter !== null ? editedCoverLetter : kitData.coverLetter,
+            rows: 11,
+            filename: '02_Cover_Letter.txt',
+            onInput: (v) => { editedCoverLetter = v; },
+            extraHeader: [genClBtn, anotherClBtn],
+          }),
+          makeStatementCard({
+            title: '2. Declaration of Interests',
+            subtitle: 'Eigenständige Erklärung zu möglichen Interessenkonflikten (COI).',
+            value: editedDoi !== null ? editedDoi : kitData.declarationOfInterests,
+            rows: 5,
+            filename: '05_Declaration_of_Interests.txt',
+            onInput: (v) => { editedDoi = v; },
+          }),
+          makeStatementCard({
+            title: '3. Funding and Data Availability Statement',
+            subtitle: 'Eigenständige Erklärung zu Fördermitteln, Forschungsdaten und Code-Verfügbarkeit.',
+            value: editedFundingData !== null ? editedFundingData : kitData.fundingDataStatement,
+            rows: 7,
+            filename: '06_Funding_and_Data_Availability.txt',
+            onInput: (v) => { editedFundingData = v; },
+          }),
+          makeStatementCard({
+            title: '4. CRediT Author Statement',
+            subtitle: 'Eigenständige Rollenverteilung aller beteiligten Autorinnen und Autoren.',
+            value: editedCredit !== null ? editedCredit : kitData.creditStatement,
+            rows: 6,
+            filename: '07_CRediT_Author_Statement.txt',
+            onInput: (v) => { editedCredit = v; },
+          }),
+          makeStatementCard({
+            title: '5. AI Declaration Statement',
+            subtitle: `Offizielle Offenlegung nach Vorgabe von ${kitData.profile.publisher}.`,
+            value: editedAiDecl !== null ? editedAiDecl : (kitData.aiDeclarationStatement || kitData.aiDeclarationLatex),
+            rows: 5,
+            filename: '08_AI_Declaration_Statement.txt',
+            onInput: (v) => { editedAiDecl = v; },
+            topNotice: aiToolsBar,
+          })
         );
       } else if (curTab === 'figures') {
         body.append(
@@ -1049,83 +1290,88 @@ export function installEditorialSuite(ctx) {
           el('div', { class: 'ws-pf-item' }, el('strong', { text: 'SI-Exportmodus:' }), el('span', { text: `${kitData.siPackage.modeLabel} (${kitData.siPackage.hasSi ? 'SI vorhanden' : 'noch kein SI angelegt'})` })),
           button('SI-Bereich öffnen', () => { dlg.close(); window.manuscriptSetSiMode?.(true); }, { class: 'ws-btn-sm' }),
           ...(kitData.figurePackage.items.length
-            ? kitData.figurePackage.items.map((f) => el('div', { class: 'ws-qa-card' }, el('strong', { text: `Figure ${f.index} · ${f.file} [${f.label}]` }), el('p', { class: 'muted', text: f.caption || '(keine Caption)' })))
-            : [el('p', { class: 'muted', text: 'Keine \\begin{figure}-Umgebungen im Manuskript erkannt.' })])
+            ? kitData.figurePackage.items.map((f) => el('div', { class: 'ws-qa-card' }, el('strong', { text: `Abbildung ${f.index} · ${f.file}` }), el('p', { class: 'muted', text: f.caption || '(keine Beschriftung)' })))
+            : [el('p', { class: 'muted', text: 'Keine Abbildungen im Manuskript erkannt.' })])
         );
       } else if (curTab === 'reviewers') {
         const revBox = el('div', { class: 'ws-qa-deep-out' });
-        const searchBtn = button('Unabhängige Gutachter suchen (OpenAlex + Konfliktfilter)', async () => {
+        const searchBtn = button('Unabhängige Gutachter suchen', async () => {
           searchBtn.disabled = true;
-          revBox.replaceChildren(el('p', { class: 'muted', text: 'Suche fachlich passende Forschende und filtere Manuskript-Autoren & Koautoren heraus …' }));
+          revBox.replaceChildren(el('p', { class: 'muted', text: 'Suche fachlich passende Forschende über OpenAlex und filtere Manuskript-Autoren & Koautoren heraus …' }));
           try {
             const res = await post('/api/submission/reviewers', { text: editor.value }, 'find-reviewers');
             suggestedReviewers = res.reviewers || [];
+            reviewerSearchInfo = res.reviewers?.length
+              ? `${res.reviewers.length} unabhängige Gutachter gefunden (Suchbegriffe: „${res.query}“, ${res.excludedConflicts || 0} mögliche Konflikte gefiltert).`
+              : `Keine passenden Einträge für „${res.query || 'Manuskript'}“ gefunden. Prüfe Titel und Keywords im Manuskript.`;
             paint();
           } catch (err) {
             revBox.replaceChildren(el('p', { class: 'ws-state-err', text: err.message }));
           } finally { searchBtn.disabled = false; }
         }, { class: 'primary ws-btn-sm' });
-        body.append(
-          el('p', { class: 'muted', text: 'Findet 5–8 fachlich passende Gutachter über OpenAlex und schließt Manuskript-Autoren sowie deren Koautoren automatisch aus (Interessenkonflikt-Filter).' }),
-          el('div', { class: 'tools' }, searchBtn),
+
+        const copyAllReviewersBtn = suggestedReviewers.length
+          ? button('Liste kopieren', () => {
+              const txt = suggestedReviewers
+                .map((r, i) => `${i + 1}. ${r.name} — ${r.institution}\n   Fachgebiet: ${r.field || '—'}\n   Referenz: ${r.recentWork || '—'} (${r.year || '—'})\n   ORCID: ${r.orcid || '—'}`)
+                .join('\n\n');
+              copyText(txt, 'Gutachter-Liste');
+            }, { class: 'ws-btn-sm' })
+          : null;
+
+        appendSafe(body,
+          el('p', { class: 'muted', text: 'Sucht fachlich passende Gutachter direkt über OpenAlex und schließt Manuskript-Autoren sowie deren Koautoren automatisch aus. Die Ergebnisse werden ausschließlich hier angezeigt und nicht automatisch in den Cover Letter eingefügt.' }),
+          el('div', { class: 'tools' }, searchBtn, copyAllReviewersBtn),
+          reviewerSearchInfo ? el('p', { class: suggestedReviewers.length ? 'ws-state-ok' : 'ws-state-warn', style: 'font-size:12.5px;margin-top:6px', text: reviewerSearchInfo }) : null,
           revBox
         );
         if (suggestedReviewers.length) {
           for (const r of suggestedReviewers) {
+            const singleTxt = `${r.name} — ${r.institution}${r.orcid ? ` (${r.orcid})` : ''}\n${r.rationale}`;
             revBox.append(el('div', { class: 'ws-qa-card' },
               el('div', { class: 'ws-snap-diff-head' },
-                el('strong', { text: `${r.name} — ${r.institution}` }),
-                el('span', { class: 'ws-state-ok', text: 'Kein Koautoren-Konflikt' })
+                el('div', {},
+                  el('strong', { text: `${r.name} — ${r.institution}` }),
+                  r.field ? el('div', { class: 'muted', style: 'font-size:12px', text: `Fachgebiet: ${r.field}` }) : null
+                ),
+                el('div', { class: 'tools' },
+                  el('span', { class: r.conflictStatus === 'clear' ? 'ws-state-ok' : 'ws-state-warn', style: 'font-size:12px', text: r.conflictStatus === 'clear' ? 'Kein Konflikt erkannt' : 'Nachname prüfen' }),
+                  button('Kopieren', () => copyText(singleTxt, r.name), { class: 'ws-btn-sm' })
+                )
               ),
-              el('div', { class: 'muted', text: `Begründung: ${r.rationale}` }),
-              r.orcid ? el('a', { href: r.orcid, target: '_blank', rel: 'noopener noreferrer', text: r.orcid }) : ''
+              el('div', { class: 'muted', style: 'margin-top:4px', text: r.rationale }),
+              el('div', { style: 'display:flex;gap:12px;margin-top:4px;font-size:12px' },
+                r.orcid ? el('a', { href: r.orcid, target: '_blank', rel: 'noopener noreferrer', text: `ORCID: ${r.orcid}` }) : null,
+                r.doi ? el('a', { href: r.doi, target: '_blank', rel: 'noopener noreferrer', text: 'Referenz-Publikation öffnen ↗' }) : null
+              )
             ));
           }
         }
       }
     };
 
-    const downloadZip = async () => {
-      try {
-        const resp = await fetch('/api/submission/kit-zip', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            profileId: profileSel.value,
-            text: editor.value,
-            aiTools: aiToolsInput.value.trim(),
-            suggestedReviewers,
-            highlights: editedHighlights,
-          }),
-        });
-        if (!resp.ok) throw new Error('ZIP-Download fehlgeschlagen.');
-        const blob = await resp.blob();
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = `4writing-submission-kit-${profileSel.value}.zip`;
-        a.click();
-        setTimeout(() => URL.revokeObjectURL(url), 4000);
-        hint('Komplettes Einreichungspaket (.zip) heruntergeladen.');
-      } catch (err) { hint(err.message); }
-    };
-
-    profileSel.addEventListener('change', loadKit);
-    aiToolsInput.addEventListener('change', loadKit);
+    profileSel.addEventListener('change', () => {
+      editedTitlePage = null;
+      editedCoverLetter = null;
+      editedDoi = null;
+      editedFundingData = null;
+      editedCredit = null;
+      editedAiDecl = null;
+      loadKit();
+    });
 
     dlg.append(
       el('div', { class: 'ws-modal-head' },
         el('div', {},
-          el('h2', { text: 'Einreichungs-Begleitpaket (Submission Kit)' }),
-          el('p', { class: 'muted', text: 'Separate Titelseite, anonymisiertes Manuskript, KI-Titel/Abstract/Highlights/SEO-Keywords/Cover Letter, CRediT, COI, AI-Declaration, SI, Suggested Reviewers & Zenodo DOI.' })
+          el('h2', { text: 'Einreichungspaket (Submission Kit)' }),
+          el('p', { class: 'muted', text: 'Titel, Titelseite, Abstract, Highlights, Keywords, Cover Letter, 4 Einzelerklärungen, Abbildungen, SI & unabhängige Gutachter.' })
         ),
         el('div', { class: 'tools' },
-          button('Auf Zenodo archivieren (DOI)', () => { dlg.close(); window.manuscriptOpenZenodoPush?.(); }, { class: 'ws-btn-sm' }),
-          button('Komplett als .zip herunterladen', downloadZip, { class: 'primary ws-btn-sm' }),
+          button('Exportieren / In Cloud speichern', openExportDestinationDialog, { class: 'primary ws-btn-sm' }),
           button('Schließen', () => dlg.close(), { class: 'quiet' })
         )
       ),
-      el('div', { class: 'ws-gl-toolbar' }, profileSel, aiToolsInput),
+      el('div', { class: 'ws-gl-toolbar' }, profileSel),
       tabsBar,
       body
     );
@@ -1135,12 +1381,70 @@ export function installEditorialSuite(ctx) {
     loadKit();
   }
 
-  // ---- 7. Reviewer #2 Multi-Persona Simulator (Central AI Model + Reliable Text Jump) ----
+  // ---- 7. Reviewer #2 Multi-Persona Simulator (Persistent per Project + Reliable Text Jump) ----
   async function openReviewer2SimulatorModal() {
     document.getElementById('ws-rev2-modal')?.remove();
     const dlg = el('dialog', { id: 'ws-rev2-modal', class: 'ws-modal ws-qa-modal' });
     const activeModelLabel = () => window.manuscriptAiModel?.getLabel?.() || 'Zentrales KI-Modell';
     const body = el('div', { class: 'ws-qa-body' });
+    const projectKeyStr = (document.querySelector('#filepath')?.textContent || 'default').trim();
+    const storageKey = `manuscript.reviewer2.v1:${projectKeyStr}`;
+    const cleanVal = (v) => String(v || '').replace(/\bnullnull\b/gi, '').replace(/^(?:null|undefined)$/i, '').trim();
+
+    const renderResult = (res, cachedAt = '') => {
+      body.innerHTML = '';
+      if (cachedAt) {
+        const when = new Date(cachedAt).toLocaleString('de-AT', { dateStyle: 'short', timeStyle: 'short' });
+        body.append(
+          el('p', { class: 'muted', style: 'font-size:12px;margin-bottom:8px', text: `Gespeichertes Gutachten vom ${when}${res.model ? ` · Modell: ${res.model}` : ''} — bleibt beim erneuten Öffnen erhalten.` })
+        );
+      }
+      const aiPerspective = cleanVal(res.aiPerspective);
+      if (aiPerspective) {
+        body.append(
+          el('div', { class: 'ws-qa-card' },
+            el('strong', { text: `KI-Gutachter-Synthese (${res.model || activeModelLabel()})` }),
+            el('p', { style: 'white-space:pre-wrap;margin-top:6px', text: aiPerspective })
+          )
+        );
+      }
+      for (const persona of res.personas || []) {
+        const block = el('div', { class: 'ws-qa-section' },
+          el('div', { class: 'ws-snap-diff-head' },
+            el('h4', { text: cleanVal(persona.persona) }),
+            el('span', { class: persona.verdict === 'Major Revision' ? 'ws-state-warn' : 'ws-state-ok', text: `Tendenz: ${cleanVal(persona.verdict)}` })
+          )
+        );
+        for (const c of persona.comments || []) {
+          const cTitle = cleanVal(c.title);
+          const cDetail = cleanVal(c.detail);
+          const cQuote = cleanVal(c.quote);
+          if (!cTitle && !cDetail) continue;
+          block.append(el('div', { class: 'ws-qa-card' },
+            el('strong', { text: `[${c.severity === 'major' ? 'Major' : 'Minor'}] ${cTitle}` }),
+            cQuote ? el('div', { class: 'ws-qa-excerpt', style: 'margin:6px 0;font-size:12px', text: `„${cQuote}“` }) : '',
+            el('p', { text: cDetail }),
+            el('div', { class: 'tools' },
+              button('Im Text zeigen', () => {
+                dlg.close();
+                const start = Number(c.start) || 0;
+                const end = Number(c.end) || (start + 40);
+                if (typeof window.manuscriptJumpToRange === 'function') {
+                  window.manuscriptJumpToRange(start, end, 'clarity', cQuote || cTitle || '');
+                } else {
+                  jumpToOffset(start, end, 'clarity');
+                }
+              }, { class: 'ws-btn-sm' }),
+              button('Als Aufgabe anlegen', () => {
+                document.dispatchEvent(new CustomEvent('manuscript-add-task', { detail: { title: `[Reviewer #2] ${cTitle}`, note: cDetail } }));
+                hint(`Aufgabe „${cTitle}“ angelegt.`);
+              }, { class: 'primary ws-btn-sm' })
+            )
+          ));
+        }
+        body.append(block);
+      }
+    };
 
     const runSimulation = async () => {
       body.replaceChildren(el('p', { class: 'muted', text: `Simuliere 3 kritische Gutachter-Perspektiven mit „${activeModelLabel()}“ (Methodik, Daten & Statistik, Neuheit & Journal-Fit) …` }));
@@ -1151,47 +1455,11 @@ export function installEditorialSuite(ctx) {
           useAi: true,
           model: window.manuscriptAiModel?.get?.() || '',
         }, 'reviewer2-sim');
-        body.innerHTML = '';
-        if (res.aiPerspective) {
-          body.append(
-            el('div', { class: 'ws-qa-card' },
-              el('strong', { text: `KI-Gutachter-Synthese (${res.model || activeModelLabel()})` }),
-              el('p', { style: 'white-space:pre-wrap;margin-top:6px', text: res.aiPerspective })
-            )
-          );
-        }
-        for (const persona of res.personas || []) {
-          const block = el('div', { class: 'ws-qa-section' },
-            el('div', { class: 'ws-snap-diff-head' },
-              el('h4', { text: persona.persona }),
-              el('span', { class: persona.verdict === 'Major Revision' ? 'ws-state-warn' : 'ws-state-ok', text: `Tendenz: ${persona.verdict}` })
-            )
-          );
-          for (const c of persona.comments || []) {
-            block.append(el('div', { class: 'ws-qa-card' },
-              el('strong', { text: `[${c.severity === 'major' ? 'Major' : 'Minor'}] ${c.title}` }),
-              c.quote ? el('div', { class: 'ws-qa-excerpt', style: 'margin:6px 0;font-size:12px', text: `„${c.quote}“` }) : '',
-              el('p', { text: c.detail }),
-              el('div', { class: 'tools' },
-                button('Im Text zeigen', () => {
-                  dlg.close();
-                  const start = Number(c.start) || 0;
-                  const end = Number(c.end) || (start + 40);
-                  if (typeof window.manuscriptJumpToRange === 'function') {
-                    window.manuscriptJumpToRange(start, end, 'clarity', c.quote || c.title || '');
-                  } else {
-                    jumpToOffset(start, end, 'clarity');
-                  }
-                }, { class: 'ws-btn-sm' }),
-                button('Als Aufgabe anlegen', () => {
-                  document.dispatchEvent(new CustomEvent('manuscript-add-task', { detail: { title: `[Reviewer #2] ${c.title}`, note: c.detail } }));
-                  hint(`Aufgabe „${c.title}“ angelegt.`);
-                }, { class: 'primary ws-btn-sm' })
-              )
-            ));
-          }
-          body.append(block);
-        }
+        const savedAt = new Date().toISOString();
+        try {
+          localStorage.setItem(storageKey, JSON.stringify({ savedAt, result: res }));
+        } catch {}
+        renderResult(res, savedAt);
       } catch (err) {
         body.replaceChildren(el('p', { class: 'ws-state-err', text: err.message }));
       }
@@ -1201,10 +1469,10 @@ export function installEditorialSuite(ctx) {
       el('div', { class: 'ws-modal-head' },
         el('div', {},
           el('h2', { text: 'Reviewer-#2-Simulator (KI-Vorab-Gutachten)' }),
-          el('p', { class: 'muted', text: `Nutzt dein zentral gewähltes KI-Modell (${activeModelLabel()}) – deckt typische Ablehnungsgründe vor Einreichung auf, inkl. Sprung direkt zur Textstelle.` })
+          el('p', { class: 'muted', text: `Nutzt dein zentral gewähltes KI-Modell (${activeModelLabel()}) – Ergebnisse bleiben pro Projekt gespeichert und lassen sich jederzeit neu analysieren.` })
         ),
         el('div', { class: 'tools' },
-          button('Neu simulieren', runSimulation, { class: 'primary ws-btn-sm' }),
+          button('Neu analysieren', runSimulation, { class: 'primary ws-btn-sm' }),
           button('Schließen', () => dlg.close(), { class: 'quiet' })
         )
       ),
@@ -1213,7 +1481,16 @@ export function installEditorialSuite(ctx) {
     dlg.addEventListener('close', () => dlg.remove());
     document.body.append(dlg);
     dlg.showModal();
-    runSimulation();
+
+    let restored = false;
+    try {
+      const cached = JSON.parse(localStorage.getItem(storageKey) || 'null');
+      if (cached?.result && Array.isArray(cached.result.personas) && cached.result.personas.length) {
+        renderResult(cached.result, cached.savedAt || '');
+        restored = true;
+      }
+    } catch {}
+    if (!restored) runSimulation();
   }
 
   return {

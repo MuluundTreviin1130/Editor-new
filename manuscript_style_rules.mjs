@@ -2,7 +2,7 @@
 // Used by the Harper WASM worker, instant local rewrite fallback, and Node unit tests.
 
 export const TECHNICAL_WORDS =
-  /^(?:[gkmt]wh|[gkmt]w|kpt|bn|twh|soc|npi|unserved|biomethane|pypsa|energyplus|citiwatts|eurostat|ecoinvent|pymoo|brightway|decarbonis(?:ation|ed|ing)|fuel[- ]cell|spearman|terlouw|bahlawan|sr[in]+ivasan|baptista|groiss|technikum|wien|parma|philipp)$/i;
+  /^(?:[gkmt]wh|[gkmt]w|kpt|bn|twh|soc|npi|unserved|biomethane|pypsa|energyplus|citiwatts|eurostat|ecoinvent|pymoo|brightway|decarbonis(?:ation|ed|ing)|fuel[- ]cell|spearman|terlouw|bahlawan|sr[in]+ivasan|baptista|groiss|technikum|wien|parma|philipp|tiago|pinto|kalogirou|evins|miettinen|aßen|assen|thunshirn|giefinggasse|vienna|austria|portugal|vilareal|inesc|utad|openalex|crossref|scopus|elsevier|springer|nature|wiley|ieee|mdpi|arxiv|pubmed|zenodo|overleaf|miktex|texlive|bibtex|biblatex|zotero|mendeley|jabref|endnote|citavi|github|google|openai|anthropic|claude|gemini|perplexity|ollama|openrouter|nsga|milp|minlp|nlp|shap|lstm|gru|cnn|gnn|mlp|svm|xgboost|lightgbm|optuna|scikit|tensorflow|pytorch|matlab|gurobi|cplex|highs|ipcc|irena|iea|entso|ghg|co2|bess|chp|hvac|lcoe|npv|capex|opex|rmse|mae|mape|anova|kpi|orcid|issn|isbn|doi|json|yaml|csv|svg|eps|pdf|html|mathml|wcag|latex|pdflatex|xelatex|lualatex)$/i;
 
 export const CLEAR_TYPOS = [
   [/\bwheather-dependent\b/gi, 'weather-dependent', 'Rechtschreibung: weather-dependent.'],
@@ -94,6 +94,10 @@ export const GRAMMAR_RULES = [
   [/\bwegen\s+dem\s+(?=(?:hohen|niedrigen|starken|geringen|Anstieg|Rückgang|Bedarf|Verbrauch|Einfluss|Effekt|Ausfall|Wetter|Aufwand|Kostenfaktor|Modell|System|Verfahren)\b)/gi, 'wegen des ', 'Nach „wegen“ steht im Wissenschaftsstil der Genitiv („wegen des“).'],
   [/\bin\s+Bezug\s+auf\s+dem\b/gi, 'in Bezug auf den', 'Nach „in Bezug auf“ steht der Akkusativ.'],
   [/\s+([,;:.!?])(?=\s|$)/g, '$1', 'Kein Leerzeichen vor Satzzeichen (Plenk).'],
+  [/,,/g, ',', 'Doppeltes Komma entfernen.'],
+  [/(?<![.0-9])\.\.(?!\.)/g, '.', 'Doppelten Punkt entfernen.'],
+  [/(?<=[a-zäöüß]{2})([,;:])(?=[A-Za-zÄÖÜäöüß]{2})/g, '$1 ', 'Leerzeichen nach Satzzeichen ergänzen.'],
+  [/(?<=[.!?]\s+)(?!(?:e\.g\.|i\.e\.|et\s+al\.|vs\.|cf\.|fig\.|eq\.|sec\.|tab\.|no\.|dr\.|prof\.))([a-zäöü])(?=[a-zäöüß]{2,}\b)/g, (m) => m.toUpperCase(), 'Satzanfang großschreiben.'],
 ];
 
 export const STYLE_RULES = [
@@ -546,7 +550,7 @@ export function deduplicateIssues(rawIssues = []) {
   return kept.sort((a, b) => a.start - b.start || a.end - b.end);
 }
 
-export function findConsistencyIssuesInSource(original = '') {
+export function findConsistencyIssuesInSource(original = '', targetDialect = '') {
   const src = String(original || '');
   const found = [];
   const labels = new Set();
@@ -581,28 +585,56 @@ export function findConsistencyIssuesInSource(original = '') {
       });
     }
   }
-  // Check mixed UK / US English spelling pairs in the same manuscript
+  // Check UK / US English spelling pairs (bidirectional when targetDialect is chosen, else flag mixed usage)
+  const wantUS = targetDialect === 'en-US' || targetDialect === 'us';
+  const wantUK = targetDialect === 'en-GB' || targetDialect === 'uk';
   const UK_US_PAIRS = [
-    [/\b(?:analyse|analysed|analysing)\b/gi, /\b(?:analyze|analyzed|analyzing)\b/gi, 'analyse/analyze'],
-    [/\b(?:optimise|optimised|optimising|optimisation)\b/gi, /\b(?:optimize|optimized|optimizing|optimization)\b/gi, 'optimise/optimize'],
-    [/\b(?:colour|colours|coloured)\b/gi, /\b(?:color|colors|colored)\b/gi, 'colour/color'],
-    [/\b(?:behaviour|behaviours|behavioural)\b/gi, /\b(?:behavior|behaviors|behavioral)\b/gi, 'behaviour/behavior'],
-    [/\b(?:modelling|modelled)\b/gi, /\b(?:modeling|modeled)\b/gi, 'modelling/modeling'],
-    [/\b(?:centre|centres)\b/gi, /\b(?:center|centers)\b/gi, 'centre/center'],
+    [/\b(analyse|analysed|analysing|analyses)\b/gi, /\b(analyze|analyzed|analyzing|analyzes)\b/gi, 'analyse/analyze'],
+    [/\b(optimise|optimised|optimising|optimises|optimisation|optimisations)\b/gi, /\b(optimize|optimized|optimizing|optimizes|optimization|optimizations)\b/gi, 'optimise/optimize'],
+    [/\b(minimise|minimised|minimising|minimises|maximise|maximised|maximising|maximises)\b/gi, /\b(minimize|minimized|minimizing|minimizes|maximize|maximized|maximizing|maximizes)\b/gi, 'minimise/minimize'],
+    [/\b(colour|colours|coloured)\b/gi, /\b(color|colors|colored)\b/gi, 'colour/color'],
+    [/\b(behaviour|behaviours|behavioural)\b/gi, /\b(behavior|behaviors|behavioral)\b/gi, 'behaviour/behavior'],
+    [/\b(modelling|modelled)\b/gi, /\b(modeling|modeled)\b/gi, 'modelling/modeling'],
+    [/\b(centre|centres|centred)\b/gi, /\b(center|centers|centered)\b/gi, 'centre/center'],
+    [/\b(characterise|characterised|characterising|characterisation)\b/gi, /\b(characterize|characterized|characterizing|characterization)\b/gi, 'characterise/characterize'],
+    [/\b(normalise|normalised|normalising|normalisation)\b/gi, /\b(normalize|normalized|normalizing|normalization)\b/gi, 'normalise/normalize'],
+    [/\b(utilise|utilised|utilising)\b/gi, /\b(utilize|utilized|utilizing)\b/gi, 'utilise/utilize'],
   ];
+  const pairLookup = new Map();
+  for (const [uk, us] of ENGLISH_DIALECT_PAIRS) {
+    pairLookup.set(uk.toLowerCase(), { uk, us });
+    pairLookup.set(us.toLowerCase(), { uk, us });
+  }
   for (const [ukRe, usRe, label] of UK_US_PAIRS) {
     const ukHits = [...src.matchAll(ukRe)];
     const usHits = [...src.matchAll(usRe)];
-    if (ukHits.length > 0 && usHits.length > 0) {
-      const minority = ukHits.length < usHits.length ? ukHits : usHits;
-      const targetStyle = ukHits.length < usHits.length ? 'US-Englisch' : 'UK-Englisch';
+    if (wantUS || wantUK) {
+      const wrongHits = wantUS ? ukHits : usHits;
+      const targetStyle = wantUS ? 'American English (US)' : 'British English (UK)';
+      for (const m of wrongHits.slice(0, 6)) {
+        const entry = pairLookup.get(m[0].toLowerCase());
+        const rep = entry ? matchCaseReplacement(m[0], wantUS ? entry.us : entry.uk) : '';
+        found.push({
+          start: m.index,
+          end: m.index + m[0].length,
+          type: 'consistency',
+          message: `Sprachvariante (${targetStyle}): „${m[0]}“${rep ? ` → „${rep}“` : ''} angleichen.`,
+          replacements: rep && rep !== m[0] ? [rep] : [],
+        });
+      }
+    } else if (ukHits.length > 0 && usHits.length > 0) {
+      const toUS = ukHits.length < usHits.length;
+      const minority = toUS ? ukHits : usHits;
+      const targetStyle = toUS ? 'US-Englisch' : 'UK-Englisch';
       for (const m of minority.slice(0, 4)) {
+        const entry = pairLookup.get(m[0].toLowerCase());
+        const rep = entry ? matchCaseReplacement(m[0], toUS ? entry.us : entry.uk) : '';
         found.push({
           start: m.index,
           end: m.index + m[0].length,
           type: 'consistency',
           message: `Konsistenz (UK/US-Schreibweise): Mischform „${label}“ erkannt – einheitlich auf ${targetStyle} angleichen.`,
-          replacements: [],
+          replacements: rep && rep !== m[0] ? [rep] : [],
         });
       }
     }
@@ -610,7 +642,7 @@ export function findConsistencyIssuesInSource(original = '') {
   return found;
 }
 
-export function applyRuleSet(prose, original = prose, existingIssues = []) {
+export function applyRuleSet(prose, original = prose, existingIssues = [], targetDialect = '') {
   const issues = deduplicateIssues(existingIssues);
   for (const [type, rules] of [
     ['spelling', CLEAR_TYPOS],
@@ -646,7 +678,7 @@ export function applyRuleSet(prose, original = prose, existingIssues = []) {
       }
     }
   }
-  for (const cIssue of findConsistencyIssuesInSource(original)) {
+  for (const cIssue of findConsistencyIssuesInSource(original, targetDialect)) {
     if (!issues.some((i) => i.start < cIssue.end && i.end > cIssue.start)) {
       issues.push(cIssue);
     }
@@ -662,9 +694,37 @@ export function applyRuleSet(prose, original = prose, existingIssues = []) {
   return deduplicateIssues(issues);
 }
 
+export function sanitizeStyleVariantText(raw = '', original = '') {
+  let out = String(raw || '')
+    .replace(/<think>[\s\S]*?<\/think>/gi, '')
+    .replace(/^```(?:latex|tex|text|json)?\s*|\s*```$/gi, '')
+    .trim();
+  if (!out || /^(?:null|undefined|nullnull)$/i.test(out)) return '';
+  // Repair accidental JSON control-character escapes of LaTeX commands (\t -> TAB in \text, \textbf, \times, \to)
+  out = out
+    .replace(/\t+ext\{%\}/g, '\\%')
+    .replace(/\t+ext%/g, '\\%')
+    .replace(/\\text\{\\?%\}/g, '\\%')
+    .replace(/(\d+(?:[.,]\d+)?)\s*ext\{?\\?%\}?/g, '$1\\%')
+    .replace(/\t+ext\{([^{}]*)\}/g, '$1')
+    .replace(/\t+extbf\{([^{}]*)\}/g, '\\textbf{$1}')
+    .replace(/\t+extit\{([^{}]*)\}/g, '\\textit{$1}')
+    .replace(/\t+(imes|heta|au|o)\b/g, '\\t$1')
+    .replace(/\x0c(rac)\b/g, '\\f$1')
+    .replace(/\x08(eta|egin)\b/g, '\\b$1');
+  // If original used \% and candidate emitted unescaped % after a digit, normalize back to \%
+  const origHadEscapedPct = /\\%/.test(String(original || ''));
+  if (origHadEscapedPct) {
+    out = out.replace(/(\d)(?<!\\)%/g, '$1\\%');
+  }
+  // Remove stray nullnull / null tokens injected by broken serialization
+  out = out.replace(/\bnullnull\b/gi, '').replace(/\s{2,}/g, ' ').trim();
+  return out;
+}
+
 function protectLatex(text) {
   const tokens = [];
-  const pattern = /\\begin\{[^}]+\}(?:\[[^\]]*\])?|\\end\{[^}]+\}|\\[A-Za-z*]+(?:\[[^\]]*\])*\{[^{}]*\}|\$\$[\s\S]*?\$\$|\$[^$\n]+\$|\\\[[\s\S]*?\\\]|\\\([\s\S]*?\\\)|\\[A-Za-z]+\b/g;
+  const pattern = /\\begin\{[^}]+\}(?:\[[^\]]*\])?|\\end\{[^}]+\}|\\[A-Za-z*]+(?:\[[^\]]*\])*\{[^{}]*\}|\$\$[\s\S]*?\$\$|\$[^$\n]+\$|\\\[[\s\S]*?\\\]|\\\([\s\S]*?\\\)|\\[%&#_$~^]|\\[A-Za-z]+\b/g;
   const masked = String(text || '').replace(pattern, (match) => {
     const id = `@@TEX${tokens.length}@@`;
     tokens.push(match);
@@ -910,9 +970,12 @@ export function buildLocalStyleVariants(excerpt) {
   }
 
   const result = {};
-  if (concise && concise !== clean) result.concise = concise;
-  if (plain && plain !== clean && plain !== concise) result.plain = plain;
-  if (academic && academic !== clean && academic !== concise && academic !== plain) result.academic = academic;
+  const cleanConcise = sanitizeStyleVariantText(concise, clean);
+  const cleanPlain = sanitizeStyleVariantText(plain, clean);
+  const cleanAcademic = sanitizeStyleVariantText(academic, clean);
+  if (cleanConcise && cleanConcise !== clean) result.concise = cleanConcise;
+  if (cleanPlain && cleanPlain !== clean && cleanPlain !== result.concise) result.plain = cleanPlain;
+  if (cleanAcademic && cleanAcademic !== clean && cleanAcademic !== result.concise && cleanAcademic !== result.plain) result.academic = cleanAcademic;
   return result;
 }
 

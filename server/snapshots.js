@@ -75,6 +75,15 @@ export function deleteSnapshot(sourcePath, snapshotId) {
   return { ok: true, count: list.length };
 }
 
+function cleanReadableCaption(raw = '') {
+  return String(raw || '')
+    .replace(/\\(?:textbf|textit|emph|texttt|textrm|mathrm|text)\{([^{}]*)\}/g, '$1')
+    .replace(/\\[a-zA-Z]+\*?(?:\[[^\]]*\])?/g, ' ')
+    .replace(/[{}]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 export function runPreFlightCheck(sourceText, bibKeys = [], figureFiles = []) {
   const src = String(sourceText || '');
   const knownBib = new Set((Array.isArray(bibKeys) ? bibKeys : []).map((k) => String(k || '').trim()));
@@ -94,10 +103,12 @@ export function runPreFlightCheck(sourceText, bibKeys = [], figureFiles = []) {
           id: `cite-${key}`,
           severity: 'error',
           category: 'Zitate',
-          title: `Fehlender Literatur-Eintrag: ${key}`,
-          detail: 'Dieser Zitationsschlüssel fehlt in der .bib-Datei und erscheint im PDF als [?].',
+          title: `Fehlender Literatur-Eintrag: „${key}“`,
+          detail: 'Dieser Zitationsschlüssel fehlt in der Literaturdatenbank (.bib) und erscheint im PDF als [?].',
           offset: m.index,
-          excerpt: m[0],
+          endOffset: m.index + m[0].length,
+          excerpt: key,
+          searchToken: m[0],
         });
       }
     }
@@ -123,16 +134,18 @@ export function runPreFlightCheck(sourceText, bibKeys = [], figureFiles = []) {
           id: `ref-${key}`,
           severity: 'error',
           category: 'Querverweise',
-          title: `Kaputter Querverweis: ${key}`,
-          detail: `Kein zugehöriges \\label{${key}} im Manuskript gefunden.`,
+          title: `Offener Querverweis: „${key}“`,
+          detail: `Im Manuskript wurde kein passendes Ziel-Element für den Verweis „${key}“ gefunden.`,
           offset: m.index,
-          excerpt: m[0],
+          endOffset: m.index + m[0].length,
+          excerpt: key,
+          searchToken: m[0],
         });
       }
     }
   }
 
-  // 3. Figures & Tables: check missing captions, unreferenced labels, missing image files
+  // 3. Figures & Tables: check missing captions, unreferenced labels, missing image files (NO raw LaTeX in user-facing text!)
   const floatRe = /\\begin\{(figure|table)\*?\}([\s\S]*?)\\end\{\1\*?\}/g;
   let figIdx = 0;
   let tabIdx = 0;
@@ -141,16 +154,23 @@ export function runPreFlightCheck(sourceText, bibKeys = [], figureFiles = []) {
     const body = m[2];
     const num = kind === 'figure' ? ++figIdx : ++tabIdx;
     const labelName = kind === 'figure' ? `Abbildung ${num}` : `Tabelle ${num}`;
-    const capM = /\\caption(?:\[[^\]]*\])?\{([^{}]*)\}/.exec(body);
-    if (!capM || !capM[1].trim()) {
+    const capM = /\\caption(?:\[[^\]]*\])?\{([\s\S]*?)\}(?=\s*(?:\\label|\\end|\\centering|\\includegraphics|\\begin|\n\n|$))/.exec(body) || /\\caption(?:\[[^\]]*\])?\{([^{}]*)\}/.exec(body);
+    const capClean = capM ? cleanReadableCaption(capM[1]) : '';
+    const capShort = capClean ? ` („${capClean.slice(0, 68)}${capClean.length > 68 ? '…' : ''}“)` : '';
+    const jumpOffset = capM ? m.index + capM.index : m.index;
+    const jumpExcerpt = capClean ? capClean.slice(0, 60) : labelName;
+
+    if (!capClean) {
       issues.push({
         id: `cap-${kind}-${num}`,
         severity: 'warning',
         category: 'Abbildungen & Tabellen',
-        title: `${labelName} ohne Beschriftung`,
-        detail: 'Wissenschaftliche Journals verlangen eine aussagekräftige Caption.',
+        title: `${labelName} hat noch keine Beschriftung`,
+        detail: 'Wissenschaftliche Journals erwarten eine aussagekräftige Beschriftung (Caption) für jede Abbildung und Tabelle.',
         offset: m.index,
+        endOffset: Math.min(src.length, m.index + 80),
         excerpt: labelName,
+        searchToken: m[0].slice(0, 60),
       });
     }
     const lblM = /\\label\{([^{}]+)\}/.exec(body);
@@ -161,10 +181,12 @@ export function runPreFlightCheck(sourceText, bibKeys = [], figureFiles = []) {
           id: `unref-${lbl}`,
           severity: 'warning',
           category: 'Abbildungen & Tabellen',
-          title: `${labelName} (${lbl}) wird im Fließtext nicht erwähnt`,
-          detail: `Füge im Text einen Querverweis wie \\ref{${lbl}} ein.`,
-          offset: m.index,
-          excerpt: lblM[0],
+          title: `${labelName}${capShort} wird im Fließtext noch nicht erwähnt`,
+          detail: `Verweise im Fließtext mindestens einmal auf ${labelName} (Kennung: ${lbl}).`,
+          offset: jumpOffset,
+          endOffset: jumpOffset + Math.max(24, (capM?.[0]?.length || 30)),
+          excerpt: jumpExcerpt,
+          searchToken: capM ? capM[0].slice(0, 60) : lblM[0],
         });
       }
     } else {
@@ -172,10 +194,12 @@ export function runPreFlightCheck(sourceText, bibKeys = [], figureFiles = []) {
         id: `nolbl-${kind}-${num}`,
         severity: 'info',
         category: 'Abbildungen & Tabellen',
-        title: `${labelName} hat noch kein \\label`,
-        detail: 'Ohne Label kann im Fließtext kein automatischer Querverweis gesetzt werden.',
-        offset: m.index,
-        excerpt: labelName,
+        title: `${labelName}${capShort} hat noch keine Sprungmarke`,
+        detail: `Ohne eindeutige Kennung (Label) kann im Fließtext kein automatischer Querverweis auf ${labelName} gesetzt werden.`,
+        offset: jumpOffset,
+        endOffset: jumpOffset + Math.max(24, (capM?.[0]?.length || 30)),
+        excerpt: jumpExcerpt,
+        searchToken: capM ? capM[0].slice(0, 60) : m[0].slice(0, 60),
       });
     }
     if (kind === 'figure' && knownFigs.size > 0) {
@@ -184,17 +208,18 @@ export function runPreFlightCheck(sourceText, bibKeys = [], figureFiles = []) {
         const fname = imgM[1].trim();
         const base = path.basename(fname);
         if (!knownFigs.has(fname) && !knownFigs.has(base) && !/\.(png|jpe?g|pdf|svg)$/i.test(fname)) {
-          // check with common extensions
           const found = [...knownFigs].some((f) => f.startsWith(`${fname}.`) || path.basename(f).startsWith(`${base}.`));
           if (!found) {
             issues.push({
               id: `img-${fname}`,
               severity: 'error',
               category: 'Abbildungen & Tabellen',
-              title: `Bilddatei nicht gefunden: ${fname}`,
-              detail: 'Bitte Grafik in den Projektordner hochladen oder Pfad prüfen.',
-              offset: m.index,
-              excerpt: imgM[0],
+              title: `${labelName}: Grafikdatei „${base}“ nicht gefunden`,
+              detail: `Die verknüpfte Bilddatei „${fname}“ liegt nicht im Projektordner. Bitte hochladen oder Dateinamen prüfen.`,
+              offset: m.index + imgM.index,
+              endOffset: m.index + imgM.index + imgM[0].length,
+              excerpt: base,
+              searchToken: imgM[0],
             });
           }
         }
@@ -202,7 +227,7 @@ export function runPreFlightCheck(sourceText, bibKeys = [], figureFiles = []) {
     }
   }
 
-  // 4. Abstract word count check
+  // 4. Abstract presence check (no fabricated word limit here — limits are checked against the selected journal profile!)
   const absM = /\\begin\{abstract\}([\s\S]*?)\\end\{abstract\}/.exec(src);
   const abstractWords = absM ? countWords(absM[1]) : 0;
   if (!absM || abstractWords < 20) {
@@ -211,19 +236,11 @@ export function runPreFlightCheck(sourceText, bibKeys = [], figureFiles = []) {
       severity: 'warning',
       category: 'Struktur',
       title: abstractWords ? `Abstract sehr kurz (${abstractWords} Wörter)` : 'Kein Abstract gefunden',
-      detail: 'Die meisten Journals erwarten einen strukturierten Abstract zwischen 120 und 250 Wörtern.',
+      detail: 'Ein wissenschaftliches Manuskript sollte einen eigenständigen, klar strukturierten Abstract enthalten.',
       offset: absM ? absM.index : 0,
-      excerpt: '\\begin{abstract}',
-    });
-  } else if (abstractWords > 300) {
-    issues.push({
-      id: 'abstract-long',
-      severity: 'warning',
-      category: 'Struktur',
-      title: `Abstract überschreitet 300 Wörter (${abstractWords} Wörter)`,
-      detail: 'Viele Journals begrenzen den Abstract auf 200–250 Wörter.',
-      offset: absM.index,
-      excerpt: '\\begin{abstract}',
+      endOffset: absM ? absM.index + Math.min(80, absM[0].length) : 20,
+      excerpt: absM ? cleanReadableCaption(absM[1]).slice(0, 60) : 'Abstract',
+      searchToken: absM ? absM[0].slice(0, 50) : '',
     });
   }
 

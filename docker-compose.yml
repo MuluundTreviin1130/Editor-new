@@ -3,7 +3,7 @@ services:
     build:
       context: .
       args:
-        INSTALL_TEXLIVE: "false"
+        INSTALL_TEXLIVE: "true"
     ports:
       - "3000:3000"
     environment:
@@ -26,4 +26,5 @@ services:
     volumes:
       - ./manuscript_projects:/app/manuscript_projects
       - ./editing-qa-review:/app/editing-qa-review
+      - ${MANUSCRIPT_TEMPLATE_HOST_DIR:-../output/4writing-LaTeX-Pakete}:/app/latex-publisher-packages:ro
     restart: unless-stopped

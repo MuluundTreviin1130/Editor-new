@@ -1396,11 +1396,12 @@ export function installShell(ctx){
             const tpl=activeTemplateId||$('#word-page-layout')?.value||'';
             let href='';
             if(tpl){
-              const prev=await post('/project/template-preview',{text:editor.value,template:tpl,columns:cols},'compile-download');
+              const prev=await post(ctx.scoped('/project/template-preview'),{text:editor.value,template:tpl},'compile-download');
               activeTemplateToken=prev.token||'';
               href=ctx.scoped('/project/template.pdf?v='+encodeURIComponent(prev.token)+'&download=1');
             }else{
-              await post('/update',{text:editor.value,columns:cols},'compile-download');
+              const compiled=await post(ctx.scoped('/update'),{text:editor.value,columns:cols},'compile-download');
+              if(!compiled.ok)throw Error(compiled.message||'PDF-Erstellung fehlgeschlagen.');
               href=ctx.scoped('/preview.pdf?download=1&v='+Date.now());
             }
             const a=document.createElement('a');
@@ -1577,19 +1578,20 @@ export function installShell(ctx){
     if(tpl)window.manuscriptActiveTemplateId=tpl;
     const cols=opts.columns||(activeColumnsOverride||detectColumns(editor.value));
     syncColumnsUi(cols);
-    hint('A4-PDF wird erstellt …');
+    hint(tpl ? 'PDF in der gewählten Verlagsvorlage wird erstellt …' : 'PDF wird erstellt …');
     try{
       if(tpl){
-        const preview=await post('/project/template-preview',{text:editor.value,template:tpl,columns:cols,persistPreview:true},'compile-template-pdf');
+        const preview=await post(ctx.scoped('/project/template-preview'),{text:editor.value,template:tpl},'compile-template-pdf');
         if(seq!==pdfCompileSeq)return;
         activeTemplateToken=preview.token||'';
         if(preview.title)activeTemplateLabel=preview.title;
         if(preview.columns)syncColumnsUi(preview.columns);
         await ctx.showPdf(preview.token,ctx.scoped('/project/template.pdf?v='+encodeURIComponent(preview.token)),true);
         if(seq!==pdfCompileSeq)return;
-        hint('PDF aktuell · '+(preview.title||tpl)+' ('+(preview.columns||cols)+'-spaltig)');
+        hint(preview.warnings?.length?'PDF erstellt · '+preview.warnings[0]:'PDF aktuell · '+(preview.title||tpl));
       }else{
-        const compiled=await post('/update',{text:editor.value,columns:cols},'compile-pdf');
+        const compiled=await post(ctx.scoped('/update'),{text:editor.value,columns:cols},'compile-pdf');
+        if(!compiled.ok)throw Error(compiled.message||'PDF-Erstellung fehlgeschlagen.');
         if(seq!==pdfCompileSeq)return;
         if(compiled.templateLabel)activeTemplateLabel=compiled.templateLabel;
         if(compiled.columns)syncColumnsUi(compiled.columns);
@@ -4452,7 +4454,7 @@ export function installShell(ctx){
     // Prevent duplicate "PDF aktuell" next to #status-pdf-chip
     stateBox.hidden=!message||/^(?:pdf[:\s]+aktuell|pdf\s+erstellt|gespeichert|gespeichert\s*·\s*live-vorschau\s+aktiv)$/i.test(message);
     const pdfBad=hasLocalLatex&&/fehlgeschlagen|nicht erreichbar/i.test(message);
-    const cols=detectColumns(editor.value);
+    const cols=currentPdfColumns();
     const isBuilding=/wird erstellt|wird kompiliert|aktualisiere|läuft|…/i.test(message)&&!/aktuell|aktualisiert/i.test(message);
     if(isBuilding&&!stateBuildToken){
       stateBuildToken='state-pdf-build';

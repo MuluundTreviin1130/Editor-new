@@ -1,12 +1,13 @@
 FROM node:22-slim
 
-ARG INSTALL_TEXLIVE=false
+ARG INSTALL_TEXLIVE=true
 
 WORKDIR /app
 
 RUN if [ "$INSTALL_TEXLIVE" = "true" ]; then \
       apt-get update && apt-get install -y --no-install-recommends \
         texlive-latex-base texlive-latex-recommended texlive-latex-extra texlive-bibtex-extra \
+        texlive-publishers texlive-fonts-recommended texlive-science texlive-xetex texlive-luatex biber \
       && rm -rf /var/lib/apt/lists/*; \
     fi
 
@@ -19,6 +20,7 @@ ENV NODE_ENV=production
 ENV STANDALONE=1
 ENV APP_PORT=3000
 ENV HOST=0.0.0.0
+ENV MANUSCRIPT_TEMPLATE_DIR=/app/latex-publisher-packages
 
 EXPOSE 3000
 

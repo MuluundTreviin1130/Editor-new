@@ -1,10 +1,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { execFile, execFileSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import JSZip from 'jszip';
 import { assertPathWithin, sanitizeSlug } from './security.js';
-import { compileBuiltInPdf, hasBuiltinPdfEngine } from './pdf_compiler.js';
+import { hasBuiltinPdfEngine } from './pdf_compiler.js';
+import { runJournalLatex } from './journal_pdf.js';
 
 export const ROOT = process.cwd();
 export const PROJECTS_ROOT = path.join(ROOT, 'manuscript_projects');
@@ -22,24 +23,24 @@ const buildRunning = new Set();
 const projectNames = new Map();
 
 function commandExists(cmd) {
-  try {
-    execFileSync(process.platform === 'win32' ? 'where' : 'which', [cmd], {
-      stdio: 'ignore',
-      timeout: 2000,
-    });
-    return true;
-  } catch {
-    return false;
-  }
+  const executable = process.platform === 'win32' ? cmd + '.exe' : cmd;
+  return String(process.env.PATH || '').split(path.delimiter).some(directory => {
+    if (!directory) return false;
+    try {
+      const file = path.join(directory.replace(/^"|"$/g, ''), executable);
+      fs.accessSync(file, fs.constants.X_OK);
+      return fs.statSync(file).isFile();
+    } catch {
+      return false;
+    }
+  });
 }
 
-export const NATIVE_TEX_COMPILER = commandExists('tectonic')
-  ? 'tectonic'
-  : commandExists('pdflatex')
-    ? 'pdflatex'
-    : '';
+const publisherCompilers = new Set(['pdflatex', 'xelatex', 'lualatex'].filter(commandExists));
+export const NATIVE_TEX_COMPILER = publisherCompilers.values().next().value || '';
 export const DETECTED_COMPILER = NATIVE_TEX_COMPILER || (hasBuiltinPdfEngine() ? 'built-in-pdf' : '');
 export const HAS_BIBTEX = commandExists('bibtex');
+const HAS_BIBER = commandExists('biber');
 
 export function projectKey(sourcePath) {
   const normalized = path.resolve(sourcePath);
@@ -307,12 +308,19 @@ export function isCompiledPdfStale(sourcePath) {
   const pdf = findPreviewPdf(sourcePath);
   if (!pdf || !fs.existsSync(pdf)) return true;
   try {
+    const compiled = path.join(projectDir(sourcePath), 'compiled');
+    const build = readJsonSafe(path.join(compiled, 'native-build.json'));
+    if (pdf !== path.join(compiled, 'preview.pdf') || build?.sourceHash !== sourceHash(sourcePath)) return true;
     const pdfMtime = fs.statSync(pdf).mtimeMs;
     const srcMtime = fs.statSync(sourcePath).mtimeMs;
     return srcMtime > pdfMtime;
   } catch {
     return true;
   }
+}
+
+function sourceHash(sourcePath) {
+  return crypto.createHash('sha256').update(fs.readFileSync(sourcePath)).digest('hex');
 }
 
 export function getReferencePdfDirs(sourcePath) {
@@ -337,102 +345,51 @@ export function getZoteroMapPath(sourcePath) {
   return p1;
 }
 
-function execCompiler(cmd, args, cwd, timeoutMs = 45000) {
+function execCompiler(cmd, args, cwd, timeoutMs = 45000, env = process.env) {
   return new Promise((resolve) => {
-    execFile(cmd, args, { cwd, timeout: timeoutMs, maxBuffer: 4 * 1024 * 1024 }, (err, stdout, stderr) => {
+    execFile(cmd, args, { cwd, env, timeout: timeoutMs, maxBuffer: 4 * 1024 * 1024, windowsHide: true }, (err, stdout, stderr) => {
       resolve({
         ok: !err,
         code: err?.code ?? 0,
+        timedOut: Boolean(err?.killed),
         output: `${stdout || ''}\n${stderr || ''}`.trim(),
       });
     });
   });
 }
 
-export async function compileProjectPdf(sourcePath, options = {}) {
-  if (!DETECTED_COMPILER) {
-    return getBuildStatus(sourcePath);
-  }
+export async function compileProjectPdf(sourcePath, { nativeFormat: format, outPdfPath }) {
   const key = projectKey(sourcePath);
-  if (buildRunning.has(key) && !options.outPdfPath) {
-    return { ...getBuildStatus(sourcePath), building: true, queued: true };
+  if (!outPdfPath && buildRunning.has(key)) {
+    return { ...getBuildStatus(sourcePath), ok: false, message: 'Für dieses Manuskript läuft bereits eine PDF-Erstellung.' };
   }
-  if (!options.outPdfPath) buildRunning.add(key);
-  const cwd = path.dirname(sourcePath);
-  const file = path.basename(sourcePath);
-  const jobName = path.basename(sourcePath, path.extname(sourcePath));
-  const logs = [];
-  let ok = false;
-  let builtMeta = null;
-
+  if (!outPdfPath) buildRunning.add(key);
+  const output = outPdfPath || path.join(PROJECTS_ROOT, key, 'compiled', 'preview.pdf');
   try {
-    // Only use native TeX when no publisher preview template override is requested
-    if (!options.template && !options.outPdfPath && NATIVE_TEX_COMPILER === 'tectonic') {
-      const r = await execCompiler('tectonic', ['--keep-logs', file], cwd);
-      logs.push(r.output);
-      ok = r.ok;
-    } else if (!options.template && !options.outPdfPath && NATIVE_TEX_COMPILER === 'pdflatex') {
-      const args = ['-interaction=nonstopmode', '-halt-on-error', file];
-      const pass1 = await execCompiler('pdflatex', args, cwd);
-      logs.push(pass1.output);
-      if (pass1.ok && HAS_BIBTEX && fs.existsSync(path.join(cwd, `${jobName}.aux`))) {
-        const bib = await execCompiler('bibtex', [jobName], cwd);
-        logs.push(bib.output);
-      }
-      if (pass1.ok) {
-        const pass2 = await execCompiler('pdflatex', args, cwd);
-        logs.push(pass2.output);
-        ok = pass2.ok;
-      }
+    const inputHash = outPdfPath ? null : sourceHash(sourcePath);
+    if (!publisherCompilers.has(format.engine)) throw new Error(`Für ${format.label} fehlt ${format.engine} im Server.`);
+    const result = await runJournalLatex({
+      ...format, sourcePath, output, execCompiler, hasBibtex: HAS_BIBTEX, hasBiber: HAS_BIBER,
+    });
+    if (!outPdfPath) {
+      await fs.promises.writeFile(path.join(path.dirname(output), 'native-build.json'), JSON.stringify({
+        sourceHash: inputHash, compiler: format.engine, template: format.id,
+      }), 'utf8');
+      buildLogs.set(key, result.log.slice(-40000));
     }
-
-    // Fail-safe built-in Chromium A4 PDF engine: renders authentic publisher template layouts
-    // with true paginated A4 sheets, running headers/footers, and 1- or 2-column typography.
-    if (!ok && hasBuiltinPdfEngine()) {
-      const text = typeof options.sourceText === 'string' ? options.sourceText : readSourceText(sourcePath);
-      const outPdf = options.outPdfPath || path.join(PROJECTS_ROOT, key, 'compiled', 'preview.pdf');
-      builtMeta = await compileBuiltInPdf(sourcePath, text, outPdf, {
-        template: options.template || '',
-        columns: options.columns,
-        citations: options.citations || {},
-        references: options.references || [],
-        resolveFigureFile,
-      });
-      logs.push(builtMeta.log);
-      ok = builtMeta.ok;
-    }
-  } catch (err) {
-    logs.push(`Compiler-Fehler: ${err?.message || String(err)}`);
-    ok = false;
-  } finally {
-    if (!options.outPdfPath) buildRunning.delete(key);
-  }
-
-  const combinedLog = logs.filter(Boolean).join('\n\n').slice(-40000);
-  if (!options.outPdfPath) buildLogs.set(key, combinedLog);
-  const status = getBuildStatus(sourcePath);
-  if (!ok) {
-    const bang = combinedLog.split(/\r?\n/).find((l) => l.trim().startsWith('!')) || '';
     return {
-      ...status,
-      ok: false,
-      queued: true,
-      message: bang ? `PDF-Erstellung fehlgeschlagen · ${bang.trim()}` : 'PDF-Erstellung fehlgeschlagen',
-      log: combinedLog,
+      ...getBuildStatus(sourcePath), building: false, ok: true, queued: true, prebuilt: false,
+      native_tex: true, compiler: format.engine, columns: format.columns, template: format.id,
+      templateLabel: format.label, warnings: result.unresolved ? [result.unresolved] : [],
+      message: result.unresolved ? 'PDF erstellt · LaTeX meldet offene Verweise oder Zitate' : `PDF aktuell · ${format.label}`,
     };
+  } catch (error) {
+    const log = [error.log, error.message].filter(Boolean).join('\n').slice(-40000);
+    if (!outPdfPath) buildLogs.set(key, log);
+    return { ...getBuildStatus(sourcePath), building: false, ok: false, compiler: format.engine, log, message: error.message };
+  } finally {
+    if (!outPdfPath) buildRunning.delete(key);
   }
-  const tplInfo = builtMeta?.templateLabel ? ` (${builtMeta.templateLabel})` : '';
-  return {
-    ...status,
-    ok: true,
-    queued: true,
-    columns: builtMeta?.columns,
-    template: builtMeta?.template,
-    templateLabel: builtMeta?.templateLabel,
-    publisher: builtMeta?.publisher,
-    message: `PDF aktuell${tplInfo}`,
-    log: combinedLog,
-  };
 }
 
 export function getBuildStatus(sourcePath) {

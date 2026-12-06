@@ -75,6 +75,7 @@ import {
   updateFloatSize,
   createTemplatePreview,
   getTemplatePreview,
+  prepareNativeTemplate,
   importTemplateBundle,
   createProjectFromTemplate,
 } from './server/templates.js';
@@ -533,23 +534,14 @@ app.post('/update', requireAuthIfEnabled, async (req, res) => {
     }
     const sourceText = typeof req.body?.text === 'string' ? req.body.text : readSourceText(sourcePath);
     const template = typeof req.body?.template === 'string' ? req.body.template.trim() : '';
-    const columns = req.body?.columns ? Number(req.body.columns) : undefined;
-    if (DETECTED_COMPILER) {
+    try {
       const compiled = await compileProjectPdf(sourcePath, {
-        sourceText,
-        template,
-        columns,
-        citations: citationForms(sourcePath),
-        references: listReferences(sourcePath),
+        nativeFormat: prepareNativeTemplate(sourcePath, sourceText, template),
       });
       return res.json({ ...compiled, citation_keys: citationKeys(sourcePath) });
+    } catch (error) {
+      return res.json({ ...getBuildStatus(sourcePath), ok: false, message: error.message, citation_keys: citationKeys(sourcePath) });
     }
-    const status = getBuildStatus(sourcePath);
-    return res.json({
-      ...status,
-      prebuilt: true,
-      message: status.pdf_ready ? 'Gespeichert · Live-Vorschau aktiv' : status.message,
-    });
   } catch (error) {
     return res.status(500).json({ message: error.message });
   }
@@ -565,19 +557,16 @@ app.get('/build-log', (req, res) => {
   res.json({ log: getBuildStatus(sourcePath).log });
 });
 
-app.get('/preview.pdf', async (req, res) => {
+app.get('/preview.pdf', requireAuthIfEnabled, async (req, res) => {
   try {
     const sourcePath = getProjectForRequest(req);
     const template = typeof req.query?.template === 'string' ? req.query.template.trim() : '';
-    const columns = req.query?.columns ? Number(req.query.columns) : undefined;
     let pdf = findPreviewPdf(sourcePath);
-    if (DETECTED_COMPILER && (template || columns || !pdf || !fs.existsSync(pdf) || isCompiledPdfStale(sourcePath))) {
-      await compileProjectPdf(sourcePath, {
-        template,
-        columns,
-        citations: citationForms(sourcePath),
-        references: listReferences(sourcePath),
+    if (template || !pdf || !fs.existsSync(pdf) || isCompiledPdfStale(sourcePath)) {
+      const compiled = await compileProjectPdf(sourcePath, {
+        nativeFormat: prepareNativeTemplate(sourcePath, readSourceText(sourcePath), template),
       });
+      if (!compiled.ok) return res.status(422).json({ message: compiled.message });
       pdf = findPreviewPdf(sourcePath);
     }
     if (!pdf || !fs.existsSync(pdf)) {
@@ -717,50 +706,34 @@ app.post('/project/refresh-bibliography', (req, res) => {
   res.json({ ok: true, citation_keys: citationKeys(sourcePath) });
 });
 
-app.post('/project/template-preview', async (req, res) => {
+app.post('/project/template-preview', requireAuthIfEnabled, async (req, res) => {
   try {
     const sourcePath = getProjectForRequest(req);
     const text = typeof req.body?.text === 'string' ? req.body.text : readSourceText(sourcePath);
     const templateId = String(req.body?.template || '').trim();
-    const columnsOverride = req.body?.columns ? Number(req.body.columns) : undefined;
-    const entry = createTemplatePreview(sourcePath, text, templateId, columnsOverride);
-    if (DETECTED_COMPILER) {
-      await compileProjectPdf(sourcePath, {
-        sourceText: text,
-        template: entry.template,
-        columns: entry.columns,
-        outPdfPath: entry.pdfPath,
-        citations: citationForms(sourcePath),
-        references: listReferences(sourcePath),
-      });
-      if (req.body?.persistPreview && entry.pdfPath && fs.existsSync(entry.pdfPath)) {
-        try {
-          const compiledDir = path.join(PROJECTS_ROOT, projectKey(sourcePath), 'compiled');
-          fs.mkdirSync(compiledDir, { recursive: true });
-          fs.copyFileSync(entry.pdfPath, path.join(compiledDir, 'preview.pdf'));
-        } catch {
-          // best-effort sync to preview.pdf
-        }
-      }
-    }
+    const format = prepareNativeTemplate(sourcePath, text, templateId);
+    const entry = createTemplatePreview(sourcePath, format.text, format.id, format.columns);
+    const compiled = await compileProjectPdf(sourcePath, { nativeFormat: format, outPdfPath: entry.pdfPath });
+    if (!compiled.ok) return res.status(422).json({ message: compiled.message, log: compiled.log });
     res.json({
       ok: true,
       token: entry.token,
       title: entry.title,
       template: entry.template,
       columns: entry.columns,
-      publisher: entry.publisher,
+      compiler: compiled.compiler,
+      warnings: compiled.warnings,
     });
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    res.status(422).json({ message: error.message });
   }
 });
 
-app.get('/project/template.pdf', (req, res) => {
+app.get('/project/template.pdf', requireAuthIfEnabled, (req, res) => {
   const token = String(req.query?.v || '').trim();
   const entry = getTemplatePreview(token);
   const sourcePath = getProjectForRequest(req);
-  const pdf = (entry?.pdfPath && fs.existsSync(entry.pdfPath)) ? entry.pdfPath : findPreviewPdf(sourcePath);
+  const pdf = entry?.project === projectKey(sourcePath) && fs.existsSync(entry.pdfPath) ? entry.pdfPath : '';
   if (!pdf || !fs.existsSync(pdf)) return res.status(404).json({ message: 'Keine Layoutvorschau gefunden.' });
   res.setHeader('Content-Type', 'application/pdf');
   res.setHeader('Cache-Control', 'no-store');

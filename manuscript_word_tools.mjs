@@ -169,7 +169,7 @@ export function installWordTools(shared,hint,source,openPreview,projectRequest=r
     hint('PDF wird in der gewählten Verlagsvorlage erstellt …');
     try{
       const preview=await request('/project/template-preview','word-template-preview',{text:source(),template:chosen});
-      hint(preview.title+' ('+(preview.columns||1)+'-spaltig) wird rechts als A4-PDF angezeigt.');
+      hint(preview.title+' ('+(preview.columns||1)+'-spaltig) wird rechts als PDF angezeigt.');
       document.dispatchEvent(new CustomEvent('manuscript-template',{detail:{template:chosen,token:preview.token,title:preview.title,columns:preview.columns,publisher:preview.publisher}}));
     }catch(error){hint(error.message);}
     finally{layout.disabled=false;}

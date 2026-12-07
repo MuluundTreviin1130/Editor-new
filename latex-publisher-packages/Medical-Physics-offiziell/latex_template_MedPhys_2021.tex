@@ -1,0 +1,428 @@
+% This is meant to be a helpful template for papers being submitted to
+% Medical Physics. It is not mandatory.
+%
+% Please send suggestions/improvements to elle@aapm.org
+% October 08, 2021
+%
+
+\documentclass[12pt,twoside]{article}   %For printing on two sides of page
+					%It doesn't work with showkeys so
+					%if using showkeys, use following
+%\documentclass[12pt]{article}		%use with showkeys or to print one sided
+\usepackage[super,sort,comma]{natbib}
+%\usepackage[super,sort&compress,comma]{natbib}
+% use the version without compress to get everything working. Then on ONE,
+% and ONLY ONE FINAL RUN, use the version with compress to change 1,2,3,4
+% to 1-4 etc in the citations.  Otherwise hyperref gets confused.
+
+
+\usepackage{fancyhdr}		%Gives headers and footers defined below
+\renewcommand{\footrulewidth}{0.4pt} %thickness of line above footer
+
+\usepackage{showkeys}		%may use for drafting
+				%comment out for final submission
+
+%The following is useful for creating captions for figures and tables that have
+%a different font and different width on the page. This separates them from
+%text.
+\newcommand{\captionv}[3]{\begin{center}\parbox{#1cm}{\caption[#2]{{\sf #3}}}
+        \end{center}}
+	%use as   \captionv{N}{B}{C}
+	%first entry,N, is width of caption in cm
+	%second entry, B, is a short title that appears in list of figure/tables
+	%     B can be blank. The lists are not needed
+	%third entry, C, is the caption for the figure or the table
+	%    Note that the \label{fig_text} should be part of entry C.
+
+\usepackage[section]{placeins}   %
+%above package forces all floats (tables figures) to be processed before a
+%new section starts. Unlike using \clearpage, this will start the section
+%on the same page as the float, but after it.
+%might not work with subsections, but if that is the case, put
+%  \FloatBarrier just before the \subsection
+
+\usepackage{graphicx}
+
+%following lines fix up style of bibliography to be superscripts
+\makeatletter \renewcommand\@biblabel[1]{$^{#1}$} \makeatother
+ \setlength{\bibhang}{0em}
+ \setlength{\labelsep}{1em}     
+ \setlength{\itemindent}{-\bibhang}
+ \setlength{\leftmargin}{\bibhang}
+
+
+%set dimensions of the page for 8.5x11 inch paper
+\setlength{\textwidth}{16.5cm}
+\setlength{\headwidth}{16cm}		%for fancy page style only
+\setlength{\textheight}{22.6cm} 
+\setlength{\oddsidemargin}{-1mm}
+\setlength{\evensidemargin}{-2mm} 
+\setlength{\topmargin}{-1.0cm}
+
+\setlength{\parindent}{2em}   %indent paragraph 2 letters m
+\setlength{\parskip}{1.3ex}   %paragraph break
+\setlength{\floatsep}{0pt}
+\setlength{\textfloatsep}{0pt}		%space below a figure/table def 20pt
+\setlength{\intextsep}{0pt}		%space below a figure/table def 20pt
+					%p142 compendium
+
+%Following is for Med Phys numbering  I.A.1  etc
+\renewcommand{\thesection}{{\sf \Roman{section}}.}
+\renewcommand{\thesubsection}{\thesection{\sf \Alph{subsection}}.}
+\renewcommand{\thesubsubsection}{\thesubsection{\sf \arabic{subsubsection}}.}
+\renewcommand{\theparagraph}{\alph{paragraph}.}
+
+
+% following is useful during drafting when you want to flag something for
+% other authors or for yourself. It can be used throughout the text.
+\newcommand{\note}[1]{\mbox{}\\ \noindent \rule{16cm}{0.5mm} \\
+{\em #1} \\ \noindent \rule{16cm}{0.5mm}
+\typeout{    }
+\typeout{***********note active on this page *************************}
+\typeout{Note: #1  }
+\typeout{****************************************end Note}
+}
+
+% Uncomment the following to remove all notes from the paper
+% \renewcommand{\note}[1]{}
+
+
+% These can be used to identify where a figure or table is first referenced 
+% by placing a margin note.  If the figures/tables are inserted in the text
+% they are not needed.
+
+\newcommand{\mfig}[1]{\marginpar{{\sf Fig~\ref{#1} }}}
+\newcommand{\mtab}[1]{\marginpar{{\sf Table~\ref{#1} }}}
+
+%Following are just useful shortcuts and not mandatory
+\newcommand{\cen}[1]{\begin{center} #1 \end{center}}
+\newcommand{\eqn}[1]{\begin{equation} #1 \end{equation} }
+
+%The following allow lists to be more compact than the default. Not
+%mandatory, but useful.
+\newenvironment{packed_enum}{
+\begin{enumerate}
+  \setlength{\itemsep}{1pt}
+  \setlength{\parskip}{0pt}
+  \setlength{\parsep}{0pt}
+}{\end{enumerate}}
+
+\newenvironment{packed_item}{
+\begin{itemize}
+  \setlength{\itemsep}{1pt}
+  \setlength{\parskip}{0pt}
+  \setlength{\parsep}{0pt}
+}{\end{itemize}}
+
+\renewcommand{\refname}{}       %
+
+% The following only needed if you use the headers/footers. Not essential
+% but can be useful      
+
+% [on even pages]{on odd pages} %even pages only active f using twosided
+				%if no even given, uses same for both
+% lhead is left head, etc
+\lhead[{\sffamily page~\thepage}]{{\sffamily  Running title here: Printed \today}}
+% the $Date:$ below is replaced by the date the file was last edited when using
+% CVS.  If not being used, comment this out.
+\lfoot[{\sf \leftmark}]{{\small {\sf Last edited $Date:$ }}}
+\rhead[{\sf 1st author name or however authors to be briefly identified}]{{\sf page~\thepage}}
+\rfoot[{\sffamily {\rightmark}}]{{\sffamily {\rightmark}}}
+\cfoot{}
+\chead{}
+
+
+% the following is used to suppress many warnings that don't effect the
+% output 
+\typeout{***Have turned off overfull and underfull messages****}
+\tolerance=10000        %suppress Overfull only
+\hbadness=10000         %suppress Overfull and Underfull for text (horizontal)
+\vbadness=10000         %suppress Overfull and Underfull for vertical "boxes"
+
+% Now set up for line numbers.  If the files lineno.sty is not on the latex
+% path, the following assumes it is on the area the .tex file is located.
+
+% Select the way you prefer line numbers by uncommenting the way you prefer.
+% I prefer continuous line numbers but don't need them for tables.
+
+% \usepackage[pagewise,mathlines,edtable]{lineno}
+% \usepackage[mathlines,edtable]{lineno}
+\usepackage[mathlines]{lineno}
+%  pagewise => start new line number each page. Otherwise number from start
+%  edtable => line num for table. Needs \begin{edtable}{tabular}{|c|}   etc
+%                        and \end{edtable}  We don't need \end{tabular}
+
+\linenumbers
+% Comment out the above line and all line numbers are removed EXCEPT in
+% tables.   To get rid of those you need to remove edtable at the start and
+% stop of the table.
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%               set up hyperref for the pdf outputs
+%  This makes all references linked to tables, references etc
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%
+
+\usepackage{hyperref}
+\hypersetup{ colorlinks,
+    citecolor=blue,
+    filecolor=blue,
+    linkcolor=blue,
+    urlcolor=blue
+}
+
+% if lines down to % end \backrefalt are uncommented, => in reference list there
+% will be pointers to where the references are used. Useful in drafting
+% but should be commented out for submission.
+%\usepackage[pagebackref]{hyperref}
+%\renewcommand*{\backref}[1]{}
+%\renewcommand*{\backrefalt}[4]{%
+%  \ifcase #1 %
+%    \relax%No citations.% use \relax if do not want the "No citations" message
+%  \or
+%    (p #2)%
+%  \else
+%    (pp #2)%
+%  \fi%
+%}
+% end \backrefalt   Always leave this line commented out
+
+% some more options. Just use one hyperref option at a time
+%\usepackage[dvipdfm]{hyperref}  %if using latex producing .dvi rather than .pdf
+%\usepackage[dvipdfm,pagebackref]{hyperref} %version will show page number
+          %that a reference is cited on. Useful for checking they are all used.
+
+
+\usepackage{xcolor}
+        %\textcolor{declared-color}{text}    OR   {\color   text}
+        %The difference between \textcolor and \color is the same as that
+        %between \texttt and \ttfamily, you can use the one you prefer. The
+        %\color environment allows the text to run over multiple lines and
+        %other text environments whereas the text in \textcolor must all be
+        %one paragraph and not contain other environments.
+
+        %\colorbox{declared-color}{text}   will change background color
+\definecolor{gray}{rgb}{0.6,0.6,0.6}
+\definecolor{red}{rgb}{0.85,0,0}
+\definecolor{green}{rgb}{0,0.85,0}
+\definecolor{blue}{rgb}{0,0,0.85}
+\definecolor{beige}{rgb}{0.92,0.87,0.78}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\usepackage[all]{hypcap}    %causes link to figures to go to figure, not caption
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+
+
+\begin{document}
+
+
+\cen{\sf {\Large {\bfseries Text title here } \\  
+\vspace*{10mm}
+Author names here} \\
+Author address(es) here
+\vspace{5mm}\\
+Version typeset \today\\
+}
+
+\pagenumbering{roman}
+\setcounter{page}{1}
+\pagestyle{plain}
+Author to whom correspondence should be addressed. email: insert e-mail 
+address here \\
+% note, probably best not to use a student's e-mail as it won't be valid for
+% very long.
+
+
+\begin{abstract}
+\noindent {\bf Background:} text\\ 
+{\bf Purpose:} text\\
+{\bf Methods:} text\\
+{\bf Results:}text \\
+{\bf Conclusions:} text \\
+
+\end{abstract}
+\note{This is a sample note.}
+
+\newpage     %may or may not be needed
+
+
+The table of contents is for drafting and refereeing purposes only. Note
+that all links to references, tables and figures can be clicked on and
+returned to calling point using cmd[ on a Mac using Preview or some
+equivalent on PCs (see View - go to on whatever reader).
+\tableofcontents
+
+\newpage
+
+\setlength{\baselineskip}{0.7cm}      %double spacing		
+
+\pagenumbering{arabic}
+\setcounter{page}{1}
+\pagestyle{fancy}
+\section{Introduction}
+
+This is a citation to an article\cite{Da98a}.
+
+A citation to a technical report\cite{NS00}.
+
+A citation to a chapter in a book\cite{BR89}.
+
+A citation to a book\cite{AS64}.
+
+\subsection{First subsection}
+Here is a reference to the figure~\ref{fig_example}\mfig{fig_example} with
+a margin note.
+\subsubsection{First subsubsection}
+
+\section{Methods (or whatever)}
+
+\note{Note that the annoying labels which are showing can be removed by
+commenting out the line saying
+{\tt usepackage\{showkeys\}}.  But while
+drafting it is useful to have the labels/keys for the figures, equations
+etc showing.  Please turn them off when submitting the article for review. }
+
+
+\newpage     %This is set up for tables and figures at end of text but they 
+	     %may be in the text and is strongly preferred that way by some
+	     %referees.
+
+\section{Tables}
+\begin{table}[htbp]
+\begin{center}
+\captionv{10}{Short title for list of figures - can be blank}{Note that
+tables and figures are to be in the text now, not at the end as required 
+prior to 2014.
+Caption goes here.  It can be long.   It can be long.   It can be
+long.   It can be long.   It can be long. 
+\label{tab_label}
+\vspace*{2ex}
+}
+\begin{tabular} {|l|c|c|c|c|}
+%\begin{edtable}{tabular} {|l|c|c|c|c|}
+\hline
+        &               \multicolumn{2}{c|}{}               &
+\multicolumn{2}{c|}{}        \\
+Chamber &\multicolumn{2}{c|}{4 V / S}&\multicolumn{2}{c|}{Monte Carlo}\\
+\cline{2-5}
+        & L mm          & $\Delta$ keV  & L mm          & $\Delta$ keV   \\
+\hline
+        &               &               &               &        \\
+3C      & 7.6           & 19.3          &  8.0          & 19.8           \\
+&&&&  \vspace{-2mm}\\
+3C      & 7.6           & 19.3          &  8.0          & 19.8           \\
+        &               &               &               &        \\
+\hline
+\end{tabular}
+%\end{edtable}
+\end{center}
+\end{table}
+
+
+%        \multicolumn{ncol}{format}{text}
+%       \cline{col1-col2}
+
+\clearpage
+\section{Figures}
+
+\begin{figure}[ht]
+   \begin{center}
+   \includegraphics[width=10cm]{f_curve_1overV.eps}
+   \captionv{12}{Short title - can be blank}
+   {This tries to use a .eps file as input. Some systems will automatically
+    create a pdf version and use that. If this is not available, be sure to
+    create .jpg or .pdf versons of figures.
+    Next inserted file is jpg.  The caption goes here. 
+    It can be long. It can be long. It can be long. It can be long. 
+    It can be long. It can be long. It can be long. It can be long.
+   \label{fig_example} 
+    }  %note label inside caption
+    \end{center}
+\end{figure}
+
+\begin{figure}[ht]
+   \begin{center}
+   \includegraphics[width=14cm]{f_curve_1overV.jpg}
+   %
+   %  conclusion, use directly created .pdf from agr for best results.
+   %
+   \captionv{12}{Short title - can be blank}{This version uses a jpg file.
+Next one is .pdf and is much cleaner, at least using my software which
+produces both directly. The caption goes here. 
+    It can be long. It can be long. It can be long. It can be long. 
+    It can be long. It can be long. It can be long. It can be long.
+   \label{fig_example} 
+    }  %note label inside caption
+    \end{center}
+\end{figure}
+
+\begin{figure}[ht]
+   \begin{center}
+   \includegraphics[width=14cm]{f_curve_1overV.pdf}
+   %
+   %  conclusion, use directly created .pdf from agr for best results.
+   %
+   \captionv{12}{Short title - can be blank}{The caption goes here. This
+version uses a .pdf file as input for the figure.
+    Caption can be long. It can be long. It can be long. It can be long. 
+    It can be long. It can be long. It can be long. It can be long.
+   \label{fig_example2} 
+    }  %note label inside caption
+    \end{center}
+\end{figure}
+
+
+
+\clearpage
+
+
+% following only if there is an appendix
+\section*{Appendix}
+\addcontentsline{toc}{section}{\numberline{}Appendix}
+Appendix text goes here if needed.
+
+\section*{References}
+\addcontentsline{toc}{section}{\numberline{}References}
+\vspace*{-20mm}
+
+% Following assumes you are using bibtex. However, for submission to the
+% journal you MUST explicitly INCLUDE THE REFERENCES IN THE TEX FILE. 
+% In that case you need the following
+
+% \begin{thebibliography}{10}
+% insert the .bbl file generated by bibtex here
+	%This will be a series of entries from your .bib file formatted
+	%something like
+	%\bibitem{Me09}
+        %{I.~Meijsing, B.~W.~Raaymakers, A.~J.~E.~Raaijmakers \it et al.},
+        %\newblock {Dosimetry for the MRI accelerator: the impact of a 
+	%magnetic field on the response of a Farmer NE2571 ionization chamber},
+        %\newblock Phys. Med. Biol. {\bf 54}, 2993 -- 3002 (2009).
+
+% \end{thebibliography}
+
+% The following is when using bibtex and picks up the example.bib file
+
+%\bibliography{Explicit address of .bib file}
+\bibliography{./example}      %example.bib is on the same directory
+% above points to where we find the master reference list
+% and also causes the bibliography to be printed
+
+% When creating your bibliography you should run bibtex on your local
+% computer after running pdflatex on your .tex file. bibtex will
+% generate a .bbl file.
+% Copy the contents of this .bbl file into your main latex document,
+% replacing the "\bibliography" command which was pointing at your .bib file.
+
+
+% following defines style of .bbl file 
+
+%\bibliographystyle{explicit relative path to medphy.bst}
+\bibliographystyle{./medphy.bst}    %if this is installed on your system,
+				    %it is not essential to have the    ./
+
+% Note that you need to typeset once, then run bibtex, then typeset another
+% two times to get the references working properly.
+
+
+\end{document}

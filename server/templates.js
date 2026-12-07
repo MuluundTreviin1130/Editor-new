@@ -1136,8 +1136,9 @@ function readTemplatesFromDir(dir) {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
     if (!entry.isDirectory()) continue;
     try {
-      const meta = JSON.parse(fs.readFileSync(path.join(dir, entry.name, 'template.json'), 'utf8'));
-      if (meta?.id) items.push(meta);
+      const filesDir = path.join(dir, entry.name);
+      const meta = JSON.parse(fs.readFileSync(path.join(filesDir, 'template.json'), 'utf8'));
+      if (meta?.id) items.push({ ...meta, filesDir });
     } catch {
       // ignore invalid entries
     }

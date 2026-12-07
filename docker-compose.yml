@@ -2,8 +2,6 @@ services:
   manuskript:
     build:
       context: .
-      args:
-        INSTALL_TEXLIVE: "false"
     ports:
       - "3000:3000"
     environment:

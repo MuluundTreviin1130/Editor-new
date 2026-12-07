@@ -13,6 +13,7 @@ RUN if [ "$INSTALL_TEXLIVE" = "true" ]; then \
         texlive-science \
         texlive-fonts-recommended \
         texlive-fonts-extra \
+        cm-super-minimal \
         texlive-bibtex-extra \
         texlive-plain-generic \
         texlive-font-utils \

@@ -1320,7 +1320,7 @@ export function adaptManuscriptForTemplate(rawTex, tpl, options = {}) {
       ? parsed.authors.map((a) => {
           const af = parsed.affiliations.find((x) => a.affilIndices.includes(x.index)) || parsed.affiliations[0];
           const lines = [`\\author{${a.name}}`];
-          if (af) lines.push(`\\affiliation{${af.formatted}}`);
+          lines.push(`\\affiliation{${af?.formatted || 'Affiliation not provided'}}`);
           lines.push(`\\email{${a.email || fallbackEmail}}`);
           return lines.join('\n');
         })
@@ -1777,8 +1777,22 @@ export async function compileNativeTemplatePdf({
   else if (engine === 'pdflatex' && !tools.pdflatex) engine = tools.primary;
 
   // Check native publisher package availability BEFORE compiling
-  const assetInfo = template && !template.current ? findPublisherAssetsForTemplate(template) : null;
-  if (assetInfo && !assetInfo.available) {
+  const usePublisherTemplate = template && !template.current && !skipAdaptation;
+  let assetInfo;
+  if (usePublisherTemplate) {
+    assetInfo = findPublisherAssetsForTemplate(template);
+  } else {
+    // The source can reference bundled publisher files without a template override.
+    const source = String(sourceText || '');
+    const docclassName = /\\documentclass(?:\[[^\]]*\])?\s*\{([\w.-]+)\}/.exec(source)?.[1];
+    const bibstyle = /\\bibliographystyle\s*\{([\w.-]+)\}/.exec(source)?.[1];
+    assetInfo = findPublisherAssetsForTemplate({
+      docclassName: docclassName && !kpseFind(`${docclassName}.cls`) ? docclassName : '',
+      bibstyle: bibstyle && !kpseFind(`${bibstyle}.bst`) ? bibstyle : '',
+      filesDir: path.dirname(sourcePath),
+    });
+  }
+  if (usePublisherTemplate && !assetInfo.available) {
     const missingStr = assetInfo.missingFiles.join(', ');
     const msg = `Fehlende Verlagsvorlagen-Dateien für „${template.label || template.id}“: ${missingStr}.`;
     const diagLog = [

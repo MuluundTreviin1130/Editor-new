@@ -401,6 +401,14 @@ export function sanitizeTexForEngine(text, engine = 'pdflatex') {
   return out;
 }
 
+function ensureSafeMicrotype(tex) {
+  return String(tex || '').replace(/\\usepackage(?:\[([^\]]*)\])?\{microtype\}/g, (_m, rawOpts) => {
+    const opts = String(rawOpts || '').trim();
+    if (/expansion\s*=/.test(opts)) return opts ? `\\usepackage[${opts}]{microtype}` : '\\usepackage{microtype}';
+    return opts ? `\\usepackage[${opts},expansion=false]{microtype}` : '\\usepackage[expansion=false]{microtype}';
+  });
+}
+
 export function parseManuscriptStructure(rawTex) {
   const src = String(rawTex || '').replace(/\r\n/g, '\n');
   const beginDocM = /\\begin\{document\}/.exec(src);
@@ -866,6 +874,7 @@ export function adaptManuscriptForTemplate(rawTex, tpl, options = {}) {
       next = next.replace(/^[ \t]*\\usepackage(?:\[[^\]]*\])?\{geometry\}\s*\r?\n?/gm, '');
       next = promoteWideFloatsForTwoColumn(next, true);
     }
+    next = ensureSafeMicrotype(next);
     next = normalizeBibliographySection(next, tpl.bibstyle || 'elsarticle-num');
     return { tex: next, meta };
   }
@@ -1397,7 +1406,7 @@ export function adaptManuscriptForTemplate(rawTex, tpl, options = {}) {
   // ── 12. Wiley NJD v5 (WileyNJDv5.cls) ──────────────────────────────────────
   if (family === 'wiley') {
     meta.columns = 1;
-    const dropPkgs = new Set(['geometry', 'inputenc', 'fontenc', 'natbib', 'cite', 'hyperref', 'xcolor']);
+    const dropPkgs = new Set(['geometry', 'inputenc', 'fontenc', 'natbib', 'cite', 'hyperref', 'xcolor', 'microtype']);
     const pkgLines = buildFilteredPackageLines(parsed.userPackages, {
       drop: dropPkgs,
       ensure: ['amsmath', 'amssymb', 'graphicx', 'booktabs', 'tabularx', 'array', 'longtable', 'multirow', 'ragged2e', 'xurl', 'placeins'],
@@ -1414,11 +1423,12 @@ export function adaptManuscriptForTemplate(rawTex, tpl, options = {}) {
     const tex = [
       tpl.docclass || '\\documentclass[AMA,Times1COL]{WileyNJDv5}',
       `% manuscript-template-id: ${tpl.id}`,
+      '\\articletype{Research Article}',
+      '\\raggedbottom',
       ...pkgLines,
       ...safeCustomDefs,
       '',
       '\\begin{document}',
-      '\\articletype{Research Article}',
       `\\title{${parsed.title}}`,
       ...authorLines,
       ...addressLines,
@@ -1456,7 +1466,8 @@ export function adaptManuscriptForTemplate(rawTex, tpl, options = {}) {
   const dropPkgs = new Set([
     ...(isLuaOrXe ? ['inputenc', 'fontenc'] : []),
     ...(family === 'usenix' || family === 'acl' || family === 'icml' || family === 'uai' || family === 'colt' ? ['geometry'] : []),
-    ...(family === 'usenix' ? ['microtype'] : []),
+    ...(family === 'usenix' || family === 'uai' ? ['microtype'] : []),
+    ...(family === 'colt' ? ['tabularx'] : []),
     'cite',
     'natbib',
   ]);
@@ -1473,11 +1484,12 @@ export function adaptManuscriptForTemplate(rawTex, tpl, options = {}) {
     ensure: [
       ...(!isLuaOrXe ? [{ name: 'inputenc', opts: 'utf8' }, { name: 'fontenc', opts: 'T1' }] : []),
       ...(family === 'standard' || family === 'plos' || family === 'medphys' ? [{ name: 'geometry', opts: 'a4paper,margin=22mm' }] : []),
+      ...(family === 'plos' ? [{ name: 'hyperref', opts: 'hidelinks' }] : []),
       'amsmath',
       'amssymb',
       'graphicx',
       'booktabs',
-      'tabularx',
+      ...(family === 'colt' ? [] : ['tabularx']),
       'array',
       'longtable',
       'multirow',
@@ -1497,10 +1509,80 @@ export function adaptManuscriptForTemplate(rawTex, tpl, options = {}) {
         .join('\n\\and\n')
     : 'Author Name';
 
-  const body = normalizeBibliographySection(
-    promoteWideFloatsForTwoColumn(parsed.bodyClean, isTwoCol),
-    tpl.bibstyle || 'plainnat',
-  );
+  let bodyRaw = promoteWideFloatsForTwoColumn(parsed.bodyClean, isTwoCol);
+  if (family === 'colt') {
+    // jmlr.cls forbids tabularx; strip width arg brace-safely and map column type X to p{0.32\textwidth}
+    let idx = 0;
+    let outColt = '';
+    const token = '\\begin{tabularx}';
+    while (idx < bodyRaw.length) {
+      const hit = bodyRaw.indexOf(token, idx);
+      if (hit === -1) {
+        outColt += bodyRaw.slice(idx);
+        break;
+      }
+      outColt += bodyRaw.slice(idx, hit) + '\\begin{tabular}';
+      let pos = hit + token.length;
+      while (pos < bodyRaw.length && /\s/.test(bodyRaw[pos])) pos++;
+      if (bodyRaw[pos] === '{') {
+        const endWidth = closeBrace(bodyRaw, pos);
+        if (endWidth > pos) pos = endWidth;
+      }
+      idx = pos;
+    }
+    bodyRaw = outColt.replace(/\\end\{tabularx\}/g, '\\end{tabular}');
+    extraStyleLines.push('\\usepackage{array}', '\\newcolumntype{X}{p{0.32\\textwidth}}');
+  }
+
+  const body = normalizeBibliographySection(bodyRaw, tpl.bibstyle || 'plainnat');
+
+  if (family === 'icml') {
+    const shortTitle = parsed.title.length > 75 ? `${parsed.title.slice(0, 72)}...` : parsed.title;
+    const affilDefs = parsed.affiliations.length
+      ? parsed.affiliations.map((af) => `\\icmlaffiliation{aff${af.index}}{${af.formatted}}`)
+      : ['\\icmlaffiliation{aff1}{Institution}'];
+    const icmlAuthors = parsed.authors.length
+      ? parsed.authors.map((a) => {
+          const keys = a.affilIndices.length ? a.affilIndices.map((i) => `aff${i}`).join(',') : 'aff1';
+          return `\\icmlauthor{${a.name}}{${keys}}`;
+        })
+      : ['\\icmlauthor{Author Name}{aff1}'];
+    const cor = parsed.authors.find((a) => a.email) || parsed.authors[0];
+    const corLine = cor?.email ? `\\icmlcorrespondingauthor{${cor.name}}{${cor.email}}` : '';
+    const kwLine = parsed.keywords.length ? `\\icmlkeywords{${parsed.keywords.join(', ')}}` : '';
+
+    const tex = [
+      docLine,
+      `% manuscript-template-id: ${tpl.id}`,
+      ...extraStyleLines,
+      ...pkgLines,
+      ...safeCustomDefs,
+      '',
+      `\\icmltitlerunning{${shortTitle}}`,
+      '',
+      '\\begin{document}',
+      '\\twocolumn[',
+      `\\icmltitle{${parsed.title}}`,
+      '\\begin{icmlauthorlist}',
+      ...icmlAuthors,
+      '\\end{icmlauthorlist}',
+      ...affilDefs,
+      ...(corLine ? [corLine] : []),
+      ...(kwLine ? [kwLine] : []),
+      '\\vskip 0.3in',
+      ']',
+      '\\printAffiliationsAndNotice{}',
+      '',
+      '\\begin{abstract}',
+      parsed.abstract || 'Abstract text.',
+      '\\end{abstract}',
+      '',
+      body,
+      '\\end{document}',
+      '',
+    ].join('\n');
+    return { tex, meta };
+  }
 
   const tex = [
     docLine,
@@ -1514,7 +1596,7 @@ export function adaptManuscriptForTemplate(rawTex, tpl, options = {}) {
     '',
     `\\title{${parsed.title}}`,
     `\\author{${authorFormatted}}`,
-    '\\date{}',
+    ...(family === 'colt' ? [] : ['\\date{}']),
     '',
     '\\begin{document}',
     ...(family === 'medphys' || family === 'plos' ? ['\\linenumbers'] : []),
@@ -1731,7 +1813,7 @@ export async function compileNativeTemplatePdf({
   let finalTex = '';
   let adaptMeta = { family: 'current', journalOption: '', engine, columns: columns || 1 };
   if (skipAdaptation || !template || template.current) {
-    finalTex = sanitizeTexForEngine(sourceText, engine);
+    finalTex = ensureSafeMicrotype(sanitizeTexForEngine(sourceText, engine));
   } else {
     const adapted = adaptManuscriptForTemplate(sourceText, template, {
       columns,
@@ -1759,12 +1841,15 @@ export async function compileNativeTemplatePdf({
     `-jobname=${jobName}`,
     `${jobName}.tex`,
   ];
+  // Intermediate passes only need .aux/.toc/.out (skipping throwaway PDF image compression cuts compile time ~3-4x)
+  const draftFlag = engine === 'xelatex' ? '-no-pdf' : '-draftmode';
+  const draftArgs = [draftFlag, ...engineArgs];
 
   const logs = [];
   let blgText = '';
 
-  // Pass 1
-  const pass1 = await runExec(engine, engineArgs, buildDir, env, 90000);
+  // Pass 1 (fast draft pass to generate .aux/.bcf)
+  const pass1 = await runExec(engine, draftArgs, buildDir, env, 90000);
   logs.push(`=== ${engine} (Pass 1, exit=${pass1.code}) ===\n${pass1.output}`);
 
   let finalOk = pass1.ok;
@@ -1784,12 +1869,12 @@ export async function compileNativeTemplatePdf({
       if (fs.existsSync(blgPath)) blgText = fs.readFileSync(blgPath, 'utf8');
     }
 
-    // Pass 2
-    const pass2 = await runExec(engine, engineArgs, buildDir, env, 90000);
+    // Pass 2 (fast draft pass to resolve bibliography citations & cross-refs in .aux)
+    const pass2 = await runExec(engine, draftArgs, buildDir, env, 90000);
     logs.push(`=== ${engine} (Pass 2, exit=${pass2.code}) ===\n${pass2.output}`);
     finalOk = pass2.ok;
 
-    // Pass 3 (resolves citations, page counts, LastPage, cross-refs)
+    // Pass 3 (full final PDF emission with all figures, citations, LastPage, cross-refs)
     if (finalOk) {
       const pass3 = await runExec(engine, engineArgs, buildDir, env, 90000);
       logs.push(`=== ${engine} (Pass 3, exit=${pass3.code}) ===\n${pass3.output}`);

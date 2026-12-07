@@ -778,66 +778,160 @@ app.post('/project/template-preview', async (req, res) => {
     const templateId = String(req.body?.template || '').trim();
     const columnsOverride = req.body?.columns ? Number(req.body.columns) : undefined;
     const journalOption = String(req.body?.journalOption || req.body?.journal || '').trim();
+    const persistPreview = Boolean(req.body?.persistPreview);
+    const runAsync = Boolean(req.body?.async);
     const entry = createTemplatePreview(sourcePath, text, templateId, columnsOverride, journalOption);
     const isStrictPublisher = Boolean(entry.template && !String(entry.template).startsWith('current:') && !entry.templateObj?.current);
 
-    const compiled = await compileProjectPdf(sourcePath, {
-      sourceText: text,
-      template: entry.template,
-      templateObj: entry.templateObj,
-      columns: entry.columns,
-      journalOption: entry.journalOption,
-      outPdfPath: entry.pdfPath,
-      strictNative: isStrictPublisher,
-      citations: citationForms(sourcePath),
-      references: listReferences(sourcePath),
-    });
+    const runBuild = async () => {
+      try {
+        const compiled = await compileProjectPdf(sourcePath, {
+          sourceText: text,
+          template: entry.template,
+          templateObj: entry.templateObj,
+          columns: entry.columns,
+          journalOption: entry.journalOption,
+          outPdfPath: entry.pdfPath,
+          strictNative: isStrictPublisher,
+          citations: citationForms(sourcePath),
+          references: listReferences(sourcePath),
+        });
 
-    updateTemplatePreviewResult(entry.token, compiled);
+        updateTemplatePreviewResult(entry.token, compiled);
 
-    if (!compiled.ok || !entry.pdfPath || !fs.existsSync(entry.pdfPath)) {
-      if (compiled.log) setBuildLog(sourcePath, compiled.log);
-      return res.status(422).json({
-        ok: false,
+        if (!compiled.ok || !entry.pdfPath || !fs.existsSync(entry.pdfPath)) {
+          if (compiled.log) setBuildLog(sourcePath, compiled.log);
+          return {
+            httpStatus: 422,
+            payload: {
+              ok: false,
+              pending: false,
+              status: 'error',
+              token: entry.token,
+              title: entry.title,
+              template: entry.template,
+              publisher: entry.publisher,
+              engine: compiled.engine || '',
+              loadedClassPath: compiled.loadedClassPath || '',
+              journalOption: compiled.journalOption || entry.journalOption || '',
+              missingFiles: compiled.missingFiles || [],
+              errorSummary: compiled.errorSummary || compiled.message || 'Native LaTeX-Kompilierung fehlgeschlagen.',
+              message: compiled.message || compiled.errorSummary || 'Native LaTeX-Kompilierung fehlgeschlagen.',
+              log: compiled.log || '',
+            },
+          };
+        }
+
+        if (persistPreview && entry.pdfPath && fs.existsSync(entry.pdfPath)) {
+          try {
+            const compiledDir = path.join(PROJECTS_ROOT, projectKey(sourcePath), 'compiled');
+            fs.mkdirSync(compiledDir, { recursive: true });
+            fs.copyFileSync(entry.pdfPath, path.join(compiledDir, 'preview.pdf'));
+          } catch {
+            // best-effort sync to preview.pdf
+          }
+        }
+
+        return {
+          httpStatus: 200,
+          payload: {
+            ok: true,
+            pending: false,
+            status: 'ready',
+            token: entry.token,
+            title: entry.title,
+            template: entry.template,
+            columns: compiled.columns || entry.columns,
+            publisher: entry.publisher,
+            engine: compiled.engine || '',
+            loadedClassPath: compiled.loadedClassPath || '',
+            loadedBstPath: compiled.loadedBstPath || '',
+            journalOption: compiled.journalOption || entry.journalOption || '',
+          },
+        };
+      } catch (err) {
+        const msg = err?.message || 'Native LaTeX-Kompilierung fehlgeschlagen.';
+        updateTemplatePreviewResult(entry.token, { ok: false, errorSummary: msg, message: msg, log: msg });
+        return {
+          httpStatus: 500,
+          payload: { ok: false, pending: false, status: 'error', token: entry.token, message: msg, errorSummary: msg, log: msg },
+        };
+      }
+    };
+
+    if (runAsync) {
+      // Launch compile in background and return immediately so reverse proxies (30s timeout) never abort long TeX runs
+      void runBuild();
+      return res.status(202).json({
+        ok: true,
+        pending: true,
+        status: 'pending',
         token: entry.token,
         title: entry.title,
         template: entry.template,
+        columns: entry.columns,
         publisher: entry.publisher,
-        engine: compiled.engine || '',
-        loadedClassPath: compiled.loadedClassPath || '',
-        journalOption: compiled.journalOption || entry.journalOption || '',
-        missingFiles: compiled.missingFiles || [],
-        errorSummary: compiled.errorSummary || compiled.message || 'Native LaTeX-Kompilierung fehlgeschlagen.',
-        message: compiled.message || compiled.errorSummary || 'Native LaTeX-Kompilierung fehlgeschlagen.',
-        log: compiled.log || '',
+        journalOption: entry.journalOption || '',
       });
     }
 
-    if (req.body?.persistPreview && entry.pdfPath && fs.existsSync(entry.pdfPath)) {
-      try {
-        const compiledDir = path.join(PROJECTS_ROOT, projectKey(sourcePath), 'compiled');
-        fs.mkdirSync(compiledDir, { recursive: true });
-        fs.copyFileSync(entry.pdfPath, path.join(compiledDir, 'preview.pdf'));
-      } catch {
-        // best-effort sync to preview.pdf
-      }
-    }
-
-    return res.json({
-      ok: true,
-      token: entry.token,
-      title: entry.title,
-      template: entry.template,
-      columns: compiled.columns || entry.columns,
-      publisher: entry.publisher,
-      engine: compiled.engine || '',
-      loadedClassPath: compiled.loadedClassPath || '',
-      loadedBstPath: compiled.loadedBstPath || '',
-      journalOption: compiled.journalOption || entry.journalOption || '',
-    });
+    const done = await runBuild();
+    return res.status(done.httpStatus).json(done.payload);
   } catch (error) {
     return res.status(500).json({ ok: false, message: error.message });
   }
+});
+
+app.get('/project/template-status', (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const token = String(req.query?.v || '').trim();
+  const entry = getTemplatePreview(token);
+  if (!token || !entry) {
+    return res.status(404).json({ ok: false, status: 'missing', message: 'Kompilierauftrag nicht gefunden.' });
+  }
+  if (entry.status === 'pending') {
+    return res.json({
+      ok: true,
+      pending: true,
+      status: 'pending',
+      token: entry.token,
+      title: entry.title,
+      template: entry.template,
+      elapsedMs: Date.now() - (entry.startedAt || Date.now()),
+    });
+  }
+  if (!entry.ok || !entry.pdfPath || !fs.existsSync(entry.pdfPath)) {
+    return res.status(422).json({
+      ok: false,
+      pending: false,
+      status: 'error',
+      token: entry.token,
+      title: entry.title,
+      template: entry.template,
+      publisher: entry.publisher,
+      engine: entry.engine || '',
+      loadedClassPath: entry.loadedClassPath || '',
+      journalOption: entry.journalOption || '',
+      missingFiles: entry.missingFiles || [],
+      errorSummary: entry.errorSummary || 'Native LaTeX-Kompilierung fehlgeschlagen.',
+      message: entry.errorSummary || 'Native LaTeX-Kompilierung fehlgeschlagen.',
+      log: entry.log || '',
+    });
+  }
+  return res.json({
+    ok: true,
+    pending: false,
+    status: 'ready',
+    token: entry.token,
+    title: entry.title,
+    template: entry.template,
+    columns: entry.columns,
+    publisher: entry.publisher,
+    engine: entry.engine || '',
+    loadedClassPath: entry.loadedClassPath || '',
+    loadedBstPath: entry.loadedBstPath || '',
+    journalOption: entry.journalOption || '',
+  });
 });
 
 app.get('/project/template.pdf', (req, res) => {

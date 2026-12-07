@@ -77,3 +77,8 @@ zotero_index.json
 manuscript_translation/**/model.bin
 manuscript_translation/dependencies/
 *.dll
+
+# Ephemeral native LaTeX preview/compile caches
+manuscript_projects/*/layout-preview/
+manuscript_projects/*/compiled/
+

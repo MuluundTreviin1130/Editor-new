@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import JSZip from 'jszip';
@@ -1743,9 +1744,10 @@ export function createTemplatePreview(sourcePath, text, templateId, columnsOverr
       : (tpl.columns || detectDocumentColumns(text));
   const cleanJournal = String(journalOption || '').trim();
   const token = crypto.createHash('sha256').update(`${projectKey(sourcePath)}:${tpl.id}:${cols}:${cleanJournal}:${Date.now()}:${Math.random()}`).digest('hex').slice(0, 16);
-  const pdfPath = path.join(PROJECTS_ROOT, projectKey(sourcePath), 'layout-preview', token, 'preview.pdf');
+  const pdfPath = path.join(os.tmpdir(), '4writing-layout-preview', projectKey(sourcePath), token, 'preview.pdf');
   const entry = {
     token,
+    status: 'pending',
     template: tpl.id,
     templateObj: tpl,
     title: tpl.label,
@@ -1763,12 +1765,22 @@ export function createTemplatePreview(sourcePath, text, templateId, columnsOverr
     log: '',
     errorSummary: '',
     missingFiles: [],
+    startedAt: Date.now(),
+    finishedAt: 0,
   };
   templatePreviewState.set(token, entry);
-  // Keep memory bounded to last 30 template previews
+  // Keep memory and /tmp disk usage bounded to last 30 template previews
   if (templatePreviewState.size > 30) {
     const oldest = templatePreviewState.keys().next().value;
-    if (oldest) templatePreviewState.delete(oldest);
+    if (oldest) {
+      const oldEntry = templatePreviewState.get(oldest);
+      templatePreviewState.delete(oldest);
+      if (oldEntry?.pdfPath) {
+        try {
+          fs.rmSync(path.dirname(oldEntry.pdfPath), { recursive: true, force: true });
+        } catch {}
+      }
+    }
   }
   return entry;
 }
@@ -1777,6 +1789,8 @@ export function updateTemplatePreviewResult(token, result = {}) {
   const entry = templatePreviewState.get(String(token || ''));
   if (!entry) return null;
   entry.ok = Boolean(result.ok);
+  entry.status = entry.ok ? 'ready' : 'error';
+  entry.finishedAt = Date.now();
   entry.engine = result.engine || entry.engine;
   entry.loadedClassPath = result.loadedClassPath || '';
   entry.loadedBstPath = result.loadedBstPath || '';

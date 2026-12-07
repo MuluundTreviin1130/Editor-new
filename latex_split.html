@@ -957,6 +957,29 @@ window.manuscriptSetPdfCompilingState=(active,label)=>{
   if(banner.parentElement!==target)target.prepend(banner);
 };
 
+window.manuscriptCompileTemplatePreview=async(payload,action='compile-template-pdf',label='')=>{
+  const started=await request('/project/template-preview',action,{...payload,async:true});
+  if(!started?.pending||!started?.token)return started;
+  const token=started.token;
+  const t0=Date.now();
+  const baseLabel=label||started.title||payload?.template||'Vorlage';
+  for(let i=0;i<180;i++){
+    await new Promise(r=>setTimeout(r,700));
+    const sec=Math.max(1,Math.round((Date.now()-t0)/1000));
+    window.manuscriptSetPdfCompilingState?.(true,`Natives LaTeX-PDF wird erstellt (${baseLabel} · ${sec} s) …`);
+    const resp=await directFetch(scoped('/project/template-status?v='+encodeURIComponent(token)),{credentials:'same-origin',cache:'no-store'});
+    const data=await readJsonSafe(resp);
+    if(!resp.ok){
+      const err=new Error(data?.message||data?.errorSummary||('Native LaTeX-Kompilierung fehlgeschlagen (HTTP '+resp.status+').'));
+      err.status=resp.status;
+      err.data=data;
+      throw err;
+    }
+    if(!data.pending&&data.status==='ready')return data;
+  }
+  throw new Error('Zeitüberschreitung bei der nativen LaTeX-Kompilierung.');
+};
+
 async function renderHtmlPreviewFallback(isStillCurrent){
   try{
     const rawTpl=(document.getElementById('word-page-layout')?.value||window.manuscriptActiveTemplateId||'').trim();
@@ -2252,7 +2275,7 @@ const update=async()=>{
     }
     const colsOverride=window.manuscriptPdfColumnsOverride||undefined;
     const journalOpt=activeTpl==='mdpi'?(window.manuscriptMdpiJournal||document.getElementById('mdpi-journal-select')?.value||''):'';
-    const preview=await request('/project/template-preview','word-template-preview',{text:editor.value,template:activeTpl,columns:colsOverride,journalOption:journalOpt||undefined,persistPreview:true});
+    const preview=await window.manuscriptCompileTemplatePreview({text:editor.value,template:activeTpl,columns:colsOverride,journalOption:journalOpt||undefined,persistPreview:true},'word-template-preview',activeTpl);
     window.manuscriptHideBuildError?.();
     activeTemplatePreviewToken=String(preview.token||'');
     window.manuscriptActiveTemplatePreviewToken=activeTemplatePreviewToken;

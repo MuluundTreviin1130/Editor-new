@@ -174,7 +174,10 @@ export function installWordTools(shared,hint,source,openPreview,projectRequest=r
     hint('PDF wird nativ in der gewählten Verlagsvorlage kompiliert …');
     try{
       const journalOpt=chosen==='mdpi'?(window.manuscriptMdpiJournal||document.getElementById('mdpi-journal-select')?.value||''):'';
-      const preview=await request('/project/template-preview','word-template-preview',{text:source(),template:chosen,journalOption:journalOpt||undefined,persistPreview:true});
+      const compileFn=window.manuscriptCompileTemplatePreview;
+      const preview=compileFn
+        ? await compileFn({text:source(),template:chosen,journalOption:journalOpt||undefined,persistPreview:true},'word-template-preview',chosenLabel)
+        : await request('/project/template-preview','word-template-preview',{text:source(),template:chosen,journalOption:journalOpt||undefined,persistPreview:true});
       window.manuscriptHideBuildError?.();
       hint(preview.title+' ('+(preview.columns||1)+'-spaltig'+(preview.engine?', '+preview.engine:'')+') wird rechts als PDF angezeigt.');
       document.dispatchEvent(new CustomEvent('manuscript-template',{detail:{template:chosen,token:preview.token,title:preview.title,columns:preview.columns,publisher:preview.publisher,journalOption:preview.journalOption||journalOpt,engine:preview.engine||''}}));

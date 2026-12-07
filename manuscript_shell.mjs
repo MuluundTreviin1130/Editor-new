@@ -1679,7 +1679,10 @@ export function installShell(ctx){
               if(!tokenToDownload){
                 hint('A4-PDF wird nativ kompiliert …');
                 window.manuscriptSetPdfCompilingState?.(true,'Natives LaTeX-PDF wird kompiliert …');
-                const prev=await post('/project/template-preview',{text:editor.value,template:tpl,columns:cols,journalOption:journalOpt||undefined,persistPreview:true},'compile-download');
+                const compileFn=window.manuscriptCompileTemplatePreview;
+                const prev=compileFn
+                  ? await compileFn({text:editor.value,template:tpl,columns:cols,journalOption:journalOpt||undefined,persistPreview:true},'compile-download',activeTemplateLabel||tpl)
+                  : await post('/project/template-preview',{text:editor.value,template:tpl,columns:cols,journalOption:journalOpt||undefined,persistPreview:true},'compile-download');
                 window.manuscriptHideBuildError?.();
                 tokenToDownload=prev.token||'';
                 activeTemplateToken=tokenToDownload;
@@ -1912,7 +1915,10 @@ export function installShell(ctx){
     hint('Natives LaTeX-PDF wird erstellt …');
     try{
       if(tpl){
-        const preview=await post('/project/template-preview',{text:editor.value,template:tpl,columns:cols,journalOption:journalOpt||undefined,persistPreview:true},'compile-template-pdf');
+        const compileFn=window.manuscriptCompileTemplatePreview;
+        const preview=compileFn
+          ? await compileFn({text:editor.value,template:tpl,columns:cols,journalOption:journalOpt||undefined,persistPreview:true},'compile-template-pdf',activeTemplateLabel||tpl)
+          : await post('/project/template-preview',{text:editor.value,template:tpl,columns:cols,journalOption:journalOpt||undefined,persistPreview:true},'compile-template-pdf');
         if(seq!==pdfCompileSeq)return;
         window.manuscriptHideBuildError?.();
         activeTemplateToken=preview.token||'';

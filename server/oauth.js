@@ -15,6 +15,9 @@ export const OPENROUTER_MODELS = [
   { id: 'openrouter:llama-free', apiModel: 'meta-llama/llama-3.3-70b-instruct:free', label: 'Llama 3.3 70B Free (OpenRouter)' },
   { id: 'openrouter:gemma-free', apiModel: 'google/gemma-3-27b-it:free', label: 'Gemma 3 27B Free (OpenRouter)' },
   { id: 'openrouter:auto', apiModel: 'openrouter/auto', label: 'Auto-Router (OpenRouter)' },
+  { id: 'openrouter:gpt-6.2-astra', apiModel: 'openai/gpt-6.2-astra', label: 'GPT-6.2 Astra (OpenRouter)' },
+  { id: 'openrouter:gpt-6.2-sol', apiModel: 'openai/gpt-6.2-sol', label: 'GPT-6.2 Sol (OpenRouter)' },
+  { id: 'openrouter:gpt-6.1-terra', apiModel: 'openai/gpt-6.1-terra', label: 'GPT-6.1 Terra (OpenRouter)' },
   { id: 'openrouter:gpt-5.4', apiModel: 'openai/gpt-5.4', label: 'GPT-5.4 (OpenRouter)' },
   { id: 'openrouter:gpt-5.4-mini', apiModel: 'openai/gpt-5.4-mini', label: 'GPT-5.4 mini (OpenRouter)' },
   { id: 'openrouter:gpt-5', apiModel: 'openai/gpt-5', label: 'GPT-5 (OpenRouter)' },
@@ -602,7 +605,7 @@ export async function testProviderConnection(provider) {
     if (id === 'openai') {
       const key = getSecret('openai');
       if (!key) return { ok: false, message: 'Kein OpenAI-API-Schlüssel hinterlegt.' };
-      const testModel = getSecret('openai_model') || process.env.MANUSCRIPT_OPENAI_MODEL || 'gpt-5.4';
+      const testModel = getSecret('openai_model') || process.env.MANUSCRIPT_OPENAI_MODEL || 'gpt-6.2-sol';
       const reasoningEffort = String(getSecret('openai_reasoning_effort') || process.env.MANUSCRIPT_OPENAI_REASONING_EFFORT || 'medium').toLowerCase();
       const isReasoning = /^(?:o[134]|gpt-[56789])/i.test(testModel);
       const validEfforts = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh'];
@@ -871,7 +874,7 @@ export async function buildConnectionsSummary(sourcePath, caps, origin = '') {
       },
       openai: {
         connected: Boolean(providers.openai),
-        model: getSecret('openai_model') || process.env.MANUSCRIPT_OPENAI_MODEL || 'gpt-5.4',
+        model: getSecret('openai_model') || process.env.MANUSCRIPT_OPENAI_MODEL || 'gpt-6.2-sol',
         reasoningEffort: getSecret('openai_reasoning_effort') || process.env.MANUSCRIPT_OPENAI_REASONING_EFFORT || 'medium',
         verbosity: getSecret('openai_verbosity') || process.env.MANUSCRIPT_OPENAI_VERBOSITY || 'medium',
         maxTokens: Number(getSecret('openai_max_tokens') || process.env.MANUSCRIPT_OPENAI_MAX_TOKENS || 16384),
@@ -998,32 +1001,46 @@ export async function buildConnectionsSummary(sourcePath, caps, origin = '') {
 }
 
 export const CURATED_OPENAI_MODELS = [
-  { id: 'gpt-5.4', label: 'gpt-5.4 (Flaggschiff · Reasoning)', reasoning: true },
-  { id: 'gpt-5.4-pro', label: 'gpt-5.4-pro (Maximales Reasoning)', reasoning: true },
-  { id: 'gpt-5.4-mini', label: 'gpt-5.4-mini (Schnelles Reasoning)', reasoning: true },
-  { id: 'gpt-5.4-nano', label: 'gpt-5.4-nano (Ultraschnell)', reasoning: true },
-  { id: 'gpt-5.3', label: 'gpt-5.3 (Reasoning)', reasoning: true },
-  { id: 'gpt-5.2', label: 'gpt-5.2 (Reasoning)', reasoning: true },
-  { id: 'gpt-5.2-pro', label: 'gpt-5.2-pro (Deep Reasoning)', reasoning: true },
-  { id: 'gpt-5.1', label: 'gpt-5.1 (Reasoning)', reasoning: true },
-  { id: 'gpt-5', label: 'gpt-5 (Reasoning)', reasoning: true },
-  { id: 'gpt-5-mini', label: 'gpt-5-mini (Kompakt · Reasoning)', reasoning: true },
-  { id: 'gpt-5-nano', label: 'gpt-5-nano (Ultrakompakt)', reasoning: true },
-  { id: 'o3-pro', label: 'o3-pro (Tiefstes Reasoning)', reasoning: true },
-  { id: 'o3', label: 'o3 (Deep Reasoning)', reasoning: true },
-  { id: 'o4-mini', label: 'o4-mini (Schnelles Reasoning)', reasoning: true },
-  { id: 'o3-mini', label: 'o3-mini (Kompaktes Reasoning)', reasoning: true },
-  { id: 'gpt-4.1', label: 'gpt-4.1 (Präzise · Ohne Reasoning)', reasoning: false },
-  { id: 'gpt-4.1-mini', label: 'gpt-4.1-mini (Schnell)', reasoning: false },
-  { id: 'gpt-4o', label: 'gpt-4o', reasoning: false },
-  { id: 'gpt-4o-mini', label: 'gpt-4o-mini (Kompakt)', reasoning: false },
+  { id: 'gpt-6.2-astra', label: 'gpt-6.2-astra (Flaggschiff · Tiefstes Reasoning · 1M)', reasoning: true },
+  { id: 'gpt-6.2-sol', label: 'gpt-6.2-sol (Empfohlen · Ausgewogen & Reasoning · 1M)', reasoning: true },
+  { id: 'gpt-6.1-terra', label: 'gpt-6.1-terra (Schnell · Schreib- & Vision-stark)', reasoning: true },
+  { id: 'gpt-6-luna', label: 'gpt-6-luna (Ultraschnell · Hoher Durchsatz)', reasoning: true },
+  { id: 'gpt-oss-120b', label: 'gpt-oss-120b (Open-Weight Reasoning)', reasoning: true },
+  { id: 'gpt-5.4', label: 'gpt-5.4 (Legacy · Reasoning)', reasoning: true },
+  { id: 'gpt-5.4-pro', label: 'gpt-5.4-pro (Legacy · Maximales Reasoning)', reasoning: true },
+  { id: 'gpt-5.4-mini', label: 'gpt-5.4-mini (Legacy · Schnelles Reasoning)', reasoning: true },
+  { id: 'gpt-5.4-nano', label: 'gpt-5.4-nano (Legacy · Ultraschnell)', reasoning: true },
+  { id: 'gpt-5.3', label: 'gpt-5.3 (Legacy)', reasoning: true },
+  { id: 'gpt-5.2', label: 'gpt-5.2 (Legacy)', reasoning: true },
+  { id: 'gpt-5.2-pro', label: 'gpt-5.2-pro (Legacy)', reasoning: true },
+  { id: 'gpt-5.1', label: 'gpt-5.1 (Legacy)', reasoning: true },
+  { id: 'gpt-5', label: 'gpt-5 (Legacy)', reasoning: true },
+  { id: 'gpt-5-mini', label: 'gpt-5-mini (Legacy)', reasoning: true },
+  { id: 'gpt-5-nano', label: 'gpt-5-nano (Legacy)', reasoning: true },
+  { id: 'o3-pro', label: 'o3-pro (Legacy · Reasoning)', reasoning: true },
+  { id: 'o3', label: 'o3 (Legacy · Reasoning)', reasoning: true },
+  { id: 'o4-mini', label: 'o4-mini (Legacy · Reasoning)', reasoning: true },
+  { id: 'o3-mini', label: 'o3-mini (Legacy · Reasoning)', reasoning: true },
+  { id: 'gpt-4.1', label: 'gpt-4.1 (Legacy · Ohne Reasoning)', reasoning: false },
+  { id: 'gpt-4.1-mini', label: 'gpt-4.1-mini (Legacy)', reasoning: false },
+  { id: 'gpt-4o', label: 'gpt-4o (Legacy)', reasoning: false },
+  { id: 'gpt-4o-mini', label: 'gpt-4o-mini (Legacy)', reasoning: false },
 ];
 
 const OPENAI_MODELS_CACHE = { ts: 0, keyHash: '', models: null };
 
 function scoreOpenAiModelId(id) {
   const s = String(id || '').toLowerCase();
-  if (/^gpt-6/.test(s)) return 1000;
+  if (/^gpt-7/.test(s)) return 1100;
+  if (/^gpt-6\.2-astra/.test(s)) return 1060;
+  if (/^gpt-6\.2-sol/.test(s)) return 1055;
+  if (/^gpt-6\.2/.test(s)) return 1050;
+  if (/^gpt-6\.1-terra/.test(s)) return 1035;
+  if (/^gpt-6\.1/.test(s)) return 1030;
+  if (/^gpt-6-luna/.test(s)) return 1015;
+  if (/^gpt-6/.test(s)) return 1010;
+  if (/^(astra|sol|terra|luna)/.test(s)) return 1005;
+  if (/^gpt-oss/.test(s)) return 980;
   if (/^gpt-5\.6/.test(s)) return 960;
   if (/^gpt-5\.5/.test(s)) return 950;
   if (/^gpt-5\.4-pro$/.test(s)) return 945;
@@ -1051,7 +1068,7 @@ function scoreOpenAiModelId(id) {
 
 function isUsefulOpenAiChatModel(id) {
   const s = String(id || '').toLowerCase();
-  if (!/^(gpt-|o1|o3|o4|chatgpt-)/.test(s)) return false;
+  if (!/^(gpt-|o1|o3|o4|chatgpt-|astra|sol|terra|luna)/.test(s)) return false;
   if (/(realtime|audio|transcribe|tts|whisper|embedding|dall-e|image|moderation|search|instruct|codex|sora|babbage|davinci|0301|0314|0613|1106|0125)/.test(s)) {
     return false;
   }
@@ -1060,7 +1077,7 @@ function isUsefulOpenAiChatModel(id) {
 
 export async function fetchOpenAiLiveModels({ force = false } = {}) {
   const key = (getSecret('openai') || process.env.OPENAI_API_KEY || '').trim();
-  const currentModel = (getSecret('openai_model') || 'gpt-5.4').trim();
+  const currentModel = (getSecret('openai_model') || 'gpt-6.2-sol').trim();
   const currentEffort = (getSecret('openai_reasoning_effort') || 'medium').trim().toLowerCase();
   const currentVerbosity = (getSecret('openai_verbosity') || 'medium').trim().toLowerCase();
   const currentMaxTokens = (getSecret('openai_max_tokens') || '16384').trim();

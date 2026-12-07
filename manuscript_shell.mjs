@@ -5,7 +5,7 @@
 import {escapeText} from './shared.mjs';
 import * as tex from './latexsource.mjs';
 import {installDialogs} from './shell_dialogs.mjs';
-import {buildLocalStyleVariants} from './style_rules.mjs';
+import {buildLocalStyleVariants,normalizeStyleComparable} from './style_rules.mjs';
 import {initWorkspaceSuite} from './workspace.mjs';
 import {initI18n,openLanguagePicker} from './i18n.mjs';
 import {initFirebaseTeamSync} from './firebase_sync.mjs';
@@ -960,8 +960,9 @@ export function installShell(ctx){
       const statusMsg=el('div',{style:'font-size:11px;color:var(--muted)',text:'Lade OpenAI-Modelle …'});
       const populateQuick=(data)=>{
         const models=Array.isArray(data?.models)&&data.models.length?data.models:[
-          {id:'gpt-5.4',label:'gpt-5.4'},{id:'gpt-5.4-pro',label:'gpt-5.4-pro'},{id:'gpt-5.4-mini',label:'gpt-5.4-mini'},
-          {id:'o3-pro',label:'o3-pro'},{id:'o3',label:'o3'},{id:'o4-mini',label:'o4-mini'},{id:'gpt-4.1',label:'gpt-4.1'},
+          {id:'gpt-6.2-astra',label:'gpt-6.2-astra'},{id:'gpt-6.2-sol',label:'gpt-6.2-sol'},
+          {id:'gpt-6.1-terra',label:'gpt-6.1-terra'},{id:'gpt-6-luna',label:'gpt-6-luna'},
+          {id:'gpt-5.4',label:'gpt-5.4'},{id:'o3-pro',label:'o3-pro'},{id:'o4-mini',label:'o4-mini'},{id:'gpt-4.1',label:'gpt-4.1'},
         ];
         modelSel.replaceChildren();
         for(const m of models){modelSel.append(new Option(m.label||m.id,m.id));}
@@ -2355,40 +2356,161 @@ export function installShell(ctx){
   };
   if(chat){
     chat.hidden=false;side.bodies.chat.append(chat);
-    const draftTrigger=button('Text generieren (KI)',()=>openDraftGenerator(),{class:'primary',style:'width:100%;margin-bottom:8px',title:'Kompletten Text nach Thema, Wortzahl und Argumentationskette generieren'});
-    side.bodies.chat.prepend(draftTrigger);
 
-    // Streamlined model picker row: ONLY connected models + 1-click Verbindungen trigger (no key clutter!)
+    // Streamlined top bar: ONLY Model selector + Verbinden button
     const modelSel=$('#ai-model');
     const modelLabel=modelSel?.closest('label');
-    const manageConnBtn=button('Verbindungen',()=>openConnectionsHub('ai'),{id:'side-ai-conn-btn',title:'KI-Modelle verbinden oder wechseln'});
+    const manageConnBtn=button('Verbinden',()=>openConnectionsHub('ai'),{id:'side-ai-conn-btn',title:'KI-Modelle verbinden oder wechseln'});
     if(modelSel&&modelLabel){
       const bar=el('div',{class:'ai-model-bar'},modelSel,manageConnBtn);
       modelLabel.replaceWith(bar);
     }
 
-    const callout=el('div',{id:'ai-connect-callout',class:'ai-connect-callout',hidden:true},
-      el('p',{text:'Noch kein KI-Modell verbunden. Verbinde OpenRouter (1-Klick-Anmeldung für GPT, Claude & Gemini), Gemini, OpenAI, Claude oder lokales Ollama zentral unter „Verbindungen“.'}),
-      button('KI jetzt verbinden →',()=>openConnectionsHub('ai'),{class:'primary'}));
-    $('#ai-model-note')?.after(callout);
-
-    $('#ai-model')?.addEventListener('change',()=>{sessionStorage.setItem('shell-model-picked','1');});
-    const how=el('p',{class:'muted',text:'Modell wählen und schreiben. Eingabe sendet, Umschalt+Eingabe macht eine neue Zeile. Das Modell sieht Titel und Abstract.'});
-    $('#ai-chat-text')?.before(how);
+    // Hide legacy clutter rows so the chat panel stays focused: Model + Verbinden + Proactive Assistant + Chat
+    const ctxRow=$('#ai-context-row');
+    if(ctxRow)ctxRow.hidden=true;
+    const ctxSel=$('#ai-context-mode');
+    if(ctxSel)ctxSel.value='auto';
+    const crossWrap=$('#ai-cross-projects');
+    if(crossWrap)crossWrap.hidden=true;
+    const privacyWrap=$('#ai-privacy-optin');
+    if(privacyWrap)privacyWrap.hidden=true;
+    const googleChkWrap=$('#ai-chat-google-search')?.closest('label');
+    if(googleChkWrap)googleChkWrap.hidden=true;
     const statusButton=$('#ai-chat-status');
     if(statusButton)statusButton.hidden=true;
+
+    const callout=el('div',{id:'ai-connect-callout',class:'ai-connect-callout',hidden:true},
+      el('p',{text:'Noch kein KI-Modell aktiv. Klicke auf „Verbinden“, um ein Modell auszuwählen.'}),
+      button('Verbinden',()=>openConnectionsHub('ai'),{class:'primary'}));
+    $('#ai-model-note')?.after(callout);
+
+    // Unified Proactive Assistant Strip (reads all editor features + optional deep AI analysis)
+    const dismissedProactive=new Set();
+    let proactiveCollapsed=false;
+    let proactiveLoading=false;
+    let proactiveItems=[];
+    const proactiveCountEl=el('span',{class:'ai-proactive-count',text:''});
+    const proactiveToggleBtn=button('▾',()=>{
+      proactiveCollapsed=!proactiveCollapsed;
+      proactiveToggleBtn.textContent=proactiveCollapsed?'▸':'▾';
+      proactiveToggleBtn.setAttribute('aria-expanded',String(!proactiveCollapsed));
+      proactiveList.hidden=proactiveCollapsed;
+    },{class:'quiet ai-proactive-toggle','aria-label':'Proaktive Hinweise ein- oder ausklappen','aria-expanded':'true'});
+    const proactiveAiBtn=button('KI-Analyse',()=>loadProactiveInsights(true),{
+      id:'ai-proactive-run-btn',
+      class:'ai-proactive-run',
+      title:'Aktives KI-Modell liest das Manuskript und gibt proaktive Hinweise',
+    });
+    const proactiveList=el('div',{class:'ai-proactive-list'});
+    const proactiveStrip=el('section',{id:'ai-proactive-strip',class:'ai-proactive-strip','aria-label':'Proaktiver Manuskript-Assistent'},
+      el('div',{class:'ai-proactive-head'},
+        el('div',{class:'ai-proactive-title-wrap'},
+          el('span',{class:'ai-proactive-title',text:'Assistent'}),
+          proactiveCountEl
+        ),
+        el('div',{class:'ai-proactive-head-actions'},proactiveAiBtn,proactiveToggleBtn)
+      ),
+      proactiveList
+    );
+    const chatLogEl=$('#ai-chat-log');
+    if(chatLogEl)chatLogEl.before(proactiveStrip);
+
+    const renderProactiveInsights=(items,note='')=>{
+      const visible=(Array.isArray(items)?items:[]).filter(it=>it&&!dismissedProactive.has(it.id));
+      proactiveCountEl.textContent=visible.length?String(visible.length):'';
+      proactiveList.replaceChildren();
+      if(note){
+        proactiveList.append(el('p',{class:'ai-proactive-note',text:note}));
+      }
+      if(!visible.length){
+        proactiveList.append(el('p',{class:'ai-proactive-empty',text:'Alles im Blick. Starte „KI-Analyse“ für inhaltliche Rückmeldungen zum gesamten Manuskript.'}));
+        return;
+      }
+      for(const item of visible.slice(0,5)){
+        const card=el('article',{class:'ai-proactive-card','data-insight-id':item.id||''},
+          el('div',{class:'ai-proactive-card-top'},
+            el('span',{class:'ai-proactive-cat',text:item.category||'Hinweis'}),
+            button('×',()=>{
+              if(item.id)dismissedProactive.add(item.id);
+              renderProactiveInsights(proactiveItems);
+            },{class:'quiet ai-proactive-dismiss','aria-label':'Hinweis ausblenden',title:'Ausblenden'})
+          ),
+          el('div',{class:'ai-proactive-card-title',text:item.title||''}),
+          el('p',{class:'ai-proactive-card-body',text:item.body||''}),
+          el('div',{class:'ai-proactive-card-actions'},
+            button('Im Chat vertiefen',()=>{
+              const box=$('#ai-chat-text');
+              if(box){
+                box.value=item.actionPrompt||`Hilf mir bei diesem Punkt: ${item.title}. ${item.body}`;
+                $('#ai-chat-send')?.click();
+              }
+            },{class:'ai-proactive-act'}),
+            button('Als Kommentar',()=>{
+              document.dispatchEvent(new CustomEvent('manuscript-add-task',{
+                detail:{
+                  title:`[Assistent · ${item.category||'Hinweis'}] ${item.title||'Prüfpunkt'}`,
+                  note:item.body||'',
+                },
+              }));
+              hint('Hinweis in Aufgaben/Kommentare übernommen.');
+            },{class:'quiet ai-proactive-act'})
+          )
+        );
+        proactiveList.append(card);
+      }
+    };
+
+    const loadProactiveInsights=async(useAi=false)=>{
+      if(proactiveLoading)return;
+      proactiveLoading=true;
+      if(useAi){
+        proactiveAiBtn.disabled=true;
+        proactiveAiBtn.textContent='Analysiert …';
+        if(proactiveCollapsed){
+          proactiveCollapsed=false;
+          proactiveToggleBtn.textContent='▾';
+          proactiveToggleBtn.setAttribute('aria-expanded','true');
+          proactiveList.hidden=false;
+        }
+      }
+      try{
+        const data=await post('/api/assistant/proactive',{
+          sourceText:editor?.value||'',
+          reviewSummary:window.__latestReviewSummary||null,
+          model:window.manuscriptAiModel?.get?.()||$('#ai-model')?.value||'',
+          useAi:Boolean(useAi),
+        },'assistant-proactive');
+        proactiveItems=Array.isArray(data?.insights)?data.insights:[];
+        const aiNote=useAi&&data?.aiError?`KI-Analyse nicht aktiv (${modelNotice(data.aiError)}) — lokale Hinweise angezeigt.`:'';
+        renderProactiveInsights(proactiveItems,aiNote);
+      }catch(err){
+        if(useAi)renderProactiveInsights(proactiveItems,err?.message||'Analyse fehlgeschlagen.');
+      }finally{
+        proactiveLoading=false;
+        proactiveAiBtn.disabled=false;
+        proactiveAiBtn.textContent='KI-Analyse';
+      }
+    };
+    window.manuscriptRefreshProactive=loadProactiveInsights;
+
+    $('#ai-model')?.addEventListener('change',()=>{sessionStorage.setItem('shell-model-picked','1');});
     $('#ai-chat-text')?.addEventListener('keydown',event=>{
       if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();$('#ai-chat-send')?.click();}
     });
     document.addEventListener('shell-side',async event=>{
       if(event.detail!=='chat')return;
       await refreshModelsEverywhere();
+      loadProactiveInsights(false);
     });
     document.addEventListener('manuscript-models-loaded',event=>{
       if(Array.isArray(event.detail?.models))catalog=event.detail.models;
       syncAiSidebarState();
     });
-    setTimeout(refreshModelsEverywhere,900);
+    setTimeout(()=>{
+      refreshModelsEverywhere();
+      loadProactiveInsights(false);
+    },900);
   }
 
   // Full AI text generator dialog (topic, target words, argumentation chain, chosen model).
@@ -2814,6 +2936,23 @@ export function installShell(ctx){
       side.badges.review.textContent=on&&total?String(total):'';
       empty.hidden=on;
       empty.textContent='Die Schreibprüfung ist aus. Einschalten unter Prüfen › Schreibprüfung.';
+      const byType={spelling:0,grammar:0,style:0};
+      for(const it of issues){
+        const t=String(it?.type||it?.categoryGroup||'').toLowerCase();
+        if(t==='spelling')byType.spelling++;
+        else if(t==='grammar')byType.grammar++;
+        else if(t==='style'||t==='clarity')byType.style++;
+      }
+      window.__latestReviewSummary={
+        total,
+        spelling:byType.spelling,
+        grammar:byType.grammar,
+        style:byType.style,
+        topIssues:issues.slice(0,5).map(i=>String(i.message||i.shortMessage||'').trim()).filter(Boolean),
+      };
+      if(side.open&&side.current==='chat'){
+        window.manuscriptRefreshProactive?.(false);
+      }
     });
     document.addEventListener('manuscript-review-focus',()=>{
       side.show('review');
@@ -3776,6 +3915,7 @@ export function installShell(ctx){
       return true;
     };
 
+    const critiqueReason=String(range.reason||'').trim();
     const renderInlineRewriteUi=(variants,sourceLabel,perKeySource={},aiError='')=>{
       hostBox.replaceChildren();
       const headRow=el('div',{class:'rewrite-inline-head'},
@@ -3783,10 +3923,14 @@ export function installShell(ctx){
         button('Schließen',()=>hostBox.remove(),{class:'rewrite-inline-close'})
       );
       hostBox.append(headRow);
+      if(critiqueReason){
+        hostBox.append(el('p',{class:'rewrite-inline-critique',text:'Ziel: '+critiqueReason}));
+      }
 
       const labels=[['concise','Straffer'],['plain','Verständlicher'],['academic','Akademisch']];
       const origClean=range.text.trim();
-      const seen=new Set([origClean]);
+      const origDisplay=typeof window.manuscriptLatexToWordDisplay==='function'?window.manuscriptLatexToWordDisplay(origClean):origClean;
+      const seenNorm=new Set([normalizeStyleComparable(origClean),normalizeStyleComparable(origDisplay)]);
       let created=0;
 
       // Inline editable custom draft (pre-filled with current sentence, updated when clicking "Anpassen")
@@ -3800,8 +3944,10 @@ export function installShell(ctx){
       for(const [key,label] of labels){
         const text=typeof variants?.[key]==='string'?variants[key].trim().replace(/^```(?:latex|tex)?\s*|```$/g,''):'';
         const cleanDisplay=typeof window.manuscriptLatexToWordDisplay==='function'?window.manuscriptLatexToWordDisplay(text):text;
-        if(!text||seen.has(text)||seen.has(cleanDisplay))continue;
-        seen.add(text);seen.add(cleanDisplay);
+        const normText=normalizeStyleComparable(text);
+        const normDisplay=normalizeStyleComparable(cleanDisplay);
+        if(!text||!normText||seenNorm.has(normText)||seenNorm.has(normDisplay))continue;
+        seenNorm.add(normText);seenNorm.add(normDisplay);
         created++;
         const opt=el('div',{class:'rewrite-option'});
         const optHead=el('div',{class:'rewrite-option-head'},
@@ -3819,8 +3965,8 @@ export function installShell(ctx){
 
       if(!created){
         const info=el('p',{class:'rewrite-inline-note',text:aiError
-          ?`Kein automatischer KI-Vorschlag (${modelNotice(aiError)}). Du kannst den Satz unten direkt anpassen oder über „Verbindungen“ ein KI-Modell aktivieren.`
-          :'Kein automatischer Alternativsatz verfügbar. Du kannst den Satz direkt hier bearbeiten oder über „Verbindungen“ ein KI-Modell für stilistische Umformulierungen verbinden.'});
+          ?`Kein automatischer KI-Vorschlag (${modelNotice(aiError)}). Du kannst den Satz unten direkt anpassen oder über „Verbinden“ ein KI-Modell aktivieren.`
+          :'Kein echter Alternativsatz ohne Wiederholung verfügbar. Du kannst den Satz unten direkt bearbeiten oder über „Verbinden“ ein KI-Modell für stilistische Umformulierungen aktivieren.'});
         hostBox.append(info);
       }else if(aiError){
         hostBox.append(el('p',{class:'rewrite-inline-note',text:'Lokale Vorschläge aktiv ('+modelNotice(aiError)+').'}));
@@ -3844,15 +3990,16 @@ export function installShell(ctx){
       const models=Array.isArray(caps.models)?caps.models:[];
       const picked=window.manuscriptAiModel?.get?.()||$('#ai-model')?.value||'';
       const chosen=models.find(m=>m.id===picked&&m.ready)||models.find(m=>m.ready)||null;
-      const localVariants=buildLocalStyleVariants(range.text);
+      const localVariants=buildLocalStyleVariants(range.text,critiqueReason);
       let variants={...localVariants};
       let sourceLabel='Lokale Stilprüfung';
       const perKeySource={};
       let aiError='';
+      const origNorm=normalizeStyleComparable(range.text);
       if(chosen){
         sourceLabel=chosen.label||chosen.id;
         try{
-          const data=await post('/authoring/generate',{feature:'style',model:chosen.id,text:range.text},'generate-selection');
+          const data=await post('/authoring/generate',{feature:'style',model:chosen.id,text:range.text,reason:critiqueReason},'generate-selection');
           if(data?.aiError)aiError=String(data.aiError);
           let ai={};
           if(data&&(data.concise||data.plain||data.academic))ai=data;
@@ -3863,10 +4010,10 @@ export function installShell(ctx){
           const merged={};
           for(const key of ['concise','plain','academic']){
             const aiText=typeof ai[key]==='string'&&!/^(?:null|undefined)$/i.test(ai[key].trim())?ai[key].trim():'';
-            if(aiText&&aiText!==range.text.trim()){
+            if(aiText&&normalizeStyleComparable(aiText)!==origNorm){
               merged[key]=aiText;
               perKeySource[key]=resolvedSource;
-            }else if(localVariants[key]){
+            }else if(localVariants[key]&&normalizeStyleComparable(localVariants[key])!==origNorm){
               merged[key]=localVariants[key];
               perKeySource[key]='Lokale Stilprüfung';
             }
@@ -6196,8 +6343,36 @@ export function installShell(ctx){
           hint(`„${item.name}“ im KI-Kontext aktiviert.`);
         };
 
+        const previewBox=el('pre',{class:'ws-upload-preview',hidden:true});
+        const togglePreview=async()=>{
+          if(!previewBox.hidden){previewBox.hidden=true;return;}
+          previewBox.hidden=false;
+          if(previewBox.dataset.loaded==='1')return;
+          previewBox.textContent='Lade Textvorschau …';
+          try{
+            const res=await get('/api/uploads/'+encodeURIComponent(item.id)+'/text');
+            const raw=String(res?.text||'').trim();
+            previewBox.textContent=raw?raw.slice(0,2200)+(raw.length>2200?'\n… (gekürzt)':''):'Kein extrahierter Text verfügbar (evtl. reines Scan-PDF).';
+            previewBox.dataset.loaded='1';
+          }catch(err){
+            previewBox.textContent=err?.message||'Vorschau konnte nicht geladen werden.';
+          }
+        };
+
         if(item.kind==='pdf'){
           actions.append(
+            button('Vorschau',togglePreview,{title:'Extrahierten Text des PDFs direkt ansehen'}),
+            button('Auszug einfügen',async()=>{
+              try{
+                const res=await get('/api/uploads/'+encodeURIComponent(item.id)+'/text');
+                const raw=String(res?.text||'').trim();
+                if(!raw)throw new Error('Dieses PDF enthält keinen extrahierbaren Text (evtl. Scan).');
+                const excerpt=raw.replace(/\s+/g,' ').slice(0,900).trim();
+                await insertLatexBlockAtCursor(excerpt,true);
+                hint(`Textauszug aus „${item.name}“ am Cursor eingefügt.`);
+                dlg.close();
+              }catch(err){showStatus(err.message,true);}
+            }),
             button('Als Quelle (.bib)',async()=>{
               try{
                 const res=await post('/api/uploads/'+encodeURIComponent(item.id)+'/to-bib',{});
@@ -6213,6 +6388,7 @@ export function installShell(ctx){
           );
         }else if(item.kind==='data'){
           actions.append(
+            button('Vorschau',togglePreview),
             button('Als Tabelle einfügen',async()=>{
               try{
                 const res=await post('/api/uploads/'+encodeURIComponent(item.id)+'/to-table',{});
@@ -6236,6 +6412,7 @@ export function installShell(ctx){
           );
         }else if(item.kind==='bib'){
           actions.append(
+            button('Vorschau',togglePreview),
             button('In references.bib importieren',async()=>{
               try{
                 const res=await post('/api/uploads/'+encodeURIComponent(item.id)+'/to-bib',{});
@@ -6249,6 +6426,7 @@ export function installShell(ctx){
           );
         }else if(item.kind==='doc'){
           actions.append(
+            button('Vorschau',togglePreview),
             button('Am Cursor einfügen',async()=>{
               try{
                 const res=await get('/api/uploads/'+encodeURIComponent(item.id)+'/text');
@@ -6273,7 +6451,7 @@ export function installShell(ctx){
         },{class:'ws-upload-del'}));
 
         const topLine=el('div',{class:'ws-upload-top'},thumb,info,aiSwitchWrap);
-        row.append(topLine,actions);
+        row.append(topLine,actions,previewBox);
         listWrap.append(row);
       }
     };
@@ -6727,31 +6905,26 @@ export function installShell(ctx){
             const oaModels=Array.isArray(openAiModelsData?.models)&&openAiModelsData.models.length
               ?openAiModelsData.models
               :[
-                {id:'gpt-5.4',label:'gpt-5.4 (Flaggschiff · Reasoning)'},
+                {id:'gpt-6.2-astra',label:'gpt-6.2-astra (Flaggschiff · Tiefstes Reasoning · 1M Kontext)'},
+                {id:'gpt-6.2-sol',label:'gpt-6.2-sol (Ausgewogenes Flaggschiff · 1M Kontext)'},
+                {id:'gpt-6.1-terra',label:'gpt-6.1-terra (Schnell · Schreiben & Vision)'},
+                {id:'gpt-6-luna',label:'gpt-6-luna (Ultraschnell & kostensparend)'},
+                {id:'gpt-oss-120b',label:'gpt-oss-120b (Open-Weight Reasoning)'},
+                {id:'gpt-5.4',label:'gpt-5.4 (Vorherige Generation · Reasoning)'},
                 {id:'gpt-5.4-pro',label:'gpt-5.4-pro (Maximales Reasoning)'},
                 {id:'gpt-5.4-mini',label:'gpt-5.4-mini (Schnelles Reasoning)'},
-                {id:'gpt-5.4-nano',label:'gpt-5.4-nano (Ultraschnell)'},
-                {id:'gpt-5.3',label:'gpt-5.3 (Reasoning)'},
-                {id:'gpt-5.2',label:'gpt-5.2 (Reasoning)'},
-                {id:'gpt-5.2-pro',label:'gpt-5.2-pro (Deep Reasoning)'},
-                {id:'gpt-5',label:'gpt-5 (Reasoning)'},
-                {id:'gpt-5-mini',label:'gpt-5-mini (Kompakt · Reasoning)'},
-                {id:'o3-pro',label:'o3-pro (Tiefstes Reasoning)'},
-                {id:'o3',label:'o3 (Deep Reasoning)'},
+                {id:'o3-pro',label:'o3-pro (Deep Reasoning)'},
+                {id:'o3',label:'o3 (Reasoning)'},
                 {id:'o4-mini',label:'o4-mini (Schnelles Reasoning)'},
-                {id:'o3-mini',label:'o3-mini (Kompaktes Reasoning)'},
                 {id:'gpt-4.1',label:'gpt-4.1 (Präzise · Ohne Reasoning)'},
-                {id:'gpt-4.1-mini',label:'gpt-4.1-mini (Schnell)'},
-                {id:'gpt-4o',label:'gpt-4o'},
-                {id:'gpt-4o-mini',label:'gpt-4o-mini (Kompakt)'},
               ];
-            const currentOaModel=ai.openai?.model||openAiModelsData?.currentModel||'gpt-5.4';
+            const currentOaModel=ai.openai?.model||openAiModelsData?.currentModel||'gpt-6.2-sol';
             const oaModelIds=oaModels.map(m=>m.id);
             const isListedOaModel=oaModelIds.includes(currentOaModel);
             const oaOptions=oaModels.map(m=>({value:m.id,label:m.label||m.id}));
             const liveSourceNote=openAiModelsData?.source==='live'||openAiModelsData?.source==='live-cache'
               ?`Live-Modelle direkt aus deinem OpenAI-Konto geladen (${oaModels.length} Chat-/Reasoning-Modelle).`
-              :(openAiModelsData?.error?`Fallback-Modellliste aktiv (${openAiModelsData.error}). Du kannst unten jede beliebige Modell-ID direkt eintragen.`:'Alle aktuellen GPT-5.4 / o3 / o4-mini / GPT-4.1 Modelle direkt wählbar.');
+              :(openAiModelsData?.error?`Fallback-Modellliste aktiv (${openAiModelsData.error}). Du kannst unten jede beliebige Modell-ID direkt eintragen.`:'Aktuelle GPT-6.2 Astra / Sol, GPT-6.1 Terra & GPT-6 Luna Modelle direkt wählbar.');
             const refreshModelsBtn=button('Live-Modelle aktualisieren',async()=>{
               refreshModelsBtn.disabled=true;
               refreshModelsBtn.textContent='Lade /v1/models …';
@@ -6767,7 +6940,7 @@ export function installShell(ctx){
               title:'OpenAI (ChatGPT API)',
               badgeText:ai.openai?.connected?`Verbunden (${currentOaModel} · ${ai.openai?.reasoningEffort||'medium'})`:'Nicht verbunden',
               badgeKind:ai.openai?.connected?'on':'off',
-              desc:'Direkte Verbindung zu deinem OpenAI-Konto inkl. Live-Modellliste (/v1/models), Reasoning-Stufe, Detailgrad, Token-Limit und Temperatur.',
+              desc:'Direkte Verbindung zu deinem OpenAI-Konto inkl. GPT-6.2 Astra & Sol, Live-Modellliste (/v1/models), Reasoning-Stufe und Detailgrad.',
               connected:Boolean(ai.openai?.connected),
               testId:'openai',
               disconnectKeys:['openai'],
@@ -6781,11 +6954,11 @@ export function installShell(ctx){
                   label:`OpenAI-Modell (${oaOptions.length} verfügbar)`,
                   type:'select',
                   showLabel:true,
-                  value:isListedOaModel?currentOaModel:(oaOptions[0]?.value||'gpt-5.4'),
+                  value:isListedOaModel?currentOaModel:(oaOptions[0]?.value||'gpt-6.2-sol'),
                   options:oaOptions,
                   customSave:async(inps)=>{
                     const custom=String(inps.openai_model_custom?.value||'').trim();
-                    const chosen=custom||String(inps.openai_model?.value||'gpt-5.4').trim();
+                    const chosen=custom||String(inps.openai_model?.value||'gpt-6.2-sol').trim();
                     await post('/svc/key',{name:'openai_model',value:chosen});
                     cachedOpenAiQuick=null;
                   },
@@ -6793,7 +6966,7 @@ export function installShell(ctx){
                 {
                   key:'openai_model_custom',
                   label:'Optional: eigene Modell-ID (überschreibt Auswahl)',
-                  placeholder:'z. B. gpt-5.4-pro, o3-pro oder Snapshot-ID',
+                  placeholder:'z. B. gpt-6.2-astra, gpt-6.2-sol oder Snapshot-ID',
                   type:'text',
                   showLabel:true,
                   allowEmpty:true,
@@ -6802,7 +6975,7 @@ export function installShell(ctx){
                 },
                 {
                   key:'openai_reasoning_effort',
-                  label:'Reasoning-Stufe (für GPT-5 / o3 / o4-mini)',
+                  label:'Reasoning-Stufe (für GPT-6.2 / GPT-5 / o3)',
                   type:'select',
                   showLabel:true,
                   value:ai.openai?.reasoningEffort||openAiModelsData?.currentEffort||'medium',
@@ -6817,7 +6990,7 @@ export function installShell(ctx){
                 },
                 {
                   key:'openai_verbosity',
-                  label:'Antwort-Detailgrad (Verbosity · GPT-5)',
+                  label:'Antwort-Detailgrad (Verbosity · GPT-6 / GPT-5)',
                   type:'select',
                   showLabel:true,
                   value:ai.openai?.verbosity||openAiModelsData?.currentVerbosity||'medium',

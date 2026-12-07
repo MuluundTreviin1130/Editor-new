@@ -4,7 +4,12 @@ import { getSecret, searchLiterature } from './services.js';
 import { validateServiceUrl } from './security.js';
 import { OPENROUTER_MODELS } from './oauth.js';
 import { humanizePassageLocal } from './ai_detector.js';
-import { buildLocalStyleVariants } from '../manuscript_style_rules.mjs';
+import {
+  buildLocalStyleVariants,
+  normalizeStyleComparable,
+  extractRepeatedWord,
+  countWordOccurrences,
+} from '../manuscript_style_rules.mjs';
 import { recordAiUsage } from './billing.js';
 import {
   resolveManuscriptContext,
@@ -252,17 +257,17 @@ export async function getCapabilities() {
     {
       id: 'openai',
       label: (() => {
-        const m = getSecret('openai_model') || process.env.MANUSCRIPT_OPENAI_MODEL || 'gpt-5.4';
+        const m = getSecret('openai_model') || process.env.MANUSCRIPT_OPENAI_MODEL || 'gpt-6.2-sol';
         const eff = getSecret('openai_reasoning_effort') || process.env.MANUSCRIPT_OPENAI_REASONING_EFFORT || 'medium';
         return providers.openai
-          ? (/^(?:o[134]|gpt-[56789])/i.test(m) ? `OpenAI (${m} · ${eff})` : `OpenAI (${m})`)
+          ? (/^(?:o[134]|gpt-[56789]|astra|sol|terra|luna)/i.test(m) ? `OpenAI (${m} · ${eff})` : `OpenAI (${m})`)
           : 'OpenAI';
       })(),
       ready: providers.openai,
       needs_key: true,
       note: providers.openai
-        ? `OpenAI API aktiv (${getSecret('openai_model') || process.env.MANUSCRIPT_OPENAI_MODEL || 'gpt-5.4'} · Reasoning: ${getSecret('openai_reasoning_effort') || process.env.MANUSCRIPT_OPENAI_REASONING_EFFORT || 'medium'} · Verbosity: ${getSecret('openai_verbosity') || 'medium'}).`
-        : 'OpenAI API (erfordert OpenAI-API-Schlüssel; Modell, Reasoning, Verbosity & Token-Limit unter Verbindungen wählbar).',
+        ? `OpenAI API aktiv (${getSecret('openai_model') || process.env.MANUSCRIPT_OPENAI_MODEL || 'gpt-6.2-sol'} · Reasoning: ${getSecret('openai_reasoning_effort') || process.env.MANUSCRIPT_OPENAI_REASONING_EFFORT || 'medium'} · Verbosity: ${getSecret('openai_verbosity') || 'medium'}).`
+        : 'OpenAI API (erfordert OpenAI-API-Schlüssel; GPT-6.2 Astra/Sol, Reasoning & Token-Limit unter Verbindungen wählbar).',
     },
     {
       id: 'claude',
@@ -309,7 +314,7 @@ export async function getCapabilities() {
     todoist: Boolean(getSecret('todoist')),
     libretranslate: Boolean(libreTranslateUrl()),
     freeTranslator: true,
-    openaiModel: getSecret('openai_model') || process.env.MANUSCRIPT_OPENAI_MODEL || 'gpt-5.4',
+    openaiModel: getSecret('openai_model') || process.env.MANUSCRIPT_OPENAI_MODEL || 'gpt-6.2-sol',
     openaiReasoningEffort: getSecret('openai_reasoning_effort') || process.env.MANUSCRIPT_OPENAI_REASONING_EFFORT || 'medium',
     openaiVerbosity: getSecret('openai_verbosity') || process.env.MANUSCRIPT_OPENAI_VERBOSITY || 'medium',
     openaiMaxTokens: Number(getSecret('openai_max_tokens') || process.env.MANUSCRIPT_OPENAI_MAX_TOKENS || 16384),
@@ -892,7 +897,7 @@ async function runModel(preferred, { system, prompt, jsonMode = false, useGoogle
     isByok = Boolean(getSecret('gemini') && getSecret('gemini') !== process.env.GEMINI_API_KEY);
     result = await callGeminiNative({ apiKey: key, model: usedModel, system, prompt, jsonMode });
   } else if (name === 'openai') {
-    usedModel = getSecret('openai_model') || process.env.MANUSCRIPT_OPENAI_MODEL || 'gpt-5.4';
+    usedModel = getSecret('openai_model') || process.env.MANUSCRIPT_OPENAI_MODEL || 'gpt-6.2-sol';
     const reasoningEffort = getSecret('openai_reasoning_effort') || process.env.MANUSCRIPT_OPENAI_REASONING_EFFORT || 'medium';
     const verbosity = getSecret('openai_verbosity') || process.env.MANUSCRIPT_OPENAI_VERBOSITY || 'medium';
     const maxTokens = Number(getSecret('openai_max_tokens') || process.env.MANUSCRIPT_OPENAI_MAX_TOKENS || 16384);
@@ -905,7 +910,7 @@ async function runModel(preferred, { system, prompt, jsonMode = false, useGoogle
       system,
       prompt,
       jsonMode,
-      timeoutMs: /^(?:o[134]|gpt-[56789])/i.test(usedModel) ? Math.max(timeoutMs, 65000) : timeoutMs,
+      timeoutMs: /^(?:o[134]|gpt-[56789]|astra|sol|terra|luna)/i.test(usedModel) ? Math.max(timeoutMs, 65000) : timeoutMs,
       reasoningEffort,
       verbosity,
       maxTokens,
@@ -1049,8 +1054,10 @@ export async function generateAuthoring({
   includeReviewerNotes = false,
   reviewerNoteText = '',
   budgetOverride = 0,
+  reason = '',
 } = {}) {
   const cleanText = String(text || '').trim();
+  const cleanReason = String(reason || '').trim();
   const userQuestion = String(question || cleanText).trim();
 
   if (feature === 'humanize') {
@@ -1525,10 +1532,16 @@ export async function generateAuthoring({
   const termNote = styleCtx?.terminology?.length
     ? `\n\nManuscript domain terminology to preserve consistently: ${styleCtx.terminology.slice(0, 16).join(', ')}`
     : '';
-  const prompt = `${task.instructions}\n\nReturn ONLY a JSON object with this schema:\n${JSON.stringify(task.schema)}${termNote}\n\nManuscript selection (return revised variants ONLY for this passage):\n${cleanText}`;
+  const reasonNote = cleanReason
+    ? `\n\nSPECIFIC CRITIQUE TO FIX (MANDATORY): ${cleanReason}\nYou MUST directly resolve this exact issue in ALL three variants (e.g., if a word repetition is flagged, replace or restructure so that word no longer repeats in the same sentence; if sentence length/nesting is flagged, split or tighten cleanly; if passive voice is flagged, rewrite in active voice).`
+    : '';
+  const prompt = `${task.instructions}\n\nReturn ONLY a JSON object with this schema:\n${JSON.stringify(task.schema)}${termNote}${reasonNote}\n\nManuscript selection (return revised variants ONLY for this passage):\n${cleanText}`;
   if (feature === 'style') {
-    const local = buildLocalStyleVariants(cleanText);
+    const local = buildLocalStyleVariants(cleanText, cleanReason);
     const hasLocal = Boolean(local.concise || local.plain || local.academic);
+    const origNorm = normalizeStyleComparable(cleanText);
+    const repeatedWord = extractRepeatedWord(cleanReason, cleanText);
+    const origRepeatCount = repeatedWord ? countWordOccurrences(cleanText, repeatedWord) : 0;
     const cleanStyleCandidate = (rawVal) => {
       let out = sanitizeModelOutputText(rawVal)
         .replace(/^```(?:latex|tex|text|json)?\s*|\s*```$/gi, '')
@@ -1550,11 +1563,23 @@ export async function generateAuthoring({
       }
       return out.replace(/\bnullnull\b/gi, '').replace(/\s{2,}/g, ' ').trim();
     };
+    const isResolvedVariant = (cand, seenNorms) => {
+      if (!cand) return false;
+      const norm = normalizeStyleComparable(cand);
+      if (!norm || norm === origNorm || seenNorms.has(norm)) return false;
+      if (repeatedWord && origRepeatCount >= 2 && countWordOccurrences(cand, repeatedWord) >= origRepeatCount) {
+        return false;
+      }
+      return true;
+    };
     try {
       const res = await runModel(model, {
         system: [
           'Return ONLY a single valid JSON object with exact keys "concise", "plain", and "academic" (string values).',
-          'Each of the three variants MUST be genuinely distinct from the original and from each other: "concise" trims redundancy, "plain" improves clarity and sentence flow, "academic" elevates scientific precision.',
+          'Each of the three variants MUST be genuinely rewritten and meaningfully different from the original and from each other: NEVER return the original sentence unchanged or with only whitespace edits.',
+          cleanReason
+            ? `MANDATORY FIX: Directly resolve the flagged style issue ("${cleanReason}") in EVERY variant.${repeatedWord ? ` Specifically, the word "${repeatedWord}" must appear at most once per sentence (eliminate the repetition using natural academic wording or sentence restructuring).` : ''}`
+            : 'Focus on eliminating word repetition, unnecessary nominalizations, passive clutter, and overly nested clauses.',
           'Keep the same language as the input sentence, stay consistent with manuscript terminology, and preserve every LaTeX command, citation key (\\cite{...}), reference (\\ref{...}), number, and unit.',
           'IMPORTANT: For percentages write "\\%" (properly JSON-escaped as "\\\\%"), NEVER write "\\text{%}". Never output null or empty strings.',
         ].join('\n'),
@@ -1569,10 +1594,11 @@ export async function generateAuthoring({
         parsed = extractJson(res.text);
       } catch {
         const plainReply = cleanStyleCandidate(res.text);
-        if (plainReply && plainReply !== cleanText) {
+        if (plainReply && normalizeStyleComparable(plainReply) !== origNorm) {
           parsed = { concise: plainReply };
         }
       }
+      const seenNorms = new Set([origNorm]);
       const pickField = (obj, keys) => {
         if (!obj || typeof obj !== 'object') return '';
         const lowerMap = new Map(Object.entries(obj).map(([k, v]) => [k.toLowerCase(), v]));
@@ -1580,16 +1606,15 @@ export async function generateAuthoring({
           const val = lowerMap.get(k);
           if (typeof val === 'string') {
             const cleaned = cleanStyleCandidate(val);
-            if (cleaned && cleaned !== cleanText) return cleaned;
+            if (isResolvedVariant(cleaned, seenNorms)) return cleaned;
           }
         }
         return '';
       };
-      const seen = new Set([cleanText]);
       const chooseDistinct = (aiVal, locVal) => {
         for (const cand of [aiVal, cleanStyleCandidate(locVal)]) {
-          if (cand && !seen.has(cand)) {
-            seen.add(cand);
+          if (isResolvedVariant(cand, seenNorms)) {
+            seenNorms.add(normalizeStyleComparable(cand));
             return cand;
           }
         }
@@ -1604,7 +1629,7 @@ export async function generateAuthoring({
         contextMeta: styleCtx ? { mode: 'selection', summaryLabel: styleCtx.summaryLabel, terminologyUsed: styleCtx.terminology.slice(0, 10) } : null,
       };
       if (merged.concise || merged.plain || merged.academic) return merged;
-      throw new Error('Das KI-Modell hat keine überarbeitete Formulierung zurückgegeben.');
+      throw new Error('Das KI-Modell hat keine verbesserte Alternative geliefert, die das Problem behebt.');
     } catch (err) {
       if (hasLocal) {
         return { ...local, _source: 'local', aiError: err?.message || 'KI-Anfrage fehlgeschlagen.' };
@@ -3192,6 +3217,164 @@ export async function simulateReviewer2Ai({ latex = '', profile = null, model = 
     provider: res.engine,
   };
 }
+
+// ---------------- Unified Proactive Manuscript AI Assistant ----------------
+export async function generateProactiveAssistantInsights({
+  sourceText = '',
+  bibText = '',
+  reviewSummary = null,
+  activeUploads = [],
+  model = '',
+  useAi = false,
+} = {}) {
+  const src = String(sourceText || '');
+  const parsed = parseManuscriptStructure(src);
+  const insights = [];
+
+  // 1. Deterministic cross-feature signals (instant, zero latency)
+  const figLabels = [...src.matchAll(/\\label\{(fig:[^}]+)\}/g)].map((m) => m[1]);
+  const unrefFigs = figLabels.filter((lbl) => !new RegExp(`\\\\(?:eq|auto|page|[cC])?ref\\*?\\{${lbl.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\}`).test(src));
+  if (unrefFigs.length) {
+    insights.push({
+      id: 'sig-unref-fig',
+      category: 'Verweise',
+      title: `${unrefFigs.length} Abbildung${unrefFigs.length === 1 ? '' : 'en'} ohne Textverweis`,
+      body: `Die Abbildung ${unrefFigs.slice(0, 2).join(', ')} ist im Dokument enthalten, wird aber im Fließtext noch nicht referenziert.`,
+      actionPrompt: `Welche Stelle im Manuskript eignet sich am besten, um ${unrefFigs.slice(0, 2).join(', ')} im Fließtext sauber zu referenzieren und einzuordnen? Schlage einen konkreten Satz vor.`,
+      source: 'local',
+    });
+  }
+
+  const citeKeys = new Set();
+  for (const m of src.matchAll(/\\(?:[a-zA-Z]*cite[a-zA-Z]*)\*?(?:\[[^\]]*\])*\{([^}]+)\}/g)) {
+    for (const k of m[1].split(',')) {
+      const clean = k.trim();
+      if (clean) citeKeys.add(clean);
+    }
+  }
+  const bibKeys = new Set([...String(bibText || '').matchAll(/@[a-zA-Z]+\s*\{\s*([^,\s]+)\s*,/g)].map((m) => m[1].trim()));
+  const missingBib = [...citeKeys].filter((k) => !bibKeys.has(k));
+  if (missingBib.length) {
+    insights.push({
+      id: 'sig-missing-bib',
+      category: 'Quellen',
+      title: `${missingBib.length} Zitat-Schlüssel fehlen in references.bib`,
+      body: `Im Text zitiert, aber nicht in der Literaturdatei gefunden: ${missingBib.slice(0, 3).join(', ')}.`,
+      actionPrompt: `Folgende Zitatschlüssel fehlen in references.bib: ${missingBib.slice(0, 5).join(', ')}. Hilf mir, die passenden Quellen zu identifizieren oder sauber zu ersetzen.`,
+      source: 'local',
+    });
+  }
+
+  if (reviewSummary && typeof reviewSummary === 'object') {
+    const styleCount = Number(reviewSummary.style || 0);
+    const grammarCount = Number(reviewSummary.grammar || 0);
+    const dialectCount = Number(reviewSummary.dialect || 0);
+    if (grammarCount > 0 || styleCount >= 8) {
+      insights.push({
+        id: 'sig-writing',
+        category: 'Schreibprüfung',
+        title: `${grammarCount} Grammatik- & ${styleCount} Stilhinweise offen`,
+        body: dialectCount > 0
+          ? `Zusätzlich gibt es ${dialectCount} UK/US-Abweichungen. Ich kann die wichtigsten Stellen direkt priorisieren.`
+          : 'Ich kann dir die wirkungsvollsten stilistischen und grammatikalischen Verbesserungen priorisiert vorschlagen.',
+        actionPrompt: `Aus der Schreibprüfung sind aktuell ${grammarCount} Grammatik- und ${styleCount} Stilhinweise offen. Nenne mir die 3 wichtigsten sprachlichen Schwachstellen im Manuskript und zeige konkrete Vorher/Nachher-Formulierungen.`,
+        source: 'local',
+      });
+    }
+  }
+
+  if (Array.isArray(activeUploads) && activeUploads.length) {
+    insights.push({
+      id: 'sig-uploads',
+      category: 'Material',
+      title: `${activeUploads.length} hochgeladene Datei${activeUploads.length === 1 ? '' : 'en'} im KI-Kontext`,
+      body: `Aktiv eingebunden: ${activeUploads.slice(0, 3).join(', ')}. Ich kann Ergebnisse, Tabellen oder Quellen daraus direkt mit dem Text abgleichen.`,
+      actionPrompt: `Gleiche die aktivierten Projekt-Dateien (${activeUploads.slice(0, 4).join(', ')}) mit dem aktuellen Manuskript ab: Wo fehlen noch Zahlen, Belege oder Zitate aus diesen Unterlagen?`,
+      source: 'local',
+    });
+  }
+
+  const todoMatches = [...src.matchAll(/\b(?:TODO|TBD|FIXME|XXX|\?\?\?)\b/g)];
+  if (todoMatches.length) {
+    insights.push({
+      id: 'sig-todo',
+      category: 'Vollständigkeit',
+      title: `${todoMatches.length} offene Platzhalter (TODO/TBD) im Text`,
+      body: 'Vor einer Einreichung sollten alle offenen Markierungen geschlossen oder durch konkrete Werte/Belege ersetzt werden.',
+      actionPrompt: 'Liste alle offenen TODO/TBD/???-Stellen im Manuskript auf und schlage für jede Stelle eine konkrete Fertigstellung vor.',
+      source: 'local',
+    });
+  }
+
+  const sectionCount = Array.isArray(parsed?.sections) ? parsed.sections.length : 0;
+  if (!insights.length && sectionCount > 0) {
+    insights.push({
+      id: 'sig-redthread',
+      category: 'Roter Faden',
+      title: `${sectionCount} Abschnitte erkannt – bereit für Gesamtcheck`,
+      body: 'Lass mich Abstract, Forschungsfrage, Ergebnisse und Fazit auf logische Durchgängigkeit und Reviewer-#2-Risiken prüfen.',
+      actionPrompt: 'Prüfe Abstract, Methodik, Ergebnisse und Fazit meines Manuskripts auf einen klaren roten Faden und nenne mir die 3 wichtigsten Verbesserungen vor der Einreichung.',
+      source: 'local',
+    });
+  }
+
+  let usedModel = '';
+  let aiError = '';
+  if (useAi) {
+    try {
+      const ctx = resolveManuscriptContext({
+        mode: 'full',
+        task: 'chat',
+        sourceText: src,
+        modelId: model,
+        includeAttachments: activeUploads.length > 0,
+      });
+      const featureBrief = [
+        `Abschnitte: ${sectionCount}, Zitate im Text: ${citeKeys.size}, Fehlende .bib-Keys: ${missingBib.length}, Unreferenzierte Abbildungen: ${unrefFigs.length}.`,
+        reviewSummary ? `Schreibprüfung: Grammatik=${reviewSummary.grammar || 0}, Stil=${reviewSummary.style || 0}, Klarheit=${reviewSummary.clarity || 0}, Konsistenz=${reviewSummary.consistency || 0}, UK/US=${reviewSummary.dialect || 0}.` : '',
+        activeUploads.length ? `Aktive hochgeladene Projekt-Dateien: ${activeUploads.join(', ')}.` : '',
+      ].filter(Boolean).join('\n');
+
+      const res = await runModel(model, {
+        system: [
+          'Du bist ein proaktiver wissenschaftlicher Co-Autor und Editor für das gesamte Manuskript.',
+          'Kombiniere alle verfügbaren Signale (Text, Struktur, Schreibprüfung, Zitate, Abbildungen, hochgeladene Projekt-Dateien, Reviewer-#2-Perspektive) und liefere 3 bis 4 präzise, sofort umsetzbare proaktive Kommentare auf Deutsch.',
+          'Gib AUSSCHLIESSLICH gültiges JSON im Format {"comments":[{"category":"Stil|Methodik|Quellen|Struktur|Material|Einreichung","title":"Kurzer Titel (max 8 Wörter)","body":"Konkreter, textbezogener Hinweis (1-2 Sätze)","actionPrompt":"Konkrete Folgefrage für den Chat"}]} zurück.',
+        ].join('\n'),
+        prompt: `Projekt-Signale:\n${featureBrief}\n\nManuskript-Kontext:\n${(ctx?.contextText || src).slice(0, 18000)}`,
+        jsonMode: true,
+        timeoutMs: 45000,
+        actionLabel: 'Proaktiver Manuskript-Check',
+        actionType: 'proactive_assistant',
+      });
+      usedModel = res.model || model || '';
+      const parsedJson = extractJson(res.text);
+      const aiList = Array.isArray(parsedJson?.comments) ? parsedJson.comments : [];
+      const aiCards = aiList.slice(0, 4).map((c, idx) => ({
+        id: `ai-pro-${idx + 1}-${Date.now()}`,
+        category: sanitizeModelOutputText(c?.category || 'Empfehlung') || 'Empfehlung',
+        title: sanitizeModelOutputText(c?.title || 'Hinweis zum Manuskript'),
+        body: sanitizeModelOutputText(c?.body || ''),
+        actionPrompt: sanitizeModelOutputText(c?.actionPrompt || `Hilf mir bei diesem Punkt: ${c?.title || ''} – ${c?.body || ''}`),
+        source: 'ai',
+      })).filter((c) => c.title && c.body);
+      if (aiCards.length) {
+        return { ok: true, insights: [...aiCards, ...insights.slice(0, 2)], usedAi: true, model: usedModel };
+      }
+    } catch (err) {
+      aiError = err?.message || 'KI-Analyse nicht verfügbar.';
+    }
+  }
+
+  return {
+    ok: true,
+    insights: insights.slice(0, 4),
+    usedAi: false,
+    model: usedModel,
+    aiError,
+  };
+}
+
 
 
 

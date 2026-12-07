@@ -935,10 +935,207 @@ const FALLBACK_LEXICON = [
   [/\bAnalyse\b/g, 'Auswertung'],
 ];
 
-// Offline deterministic multi-variant style rewrite fallback so 1-click suggestions always appear even without AI keys.
-export function buildLocalStyleVariants(excerpt) {
+const ACADEMIC_SYNONYMS = {
+  environmental: ['ecological', 'sustainability-related', 'climate-related'],
+  economic: ['financial', 'cost-related', 'monetary'],
+  energy: ['power', 'thermal-electric', 'supply'],
+  system: ['framework', 'architecture', 'configuration'],
+  systems: ['frameworks', 'networks', 'architectures'],
+  model: ['formulation', 'representation', 'framework'],
+  models: ['formulations', 'representations', 'frameworks'],
+  analysis: ['assessment', 'evaluation', 'examination'],
+  analyses: ['assessments', 'evaluations'],
+  result: ['finding', 'outcome'],
+  results: ['findings', 'outcomes'],
+  method: ['approach', 'procedure', 'technique'],
+  methods: ['approaches', 'procedures', 'techniques'],
+  impact: ['effect', 'influence', 'consequence'],
+  impacts: ['effects', 'influences', 'consequences'],
+  performance: ['efficiency', 'effectiveness', 'behavior'],
+  optimization: ['refinement', 'improvement', 'optimal design'],
+  optimisation: ['refinement', 'improvement', 'optimal design'],
+  demand: ['load', 'requirement', 'consumption'],
+  supply: ['provision', 'generation', 'delivery'],
+  potential: ['capacity', 'capability', 'prospect'],
+  scenario: ['pathway', 'case', 'configuration'],
+  scenarios: ['pathways', 'cases', 'configurations'],
+  sector: ['domain', 'segment', 'branch'],
+  sectors: ['domains', 'segments', 'branches'],
+  emission: ['discharge', 'output'],
+  emissions: ['carbon output', 'greenhouse gas releases', 'discharges'],
+  significant: ['substantial', 'notable', 'pronounced'],
+  significantly: ['substantially', 'markedly', 'notably'],
+  different: ['distinct', 'divergent', 'varying'],
+  important: ['essential', 'critical', 'pivotal'],
+  current: ['present', 'existing', 'prevailing'],
+  existing: ['current', 'established', 'prevailing'],
+  approach: ['methodology', 'strategy', 'framework'],
+  study: ['investigation', 'work', 'analysis'],
+  data: ['records', 'measurements', 'observations'],
+  network: ['grid', 'infrastructure', 'topology'],
+  grid: ['network', 'distribution system'],
+  thermal: ['heat', 'caloric'],
+  electric: ['electrical', 'power'],
+  electrical: ['electric', 'power'],
+  storage: ['buffering', 'accumulation', 'reservoir'],
+  capacity: ['capability', 'throughput', 'headroom'],
+  cost: ['expenditure', 'expense'],
+  costs: ['expenditures', 'expenses'],
+  power: ['electricity', 'output', 'capacity'],
+  heat: ['thermal energy', 'warmth'],
+  heating: ['thermal supply', 'space heating'],
+  cooling: ['chilling', 'thermal cooling'],
+  building: ['structure', 'facility'],
+  buildings: ['structures', 'facilities', 'building stock'],
+  urban: ['municipal', 'city-scale', 'metropolitan'],
+  district: ['local', 'neighborhood', 'municipal'],
+  renewable: ['clean', 'low-carbon', 'non-fossil'],
+  carbon: ['CO2', 'greenhouse gas'],
+  efficiency: ['effectiveness', 'performance', 'yield'],
+  effective: ['efficacious', 'capable', 'productive'],
+  reduction: ['decrease', 'decline', 'cut'],
+  increase: ['rise', 'growth', 'expansion'],
+  higher: ['elevated', 'greater', 'increased'],
+  lower: ['reduced', 'smaller', 'decreased'],
+  design: ['configuration', 'layout', 'architecture'],
+  operation: ['dispatch', 'functioning', 'execution'],
+  operational: ['dispatch', 'operating', 'running'],
+  level: ['tier', 'degree', 'magnitude'],
+  levels: ['tiers', 'degrees', 'magnitudes'],
+  value: ['metric', 'figure', 'estimate'],
+  values: ['metrics', 'figures', 'estimates'],
+  local: ['regional', 'site-specific', 'localized'],
+  global: ['worldwide', 'overall', 'aggregate'],
+  total: ['overall', 'aggregate', 'cumulative'],
+  annual: ['yearly', 'per-year'],
+  daily: ['day-to-day', 'per-day'],
+  hourly: ['hour-by-hour', 'per-hour'],
+  spatial: ['geographic', 'locational'],
+  temporal: ['time-dependent', 'chronological'],
+  ergebnis: ['Befund', 'Resultat'],
+  ergebnisse: ['Befunde', 'Resultate'],
+  systeme: ['Strukturen', 'Netzwerke'],
+  analyse: ['Auswertung', 'Untersuchung'],
+  methode: ['Verfahren', 'Ansatz'],
+  potenzial: ['Kapazität', 'Spielraum'],
+  energie: ['Leistung', 'Versorgung'],
+  umwelt: ['Ökologie', 'Klima'],
+  wirkung: ['Effekt', 'Einfluss'],
+  modell: ['Ansatz', 'Formulierung'],
+  szenario: ['Pfad', 'Fall'],
+  kosten: ['Ausgaben', 'Aufwendungen'],
+  bedarf: ['Nachfrage', 'Last'],
+  einfluss: ['Wirkung', 'Effekt'],
+};
+
+export function normalizeStyleComparable(text) {
+  return String(text || '')
+    .replace(/[\r\n\t]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .replace(/[„“”]/g, '"')
+    .replace(/[‚‘’]/g, "'")
+    .trim()
+    .toLowerCase();
+}
+
+export function extractRepeatedWord(reason = '', text = '') {
+  const msg = String(reason || '');
+  const quoted = /Wortwiederholung\s*\(\s*[„"']([A-Za-zÄÖÜäöüß-]{3,})[“"']\s*\)/i.exec(msg)
+    || /repetition\s*(?:of|:)?\s*[„"']([A-Za-zÄÖÜäöüß-]{3,})[“"']/i.exec(msg);
+  if (quoted?.[1]) return quoted[1];
+  if (/Wortwiederholung|wiederholt|repeat/i.test(msg)) {
+    const clean = String(text || '').replace(/\\[a-zA-Z]+\*?(?:\[[^\]]*\])?(?:\{[^{}]*\})?/g, ' ');
+    const hit = /\b([A-Za-zÄÖÜäöüß]{5,})\b(?:\s+\S+){1,8}\s+\1\b/i.exec(clean);
+    if (hit?.[1]) return hit[1];
+  }
+  return '';
+}
+
+export function countWordOccurrences(text, word) {
+  if (!word) return 0;
+  const esc = String(word).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const re = new RegExp(`\\b${esc}\\b`, 'gi');
+  return (String(text || '').match(re) || []).length;
+}
+
+function matchWordCase(original, replacement) {
+  if (!original || !replacement) return replacement;
+  if (original === original.toUpperCase() && original.length > 1) return replacement.toUpperCase();
+  if (original[0] === original[0].toUpperCase()) return replacement[0].toUpperCase() + replacement.slice(1);
+  return replacement;
+}
+
+function replaceSecondOccurrence(text, word, replacement) {
+  if (!word || !replacement) return '';
+  const esc = String(word).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const re = new RegExp(`\\b(${esc})\\b`, 'gi');
+  let seen = 0;
+  let changed = false;
+  const out = String(text || '').replace(re, (match) => {
+    seen++;
+    if (seen >= 2) {
+      changed = true;
+      return matchWordCase(match, replacement);
+    }
+    return match;
+  });
+  return changed ? out : '';
+}
+
+// Offline deterministic multi-variant style rewrite fallback so 1-click suggestions resolve the actual issue and never echo the original.
+export function buildLocalStyleVariants(excerpt, reason = '') {
   const clean = String(excerpt || '').trim();
   if (!clean) return {};
+  const cleanNorm = normalizeStyleComparable(clean);
+  const repeatedWord = extractRepeatedWord(reason, clean);
+  const origRepeatCount = repeatedWord ? countWordOccurrences(clean, repeatedWord) : 0;
+
+  const isAcceptable = (candidate, seenNorms) => {
+    if (!candidate) return false;
+    const norm = normalizeStyleComparable(candidate);
+    if (!norm || norm === cleanNorm || seenNorms.has(norm)) return false;
+    if (repeatedWord && origRepeatCount >= 2 && countWordOccurrences(candidate, repeatedWord) >= origRepeatCount) {
+      return false;
+    }
+    return true;
+  };
+
+  const { masked, tokens } = protectLatex(clean);
+  const result = {};
+  const seenNorms = new Set([cleanNorm]);
+
+  // 1. If the critique specifically flagged a word repetition, resolve it directly first!
+  if (repeatedWord && origRepeatCount >= 2) {
+    const syns = ACADEMIC_SYNONYMS[repeatedWord.toLowerCase()] || [];
+    const repVariants = [];
+    for (const syn of syns) {
+      const fixedMasked = replaceSecondOccurrence(masked, repeatedWord, syn);
+      if (fixedMasked) {
+        repVariants.push(sanitizeStyleVariantText(restoreLatex(fixedMasked, tokens), clean));
+      }
+    }
+    if (repVariants[0] && isAcceptable(repVariants[0], seenNorms)) {
+      result.concise = repVariants[0];
+      seenNorms.add(normalizeStyleComparable(repVariants[0]));
+    }
+    if (repVariants[1] && isAcceptable(repVariants[1], seenNorms)) {
+      result.plain = repVariants[1];
+      seenNorms.add(normalizeStyleComparable(repVariants[1]));
+    }
+    if (repVariants[0]) {
+      const formalMasked = applyPairs(replaceSecondOccurrence(masked, repeatedWord, syns[0]) || masked, ACADEMIC_PAIRS);
+      const formalOut = sanitizeStyleVariantText(restoreLatex(formalMasked, tokens), clean);
+      if (isAcceptable(formalOut, seenNorms)) {
+        result.academic = formalOut;
+        seenNorms.add(normalizeStyleComparable(formalOut));
+      } else if (repVariants[2] && isAcceptable(repVariants[2], seenNorms)) {
+        result.academic = repVariants[2];
+        seenNorms.add(normalizeStyleComparable(repVariants[2]));
+      }
+    }
+    return result;
+  }
+
   const hits = applyRuleSet(clean, clean, []);
   const applyNonOverlapping = (filterFn) => {
     const chosen = [];
@@ -956,34 +1153,42 @@ export function buildLocalStyleVariants(excerpt) {
       .trim();
   };
 
-  const { masked, tokens } = protectLatex(clean);
-
   let concise = applyNonOverlapping(() => true);
-  if (!concise || concise === clean) {
+  if (!isAcceptable(concise, seenNorms)) {
     const passConcise = restoreLatex(applyPairs(masked, EXTRA_CONCISE_PAIRS), tokens);
-    if (passConcise && passConcise !== clean) concise = passConcise;
+    if (isAcceptable(passConcise, seenNorms)) concise = passConcise;
   }
-  if (!concise || concise === clean) {
+  if (!isAcceptable(concise, seenNorms)) {
     const trimmed = restoreLatex(conciseSentenceTrim(masked), tokens);
-    if (trimmed && trimmed !== clean) concise = trimmed;
+    if (isAcceptable(trimmed, seenNorms)) concise = trimmed;
+  }
+  const cleanConcise = sanitizeStyleVariantText(concise, clean);
+  if (isAcceptable(cleanConcise, seenNorms)) {
+    result.concise = cleanConcise;
+    seenNorms.add(normalizeStyleComparable(cleanConcise));
   }
 
   let plain = findLongSentences(clean, 24)[0]?.replacements?.[0] || '';
-  if (!plain || plain === clean || plain === concise) {
+  if (!isAcceptable(plain, seenNorms)) {
     const splitClause = restoreLatex(splitClauseSoftly(masked), tokens);
-    if (splitClause && splitClause !== clean && splitClause !== concise) plain = splitClause;
+    if (isAcceptable(splitClause, seenNorms)) plain = splitClause;
   }
-  if (!plain || plain === clean || plain === concise) {
+  if (!isAcceptable(plain, seenNorms)) {
     const passPlain = restoreLatex(applyPairs(masked, PLAIN_PAIRS), tokens);
-    if (passPlain && passPlain !== clean && passPlain !== concise) plain = passPlain;
+    if (isAcceptable(passPlain, seenNorms)) plain = passPlain;
+  }
+  const cleanPlain = sanitizeStyleVariantText(plain, clean);
+  if (isAcceptable(cleanPlain, seenNorms)) {
+    result.plain = cleanPlain;
+    seenNorms.add(normalizeStyleComparable(cleanPlain));
   }
 
   let academic = applyNonOverlapping((h) => h.type === 'style' || h.type === 'grammar');
-  if (!academic || academic === clean || academic === concise || academic === plain) {
+  if (!isAcceptable(academic, seenNorms)) {
     const passAcad = restoreLatex(applyPairs(masked, ACADEMIC_PAIRS), tokens);
-    if (passAcad && passAcad !== clean && passAcad !== concise) academic = passAcad;
+    if (isAcceptable(passAcad, seenNorms)) academic = passAcad;
   }
-  if (!academic || academic === clean || (academic === concise && !plain)) {
+  if (!isAcceptable(academic, seenNorms)) {
     const formal = clean
       .replace(/^We ([a-z]+)\b/, (_, v) => `This work ${v.endsWith('s') ? v : v + 's'}`)
       .replace(/^This paper\b/i, 'This study')
@@ -997,21 +1202,22 @@ export function buildLocalStyleVariants(excerpt) {
       .replace(/\brequires\b/gi, 'entails')
       .replace(/\buntersucht\b/gi, 'analysiert')
       .replace(/\bermöglicht\b/gi, 'erlaubt');
-    if (formal && formal !== clean && formal !== concise) academic = formal;
+    if (isAcceptable(formal, seenNorms)) academic = formal;
   }
-
-  if ((!concise || !plain) && masked.split(/\s+/).length >= 5) {
-    const alt = restoreLatex(applyPairs(masked, FALLBACK_LEXICON), tokens);
-    if (alt && alt !== clean && alt !== concise && alt !== academic && !plain) plain = alt;
-  }
-
-  const result = {};
-  const cleanConcise = sanitizeStyleVariantText(concise, clean);
-  const cleanPlain = sanitizeStyleVariantText(plain, clean);
   const cleanAcademic = sanitizeStyleVariantText(academic, clean);
-  if (cleanConcise && cleanConcise !== clean) result.concise = cleanConcise;
-  if (cleanPlain && cleanPlain !== clean && cleanPlain !== result.concise) result.plain = cleanPlain;
-  if (cleanAcademic && cleanAcademic !== clean && cleanAcademic !== result.concise && cleanAcademic !== result.plain) result.academic = cleanAcademic;
+  if (isAcceptable(cleanAcademic, seenNorms)) {
+    result.academic = cleanAcademic;
+    seenNorms.add(normalizeStyleComparable(cleanAcademic));
+  }
+
+  if ((!result.concise || !result.plain) && masked.split(/\s+/).length >= 5) {
+    const alt = sanitizeStyleVariantText(restoreLatex(applyPairs(masked, FALLBACK_LEXICON), tokens), clean);
+    if (isAcceptable(alt, seenNorms)) {
+      if (!result.plain) result.plain = alt;
+      else if (!result.concise) result.concise = alt;
+    }
+  }
+
   return result;
 }
 

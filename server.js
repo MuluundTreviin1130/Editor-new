@@ -188,6 +188,7 @@ import {
   verifyPassageFactCheck,
   generateSubmissionAssetsAi,
   simulateReviewer2Ai,
+  generateProactiveAssistantInsights,
 } from './server/language.js';
 import {
   listCitationManagers,
@@ -1126,12 +1127,30 @@ app.post('/authoring/generate', async (req, res) => {
       body.extraProjects = extraProjects;
     }
     const activeUploads = buildActiveUploadsContext(sourcePath);
+    const extraBlocks = [];
+    if (typeof body.attachmentsText === 'string' && body.attachmentsText.trim()) {
+      extraBlocks.push(body.attachmentsText.trim());
+    }
+    if (body.reviewSummary && typeof body.reviewSummary === 'object' && body.feature === 'chat') {
+      const rs = body.reviewSummary;
+      const parts = [];
+      if (Number(rs.total) > 0) parts.push(`Schreibprüfung gesamt: ${Number(rs.total)} Hinweise`);
+      if (Number(rs.spelling) > 0) parts.push(`Rechtschreibung: ${Number(rs.spelling)}`);
+      if (Number(rs.grammar) > 0) parts.push(`Grammatik: ${Number(rs.grammar)}`);
+      if (Number(rs.style) > 0) parts.push(`Stil: ${Number(rs.style)}`);
+      if (Array.isArray(rs.topIssues) && rs.topIssues.length) {
+        parts.push(`Beispiele: ${rs.topIssues.slice(0, 4).join(' | ')}`);
+      }
+      if (parts.length) {
+        extraBlocks.push(`[Live-Status aus den Editor-Werkzeugen]\n${parts.join(' · ')}`);
+      }
+    }
     if (activeUploads.text) {
+      extraBlocks.push(activeUploads.text);
+    }
+    if (extraBlocks.length) {
       body.includeAttachments = true;
-      const existingAtt = typeof body.attachmentsText === 'string' && body.attachmentsText.trim()
-        ? body.attachmentsText.trim() + '\n\n'
-        : '';
-      body.attachmentsText = existingAtt + activeUploads.text;
+      body.attachmentsText = extraBlocks.join('\n\n');
     }
     const result = await generateAuthoring(body);
     if (!result || typeof result !== 'object') {
@@ -1143,6 +1162,26 @@ app.post('/authoring/generate', async (req, res) => {
     res.json(result);
   } catch (error) {
     res.status(503).json({ message: error.message });
+  }
+});
+
+app.post('/api/assistant/proactive', async (req, res) => {
+  try {
+    const sourcePath = getProjectForRequest(req);
+    const sourceText = typeof req.body?.sourceText === 'string' ? req.body.sourceText : readSourceText(sourcePath);
+    const { bibText } = readProjectSupportFiles(sourcePath);
+    const activeUploads = buildActiveUploadsContext(sourcePath, 6000);
+    const result = await generateProactiveAssistantInsights({
+      sourceText,
+      bibText,
+      reviewSummary: req.body?.reviewSummary || null,
+      activeUploads: activeUploads.names || [],
+      model: String(req.body?.model || '').trim(),
+      useAi: Boolean(req.body?.useAi),
+    });
+    res.json(result);
+  } catch (error) {
+    res.status(400).json({ ok: false, insights: [], message: error.message || 'Proaktive Analyse fehlgeschlagen.' });
   }
 });
 

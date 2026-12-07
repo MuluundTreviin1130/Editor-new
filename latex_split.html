@@ -572,7 +572,7 @@ body.closed :is(main,.editor-tools,.word-count,.editor-mode,header>button,header
   </details>
   <p id="ai-model-note" aria-live="polite"></p>
   <div id="ai-chat-log" role="log" aria-live="polite" aria-relevant="additions"></div>
-  <textarea id="ai-chat-text" rows="3" aria-label="Nachricht an die KI" placeholder="Frage zum Manuskript, Abschnittsvergleich oder Web-Recherche …"></textarea>
+  <textarea id="ai-chat-text" rows="2" aria-label="Nachricht an die KI" placeholder="Nachricht an den KI-Assistenten …"></textarea>
   <label class="ws-check-inline" style="font-size:12px;margin:4px 0"><input type="checkbox" id="ai-chat-google-search"> <span>Mit Google-Suche &amp; Quellenlinks recherchieren</span></label>
   <div class="actions"><button type="button" id="ai-chat-clear" class="quiet" title="Chatverlauf für dieses Projekt leeren">Neu</button><button type="button" id="ai-chat-status">Stand prüfen</button><button type="button" id="ai-chat-send">Senden</button></div>
 </aside>
@@ -3764,6 +3764,7 @@ document.querySelector('#ai-chat-send').onclick=async()=>{
         extraProjectIds:contextMode==='cross_project'?[...aiCrossProjectIds]:[],
         includeComments,
         commentsText,
+        reviewSummary:window.__latestReviewSummary||null,
         history:chatTurns.slice(-8),
       }),
     });

@@ -2116,6 +2116,10 @@ async function save(rebuild=false){
     dirty=editor.value!==saved;
     persistDraft();
     notice='';
+    if(rebuild && !result.ok){
+      hint(result.message||'PDF-Erstellung fehlgeschlagen.');
+      return false;
+    }
     if(rebuild && (result.prebuilt || !result.queued)){
       hint('Gespeichert. Live-Vorschau aktualisiert.');
       document.dispatchEvent(new CustomEvent('manuscript-live-preview-refresh'));
@@ -2168,6 +2172,7 @@ const update=async()=>{
       window.manuscriptActiveTemplatePreviewToken='';
       const colsOverride=window.manuscriptPdfColumnsOverride||undefined;
       const result=await request('/update','update',{revision,text:editor.value,base:saved,columns:colsOverride});
+      if(!result.ok)throw Error(result.message||'PDF-Erstellung fehlgeschlagen.');
       const revKey=String(result.revision||Date.now());
       lastStatusPdfRevision=revKey;
       await showPdf(revKey, scoped('/preview.pdf?v='+encodeURIComponent(revKey)), true);
@@ -2176,11 +2181,11 @@ const update=async()=>{
       return;
     }
     const colsOverride=window.manuscriptPdfColumnsOverride||undefined;
-    const preview=await request('/project/template-preview','word-template-preview',{text:editor.value,template:activeTpl,columns:colsOverride,persistPreview:true});
+    const preview=await request('/project/template-preview','word-template-preview',{text:editor.value,template:activeTpl});
     activeTemplatePreviewToken=String(preview.token||'');
     window.manuscriptActiveTemplatePreviewToken=activeTemplatePreviewToken;
     await showPdf(preview.token, scoped('/project/template.pdf?v='+encodeURIComponent(preview.token)), true);
-    hint('PDF als '+preview.title+' ('+(preview.columns||1)+'-spaltig) aktualisiert.');
+    hint(preview.warnings?.length?'PDF erstellt · '+preview.warnings[0]:'PDF als '+preview.title+' aktualisiert.');
     document.dispatchEvent(new CustomEvent('manuscript-pdf-updated',{detail:preview}));
   }catch(error){
     hint(error.message||'PDF-Erstellung fehlgeschlagen.');

@@ -2652,18 +2652,18 @@ test('i18n: zh-CN provides 100% native Chinese coverage of all UI_PHRASES_EN key
   }
 });
 
-test('templates: 38 official publisher catalog marks 7 open native TeX variants honestly and splits Medical Physics export', () => {
+test('templates: publisher catalog tracks native TeX verification and splits Medical Physics export', () => {
   assert.ok(TEMPLATES.length >= 42, `Expected >= 42 templates (38 official + base layouts), got ${TEMPLATES.length}`);
   const openIds = TEMPLATES.filter((t) => t.verified === false).map((t) => t.id).sort();
   assert.deepEqual(openIds, [
     'acl-lualatex',
-    'acmart-acmsmall',
-    'acmart-acmsmall-submission',
-    'acmart-manuscript',
-    'acmart-sigconf',
     'revtex-sor',
     'wiley-njd-v5',
   ]);
+  for (const tpl of TEMPLATES.filter((template) => template.id.startsWith('acmart-'))) {
+    assert.equal(tpl.nativeCompiler, 'lualatex');
+    assert.equal(tpl.nativeCompileStatus, 'verified');
+  }
   for (const id of openIds) {
     const tpl = TEMPLATES.find((t) => t.id === id);
     assert.equal(tpl.nativeCompileStatus, 'needs_native_check');

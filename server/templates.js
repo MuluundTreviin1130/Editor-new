@@ -5,6 +5,7 @@ import JSZip from 'jszip';
 import { closeBrace } from './projection.js';
 import { ROOT, PROJECTS_ROOT, projectKey, projectMetaDir, setActiveProject } from './projects.js';
 import { assertPathWithin, sanitizeSlug } from './security.js';
+import { composeImportedArticleSource, composeJournalSource, completeJournalBibliography } from './journal_source.js';
 
 // Verified catalog of scientific publisher LaTeX templates based on official uploaded bundles (38 variants + Standard LaTeX)
 export const TEMPLATES = [
@@ -405,11 +406,11 @@ export const TEMPLATES = [
   {
     id: 'revtex-sor',
     publisher: 'APS / AIP (REVTeX 4.2)',
-    label: 'Society of Rheology · REVTeX (Offene Prüfung: sornum4-2.bst fehlt)',
-    docclass: '\\documentclass[sor,reprint,graphicx]{revtex4-2}',
+    label: 'Society of Rheology · Journal of Rheology (REVTeX)',
+    docclass: '\\documentclass[sor,jor,reprint,graphicx]{revtex4-2}',
     docclassName: 'revtex4-2',
-    bibstyle: 'sornum4-2',
-    citationStyle: 'aps',
+    bibstyle: 'aipauth4-2',
+    citationStyle: 'author-year',
     columns: 2,
     installed: true,
     origin: 'publisher',
@@ -417,9 +418,9 @@ export const TEMPLATES = [
     nativeCompileStatus: 'needs_native_check',
     nativeCompiler: 'pdflatex',
     nativeBibtex: true,
-    nativeCompileNote: 'Offen: Dem alten SOR-Beispiel fehlt sornum4-2.bst; für Journal of Rheology aktuelles AIP-Autorentemplate prüfen.',
+    nativeCompileNote: 'Journal of Rheology verwendet den jor-Unterstil von REVTeX mit Autor-Jahr-Zitaten.',
     sourceFile: 'REVTeX/sample/sor/sortemplate.tex',
-    missing: ['sornum4-2.bst'],
+    missing: [],
   },
 
   // ── ACS, AAS, OUP, PLOS ONE (all 5 verified · pdflatex OK) ─────────────────
@@ -674,11 +675,11 @@ export const TEMPLATES = [
     missing: [],
   },
 
-  // ── ACM (4 variants · native LaTeX kernel/tagpdf check open) ───────────────
+  // ── ACM (4 variants · compiled with LuaLaTeX / TeX Live 2026) ──────────────
   {
     id: 'acmart-sigconf',
     publisher: 'ACM',
-    label: 'ACM · SIGCONF Konferenz (2-spaltig · Nativer Kernel-Check offen)',
+    label: 'ACM · SIGCONF Konferenz (2-spaltig)',
     docclass: '\\documentclass[sigconf]{acmart}',
     docclassName: 'acmart',
     bibstyle: 'ACM-Reference-Format',
@@ -686,11 +687,11 @@ export const TEMPLATES = [
     columns: 2,
     installed: true,
     origin: 'publisher',
-    verified: false,
-    nativeCompileStatus: 'needs_native_check',
-    nativeCompiler: 'pdflatex',
+    verified: true,
+    nativeCompileStatus: 'verified',
+    nativeCompiler: 'lualatex',
     nativeBibtex: true,
-    nativeCompileNote: 'Offen: Erfordert aktuellen, zusammenpassenden LaTeX-Kernel + latex-lab/tagpdf-Stand. Für Review oft manuscript,review,anonymous nötig.',
+    nativeCompileNote: 'PDF mit LuaLaTeX / TeX Live 2026 erzeugt. Benötigt latex-lab, tagpdf und Libertinus Math.',
     submissionPhaseNote: 'ACM: Phase prüfen (Review meist manuscript,review,anonymous; Camera-Ready sigconf).',
     sourceFile: 'ACM/samples/sigconf.tex',
     missing: [],
@@ -698,7 +699,7 @@ export const TEMPLATES = [
   {
     id: 'acmart-manuscript',
     publisher: 'ACM',
-    label: 'ACM · Manuscript / Review (1-spaltig · Nativer Kernel-Check offen)',
+    label: 'ACM · Manuscript / Review (1-spaltig)',
     docclass: '\\documentclass[manuscript,screen,review]{acmart}',
     docclassName: 'acmart',
     bibstyle: 'ACM-Reference-Format',
@@ -706,11 +707,11 @@ export const TEMPLATES = [
     columns: 1,
     installed: true,
     origin: 'publisher',
-    verified: false,
-    nativeCompileStatus: 'needs_native_check',
-    nativeCompiler: 'pdflatex',
+    verified: true,
+    nativeCompileStatus: 'verified',
+    nativeCompiler: 'lualatex',
     nativeBibtex: true,
-    nativeCompileNote: 'Offen: Erfordert aktuellen, zusammenpassenden LaTeX-Kernel + latex-lab/tagpdf-Stand.',
+    nativeCompileNote: 'PDF mit LuaLaTeX / TeX Live 2026 erzeugt. Benötigt latex-lab, tagpdf und Libertinus Math.',
     submissionPhaseNote: 'ACM Review-Phase: bei anonymem Review zusätzlich Option anonymous aktivieren.',
     sourceFile: 'ACM/samples/acmmanuscript.tex',
     missing: [],
@@ -718,7 +719,7 @@ export const TEMPLATES = [
   {
     id: 'acmart-acmsmall',
     publisher: 'ACM',
-    label: 'ACM · Journal acmsmall (1-spaltig · Nativer Kernel-Check offen)',
+    label: 'ACM · Journal acmsmall (1-spaltig)',
     docclass: '\\documentclass[acmsmall]{acmart}',
     docclassName: 'acmart',
     bibstyle: 'ACM-Reference-Format',
@@ -726,18 +727,18 @@ export const TEMPLATES = [
     columns: 1,
     installed: true,
     origin: 'publisher',
-    verified: false,
-    nativeCompileStatus: 'needs_native_check',
-    nativeCompiler: 'pdflatex',
+    verified: true,
+    nativeCompileStatus: 'verified',
+    nativeCompiler: 'lualatex',
     nativeBibtex: true,
-    nativeCompileNote: 'Offen: Erfordert aktuellen, zusammenpassenden LaTeX-Kernel + latex-lab/tagpdf-Stand.',
+    nativeCompileNote: 'PDF mit LuaLaTeX / TeX Live 2026 erzeugt. Benötigt latex-lab, tagpdf und Libertinus Math.',
     sourceFile: 'ACM/samples/acmsmall.tex',
     missing: [],
   },
   {
     id: 'acmart-acmsmall-submission',
     publisher: 'ACM',
-    label: 'ACM · Journal Submission (1-spaltig · Anonym · Kernel-Check offen)',
+    label: 'ACM · Journal Submission (1-spaltig · Anonym)',
     docclass: '\\documentclass[acmsmall,screen,anonymous,review]{acmart}',
     docclassName: 'acmart',
     bibstyle: 'ACM-Reference-Format',
@@ -745,11 +746,11 @@ export const TEMPLATES = [
     columns: 1,
     installed: true,
     origin: 'publisher',
-    verified: false,
-    nativeCompileStatus: 'needs_native_check',
-    nativeCompiler: 'pdflatex',
+    verified: true,
+    nativeCompileStatus: 'verified',
+    nativeCompiler: 'lualatex',
     nativeBibtex: true,
-    nativeCompileNote: 'Offen: Erfordert aktuellen, zusammenpassenden LaTeX-Kernel + latex-lab/tagpdf-Stand.',
+    nativeCompileNote: 'PDF mit LuaLaTeX / TeX Live 2026 erzeugt. Benötigt latex-lab, tagpdf und Libertinus Math.',
     sourceFile: 'ACM/samples/acmsmall-submission.tex',
     missing: [],
   },
@@ -1110,7 +1111,6 @@ export function updateFloatSize(sourceText, { kind = 'figure', number = 1, width
   };
 }
 
-const customTemplates = new Map();
 const templatePreviewState = new Map();
 
 function backupFile(sourcePath) {
@@ -1136,7 +1136,7 @@ function readTemplatesFromDir(dir) {
     if (!entry.isDirectory()) continue;
     try {
       const meta = JSON.parse(fs.readFileSync(path.join(dir, entry.name, 'template.json'), 'utf8'));
-      if (meta?.id) items.push(meta);
+      if (meta?.id) items.push({ ...meta, filesDir: path.join(dir, entry.name) });
     } catch {
       // ignore invalid entries
     }
@@ -1218,6 +1218,12 @@ export function detectActiveTemplateId(sourcePath, sourceText = '') {
       if (opts.includes('manuscript')) return 'acmart-manuscript';
       return 'acmart-sigconf';
     }
+    if (cls === 'revtex4-2') {
+      const options = opts.split(',').map(option => option.trim());
+      if (options.includes('sor') || options.includes('jor')) return 'revtex-sor';
+      if (options.includes('aip')) return 'revtex-aip';
+      return 'revtex-aps';
+    }
     if (cls === 'article') {
       if (bib.includes('medphy') || /\\captionv\b/.test(src)) return 'medphys-2021';
       if (bib.includes('plos')) return 'plos-one';
@@ -1227,7 +1233,7 @@ export function detectActiveTemplateId(sourcePath, sourceText = '') {
     }
     const match = TEMPLATES.find((t) => {
       const tM = /\\documentclass(?:\[([^\]]*)\])?\s*\{([^{}]+)\}/.exec(t.docclass || '');
-      return tM && tM[2].trim().toLowerCase() === cls;
+      return tM && tM[2].trim().toLowerCase() === cls && (cls !== 'article' || t.id === (detectDocumentColumns(src) === 2 ? 'article-2col' : 'article-1col'));
     });
     if (match) return match.id;
   }
@@ -1236,7 +1242,6 @@ export function detectActiveTemplateId(sourcePath, sourceText = '') {
 
 export function listTemplates(sourcePath, sourceText = '') {
   const customs = loadCustomTemplates(sourcePath);
-  for (const c of customs) customTemplates.set(c.id, c);
   const current = detectCurrentDocumentTemplate(sourcePath);
   const templates = [...(current ? [current] : []), ...customs, ...TEMPLATES];
   const detectedId = detectActiveTemplateId(sourcePath, sourceText);
@@ -1258,7 +1263,70 @@ export function listTemplates(sourcePath, sourceText = '') {
 export function findTemplateById(sourcePath, templateId) {
   const canonicalId = TEMPLATE_ID_ALIASES[templateId] || templateId;
   const all = listTemplates(sourcePath).templates;
-  return all.find((t) => t.id === canonicalId || t.id === templateId) || customTemplates.get(canonicalId) || customTemplates.get(templateId) || null;
+  return all.find((t) => t.id === canonicalId || t.id === templateId) || null;
+}
+
+const activeClassPattern = /^[ \t]*(\\documentclass(?:\s*\[[^\]]*\])?\s*\{[^{}]+\})/m;
+const documentClassName = line => /\{([^{}]+)\}\s*$/.exec(line || '')?.[1];
+
+function publisherStarter(template) {
+  const configured = process.env.MANUSCRIPT_TEMPLATE_DIR?.trim();
+  const roots = configured ? [path.resolve(configured)] : [
+    path.join(ROOT, 'latex-publisher-packages'),
+    path.join(ROOT, '..', 'output', '4writing-LaTeX-Pakete'),
+  ];
+  for (const root of roots) {
+    const file = assertPathWithin(root, path.join(root, template.sourceFile));
+    if (fs.existsSync(file)) return { file, templateDir: path.join(root, template.sourceFile.split('/')[0]) };
+  }
+  throw new Error('Das Originalpaket für ' + template.label + ' fehlt (' + template.sourceFile + '). MANUSCRIPT_TEMPLATE_DIR muss auf den entpackten Vorlagenordner zeigen.');
+}
+
+export function prepareNativeTemplate(sourcePath, sourceText, templateId = '') {
+  const text = String(sourceText || '');
+  const selected = templateId ? findTemplateById(sourcePath, templateId) : null;
+  if (templateId && !selected) throw new Error('Unbekannte LaTeX-Vorlage.');
+  const detected = findTemplateById(sourcePath, detectActiveTemplateId(sourcePath, text));
+  const template = selected?.current ? detected : selected || detected;
+  const engine = template?.nativeCompiler || (/\\usepackage(?:\[[^\]]*\])?\{fontspec\}/.test(text) ? 'xelatex' : 'pdflatex');
+  if (!template || template.current || (!template.sourceFile && !template.hasStarterDoc)) {
+    const activeClass = activeClassPattern.exec(text)?.[1];
+    if (!activeClass) throw new Error('Das Manuskript enthält keine aktive LaTeX-Dokumentklasse.');
+    let nativeText = selected && !selected.current && selected.docclass && selected.docclass !== activeClass
+      ? text.replace(activeClassPattern, (_match) => selected.docclass)
+      : text;
+    if (template?.origin === 'basis') nativeText = completeJournalBibliography(nativeText, template);
+    return { text: nativeText, engine, id: selected?.id || template?.id || '', label: selected?.label || template?.label || 'Aktuelle LaTeX-Vorlage', columns: detectDocumentColumns(nativeText), templateDir: template?.filesDir };
+  }
+  const { file, templateDir } = template.sourceFile ? publisherStarter(template) : {
+    file: assertPathWithin(template.filesDir, path.join(template.filesDir, template.starterTexFile)),
+    templateDir: template.filesDir,
+  };
+  const entryDir = path.relative(templateDir, path.dirname(file));
+  let nativeText = text;
+  const activeClass = activeClassPattern.exec(text)?.[1];
+  const prepared = /^% manuscript-native-template: ([^\r\n]+)$/m.exec(text)?.[1] === template.id &&
+    documentClassName(activeClass) === template.docclassName;
+  const mdpiWithJournal = template.id === 'mdpi' && documentClassName(activeClass) === template.docclassName &&
+    /^[ \t]*\\Title\s*\{/m.test(text);
+  const savedSelection = /^%\s*manuscript-template-id:\s*([^\r\n]+)/m.test(text);
+  if ((selected ? !selected.current : savedSelection) && !prepared && !mdpiWithJournal) {
+    let starter = fs.readFileSync(file, 'utf8');
+    const originalClass = activeClassPattern.exec(starter)?.[1];
+    if (!originalClass) throw new Error('Die Einstiegsdatei enthält keine aktive LaTeX-Dokumentklasse.');
+    if (template.docclass && originalClass !== template.docclass) starter = starter.replace(originalClass, () => template.docclass);
+    const starterHasTitle = /^[ \t]*\\(?:title|Title|icmltitle)\b/m.test(starter);
+    const customClass = template.origin === 'imported' && !starterHasTitle && /^[\w.-]+$/.test(template.docclassName)
+      ? path.join(templateDir, template.docclassName + '.cls') : '';
+    const articleBased = customClass && fs.existsSync(customClass) &&
+      /^[ \t]*\\LoadClass(?:\[[^\]]*\])?\{article\}/m.test(fs.readFileSync(customClass, 'utf8'));
+    nativeText = '% manuscript-native-template: ' + template.id + '\n% manuscript-template-id: ' + template.id + '\n' +
+      (articleBased ? composeImportedArticleSource(starter, text) : composeJournalSource(starter, text, template.id));
+    const classManagesBib = /^(?:sn-jnl|revtex4-2|Definitions\/mdpi|uai2026|achemso|colt2026|WileyNJDv5)$/i.test(template.docclassName) ||
+      template.id.startsWith('acl-');
+    if (!classManagesBib) nativeText = completeJournalBibliography(nativeText, articleBased ? { ...template, bibstyle: template.bibstyle || 'plain' } : template);
+  }
+  return { text: nativeText, templateDir, entryDir, engine, id: template.id, label: template.label, columns: template.columns || detectDocumentColumns(nativeText) };
 }
 
 function extractTemplateLayoutProfile(texts = [], docclassLine = '', docclassName = '') {
@@ -1367,12 +1435,19 @@ export function applyTemplate(sourcePath, text, templateId) {
     return { text: String(text || ''), copied: [], columns: tpl.columns || detectDocumentColumns(text), backup: hasBackup(sourcePath) };
   }
   const src = String(text || '');
+  const prepared = tpl.sourceFile || tpl.hasStarterDoc ? prepareNativeTemplate(sourcePath, src, tpl.id) : null;
 
   const bFile = backupFile(sourcePath);
   if (!fs.existsSync(bFile)) {
     fs.mkdirSync(path.dirname(bFile), { recursive: true });
     fs.writeFileSync(bFile, src, 'utf8');
   }
+
+  if (prepared) return {
+    text: prepared.text, copied: [], columns: prepared.columns, templateId: tpl.id, label: tpl.label,
+    verified: Boolean(tpl.verified), nativeCompileStatus: tpl.nativeCompileStatus,
+    nativeCompileNote: tpl.nativeCompileNote, backup: true,
+  };
 
   let next = src;
   // Remove previous manuscript-template-id marker if present
@@ -1588,14 +1663,14 @@ export async function importTemplateBundle(sourcePath, { filename, base64, publi
   let bibstyle = '';
   let starterTexFile = '';
   const inspectedTexts = [];
-  const allowedExts = new Set(['.cls', '.sty', '.bst', '.def', '.clo', '.cfg', '.fd', '.bbx', '.cbx', '.tex', '.bib', '.png', '.jpg', '.jpeg', '.pdf', '.eps']);
+  const allowedExts = new Set(['.cls', '.sty', '.bst', '.def', '.clo', '.cfg', '.fd', '.bbx', '.cbx', '.lbx', '.tex', '.bib', '.png', '.jpg', '.jpeg', '.pdf', '.eps', '.otf', '.ttf', '.rtx']);
 
   const inspectTex = (texStr, fileName) => {
     inspectedTexts.push(texStr.slice(0, 40000));
     const dm = /\\documentclass(?:\[[^\]]*\])?\s*\{([^{}]+)\}/.exec(texStr);
     if (dm) {
       // Prefer a starter .tex file that has \begin{document} over auxiliary snippets
-      if (!docclassLine || /\\begin\{document\}/.test(texStr)) {
+      if (!docclassLine || (!starterTexFile && /\\begin\{document\}/.test(texStr))) {
         docclassLine = dm[0];
         docclassName = dm[1].trim();
       }
@@ -1612,23 +1687,26 @@ export async function importTemplateBundle(sourcePath, { filename, base64, publi
     for (const [entryName, entry] of Object.entries(zip.files)) {
       if (entry.dir) continue;
       const cleanEntry = entryName.replace(/\\/g, '/').replace(/^\/+/, '');
-      if (!cleanEntry || cleanEntry.includes('..') || cleanEntry.startsWith('__MACOSX/')) continue;
+      if (!cleanEntry || cleanEntry.split('/').some(part => part.startsWith('.') || part === '__MACOSX')) continue;
       const entryExt = path.extname(cleanEntry).toLowerCase();
       if (!allowedExts.has(entryExt)) continue;
       const safeFileName = path.basename(cleanEntry);
       if (!safeFileName || safeFileName.startsWith('.')) continue;
-      const dest = assertPathWithin(tplDir, path.join(tplDir, safeFileName));
+      const dest = assertPathWithin(tplDir, path.join(tplDir, cleanEntry));
       const content = await entry.async('nodebuffer');
+      fs.mkdirSync(path.dirname(dest), { recursive: true });
       fs.writeFileSync(dest, content);
       fileCount++;
       if (entryExt === '.cls') {
-        docclassName = path.basename(safeFileName, '.cls');
-        if (!docclassLine) docclassLine = `\\documentclass{${docclassName}}`;
+        if (!docclassLine) {
+          docclassName = cleanEntry.slice(0, -4);
+          docclassLine = '\\documentclass{' + docclassName + '}';
+        }
         inspectedTexts.push(content.toString('utf8').slice(0, 40000));
       } else if (entryExt === '.sty') {
         inspectedTexts.push(content.toString('utf8').slice(0, 20000));
       } else if (entryExt === '.tex') {
-        inspectTex(content.toString('utf8'), safeFileName);
+        inspectTex(content.toString('utf8'), cleanEntry);
       } else if (entryExt === '.bst' && !bibstyle) {
         bibstyle = path.basename(safeFileName, '.bst');
       }
@@ -1672,7 +1750,6 @@ export async function importTemplateBundle(sourcePath, { filename, base64, publi
     filesCount: fileCount,
   };
   fs.writeFileSync(path.join(tplDir, 'template.json'), JSON.stringify(meta, null, 2), 'utf8');
-  customTemplates.set(id, meta);
   return {
     ok: true,
     id,
@@ -1697,12 +1774,7 @@ export function createProjectFromTemplate(sourcePath, templateId, title = '') {
   fs.mkdirSync(filesDir, { recursive: true });
 
   if (tpl.filesDir && fs.existsSync(tpl.filesDir)) {
-    for (const file of fs.readdirSync(tpl.filesDir)) {
-      if (file === 'template.json') continue;
-      const srcFile = path.join(tpl.filesDir, file);
-      if (!fs.statSync(srcFile).isFile()) continue;
-      fs.copyFileSync(srcFile, path.join(filesDir, file));
-    }
+    fs.cpSync(tpl.filesDir, filesDir, { recursive: true, filter: (file) => path.basename(file) !== 'template.json' });
   }
 
   const mainTexPath = path.join(filesDir, 'main.tex');
@@ -1712,7 +1784,8 @@ export function createProjectFromTemplate(sourcePath, templateId, title = '') {
     }
   } else {
     const starter = buildStarterTexFromTemplate(tpl, cleanTitle);
-    fs.writeFileSync(mainTexPath, starter, 'utf8');
+    const text = tpl.sourceFile ? prepareNativeTemplate(sourcePath, starter, tpl.id).text : starter;
+    fs.writeFileSync(mainTexPath, text, 'utf8');
   }
   if (!fs.existsSync(path.join(filesDir, 'references.bib'))) {
     fs.writeFileSync(path.join(filesDir, 'references.bib'), '', 'utf8');
@@ -1745,6 +1818,7 @@ export function createTemplatePreview(sourcePath, text, templateId, columnsOverr
   const pdfPath = path.join(PROJECTS_ROOT, projectKey(sourcePath), 'layout-preview', token, 'preview.pdf');
   const entry = {
     token,
+    project: projectKey(sourcePath),
     template: tpl.id,
     title: tpl.label,
     columns: cols,

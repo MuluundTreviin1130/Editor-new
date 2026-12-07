@@ -52,6 +52,14 @@ Die Liste hält Entscheidungen und offene Aufgaben für die Zusammenarbeit in Gi
 
 ## 6. Wissenschaftliche Qualität und Konsistenz – Vorschläge zur Diskussion
 
+### Roter Faden in der Einleitung
+
+- [ ] Eine eigene Einleitungsprüfung anbieten. Absatz für Absatz prüfen, ob der Text den Gegenstand und seine Relevanz einführt, den Forschungsstand einordnet und daraus eine konkrete Forschungslücke oder ein ungelöstes Problem ableitet.
+- [ ] Prüfen, ob Ziel und Forschungsfrage aus dieser Lücke folgen, klar eingegrenzt und mit der gewählten Methode beantwortbar sind. Bei passenden Arbeitsarten auch Hypothesen und erwarteten Erkenntnisbeitrag prüfen. Die Kriterien an Abschlussarbeit, Fachartikel oder Review anpassen.
+- [ ] Für jede Lücke, Wiederholung oder abrupte Überleitung die konkrete Textstelle, die fehlende Verbindung und eine umsetzbare Überarbeitung zeigen. Auch markieren, wenn die Einleitung einen Beitrag ankündigt, der in Methode, Ergebnissen oder Fazit nicht wieder aufgenommen wird.
+
+### Weitere Qualitätsprüfungen
+
 - [ ] Mit einem nachvollziehbaren Beleg- und Konsistenzcheck beginnen. Die vorhandenen Befunde zu Belegen, Zahlen, Abkürzungen und Querverweisen in einer priorisierten Prüfliste bündeln. Pro Befund beide Fundstellen oder die fehlende Quelle zeigen, mit Sprung ins Manuskript.
 - [ ] Harte Befunde wie einen kaputten Querverweis getrennt von Hinweisen zum Prüfen anzeigen. Bei widersprüchlichen Zahlen erst Einheiten, Bezugsgröße, Stichprobe und Szenario vergleichen. Beispiel: „27 % in den Ergebnissen, 31 % im Abstract, jeweils für Szenario A.“
 - [ ] Beleg-Audit ausbauen. Von der Aussage zur konkreten Publikation und zur Seite oder markierten Passage in der Leseliste springen. „Kein Beleg angegeben“, „Quelle vorhanden“ und „Aussage durch Fundstelle geprüft“ als unterschiedliche Zustände darstellen.
@@ -59,3 +67,9 @@ Die Liste hält Entscheidungen und offene Aufgaben für die Zusammenarbeit in Gi
 - [ ] KI-Tiefenprüfung als zweite Stufe anbieten. Jede Rückfrage mit einem Zitat aus dem Manuskript und einer konkreten Prüffrage begründen. Befunde bestätigbar, ausblendbar und nach einer Überarbeitung erneut prüfbar machen.
 
 **Vorschlag für die erste Ausbaustufe:** Zahlenkonsistenz und Beleg-Audit mit Fundstellen. An einem echten Manuskript gemeinsam prüfen, welche Hinweise eine Überarbeitung auslösen und welche als Fehlalarm ausgeblendet werden. Danach entscheiden, welche Methodikprofile zuerst gebraucht werden.
+
+## 7. Graphical Abstracts und schematische Grafiken
+
+- [ ] Einen Editor für Graphical Abstracts anbieten. Aus Forschungsfrage, Methode und belegtem Hauptergebnis einen bearbeitbaren visuellen Entwurf erzeugen. Das Layout auch manuell aus Vorlagen, eigenen Abbildungen und Textelementen zusammenstellen können.
+- [ ] Schematische Grafiken für Studienabläufe, Versuchsaufbauten, Systemgrenzen und methodische Workflows erstellen oder aus einer Beschreibung generieren. Beschriftungen, Pfeile, Legende und Gruppierung nachträglich bearbeiten können.
+- [ ] Zahlen und Aussagen im Entwurf mit Manuskriptstellen oder Quellen verknüpfen. Vor dem Export eine Vorschau in der Zielgröße des Journals zeigen. Grafiken im Manuskript einfügen und als SVG, PDF und PNG exportieren können.

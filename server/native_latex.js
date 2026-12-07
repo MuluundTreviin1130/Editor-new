@@ -1379,6 +1379,7 @@ export function adaptManuscriptForTemplate(rawTex, tpl, options = {}) {
       ...pkgLines,
       '\\makeatletter\\@ifundefined{description}{\\newenvironment{description}{\\begin{list}{}{\\labelwidth=0pt\\leftmargin=2em\\renewcommand{\\makelabel}[1]{\\textbf{##1}\\hfil}}}{\\end{list}}}{}\\makeatother',
       ...safeCustomDefs,
+      '\\providecommand{\\societylogo}{}',
       '',
       '\\begin{document}',
       '\\journaltitle{Journal Title}',

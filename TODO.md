@@ -8,6 +8,7 @@ Die Liste hält Entscheidungen und offene Aufgaben für die Zusammenarbeit in Gi
 - [ ] Zusätzlich ein realistisches Bestandsmanuskript und je eine typische Vorlage pro Verlag mit dessen vorgesehenem TeX-Engine prüfen. Automatisierte Ergebnisse sollen Vorlage, Engine, erste konkrete Fehlermeldung und den Status des PDF-Downloads zeigen.
 - [ ] Fehlende TeX-Pakete und Schriftdateien in der Laufzeitumgebung reproduzierbar installieren. Bei importierten Vorlagen fehlende Dateien vor dem Build melden und den Import vervollständigen lassen.
 - [ ] Für die ältere Society-of-Rheology-Vorlage den originalen Bibliografiestil `sornum4-2.bst` beschaffen oder die aktuelle offizielle Vorlage des Journal of Rheology prüfen. Erst nach einem Test mit Literaturverzeichnis als funktionsfähig markieren.
+- [ ] Bibliografiefehler bei erfolgreicher PDF-Erzeugung im Editor sichtbar machen. Mit dem Beispielmanuskript die betroffenen Konferenzberichte in Nature und die optionalen Felder in Wiley prüfen. Fehlende Angaben gezielt ergänzen, sobald sie aus der Quelle belegt sind.
 
 ## 2. Leseliste und Recherche
 

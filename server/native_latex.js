@@ -55,7 +55,11 @@ const TEMPLATE_ASSET_SPECS = {
   'acmart-manuscript': { requiredFiles: ['acmart.cls', 'ACM-Reference-Format.bst'], folderHints: ['ACM', 'acmart'] },
   'acmart-acmsmall': { requiredFiles: ['acmart.cls', 'ACM-Reference-Format.bst'], folderHints: ['ACM', 'acmart'] },
   'acmart-acmsmall-submission': { requiredFiles: ['acmart.cls', 'ACM-Reference-Format.bst'], folderHints: ['ACM', 'acmart'] },
-  'wiley-njd-v5': { requiredFiles: ['WileyNJDv5.cls', 'wileyNJD-AMA.bst'], folderHints: ['Wiley', 'wiley', 'WileyNJDv5'] },
+  'wiley-njd-v5': {
+    requiredFiles: ['WileyNJDv5.cls', 'wileyNJD-AMA.bst'],
+    folderHints: ['Wiley', 'wiley', 'WileyNJDv5'],
+    copyWholeSubdirs: ['Fonts'],
+  },
   'article-1col': { requiredFiles: ['article.cls', 'plainnat.bst'], folderHints: [] },
   'article-2col': { requiredFiles: ['article.cls', 'plainnat.bst'], folderHints: [] },
   scrartcl: { requiredFiles: ['scrartcl.cls', 'plainnat.bst'], folderHints: [] },
@@ -634,6 +638,17 @@ export function parseManuscriptStructure(rawTex) {
     customDefs,
   };
 }
+
+// AASTeX 7.0.2 preserves paragraph column commands while building alignments.
+// Apply the same compatibility fix to the older class implementations in generated previews.
+const legacyRevtexArrayPatch = String.raw`\usepackage{etoolbox}
+\makeatletter
+\patchcmd{\@mkpream@array@new}{\@mkpream@relax}{%
+  \def\@startpbox##1{\unexpanded\expandafter{\expandafter\@startpbox\expandafter{##1}}}%
+  \let\@endpbox\relax
+  \@mkpream@relax
+}{}{\PackageError{manuscript-editor}{Cannot apply table compatibility patch}{}}
+\makeatother`;
 
 // Promote wide tabularx / fixed-width tables to table* in 2-column classes so they don't clip into margins
 function promoteWideFloatsForTwoColumn(body, enable = true) {
@@ -1242,6 +1257,7 @@ export function adaptManuscriptForTemplate(rawTex, tpl, options = {}) {
     const tex = [
       tpl.docclass || '\\documentclass[aps,prl,reprint,groupedaddress]{revtex4-2}',
       `% manuscript-template-id: ${tpl.id}`,
+      legacyRevtexArrayPatch,
       '\\usepackage[utf8]{inputenc}',
       ...pkgLines,
       ...safeCustomDefs,
@@ -1330,6 +1346,7 @@ export function adaptManuscriptForTemplate(rawTex, tpl, options = {}) {
     const tex = [
       tpl.docclass || '\\documentclass[linenumbers,trackchanges]{aastex701}',
       `% manuscript-template-id: ${tpl.id}`,
+      ...(tpl.id === 'aastex-701' ? [legacyRevtexArrayPatch] : []),
       ...pkgLines,
       ...safeCustomDefs,
       '',
@@ -1420,7 +1437,7 @@ export function adaptManuscriptForTemplate(rawTex, tpl, options = {}) {
       : ['\\address[1]{Institution}'];
     const cor = parsed.authors.find((a) => a.isCorresponding) || parsed.authors[0];
 
-    const body = normalizeBibliographySection(parsed.bodyClean, tpl.bibstyle || 'wileyNJD-AMA');
+    const body = normalizeBibliographySection(parsed.bodyClean, '', { omitBibStyle: true });
     const tex = [
       tpl.docclass || '\\documentclass[AMA,Times1COL]{WileyNJDv5}',
       `% manuscript-template-id: ${tpl.id}`,
@@ -1535,7 +1552,9 @@ export function adaptManuscriptForTemplate(rawTex, tpl, options = {}) {
     extraStyleLines.push('\\usepackage{array}', '\\newcolumntype{X}{p{0.32\\textwidth}}');
   }
 
-  const body = normalizeBibliographySection(bodyRaw, tpl.bibstyle || 'plainnat');
+  const body = normalizeBibliographySection(bodyRaw, tpl.bibstyle || 'plainnat', {
+    omitBibStyle: family === 'acl' || family === 'colt',
+  });
 
   if (family === 'icml') {
     const shortTitle = parsed.title.length > 75 ? `${parsed.title.slice(0, 72)}...` : parsed.title;
@@ -1841,7 +1860,11 @@ export async function compileNativeTemplatePdf({
 
   fs.writeFileSync(texPath, finalTex, 'utf8');
 
-  const searchPaths = [buildDir, ...(assetInfo?.packageDirs || []), path.dirname(sourcePath), ''].join(path.delimiter);
+  // Wiley bundles listings.sty without its companion files. Use the complete
+  // TeX Live listings package so LaTeX does not mix incompatible versions.
+  const listings = template?.id === 'wiley-njd-v5' ? kpseFind('listings.sty') : '';
+  const preferredPackageDirs = listings ? [path.dirname(listings)] : [];
+  const searchPaths = [buildDir, ...preferredPackageDirs, ...(assetInfo?.packageDirs || []), path.dirname(sourcePath), ''].join(path.delimiter);
   const env = {
     ...process.env,
     TEXINPUTS: `${searchPaths}${process.env.TEXINPUTS ? `${path.delimiter}${process.env.TEXINPUTS}` : ''}`,
@@ -1878,6 +1901,11 @@ export async function compileNativeTemplatePdf({
       const bibRun = await runExec('biber', [jobName], buildDir, env, 45000);
       logs.push(`=== biber (exit=${bibRun.code}) ===\n${bibRun.output}`);
     } else if (/\\bibdata\{/.test(auxContent) && tools.bibtex) {
+      // Some classes write spaces after commas in citation lists that BibTeX rejects.
+      const bibtexAux = auxContent.replace(/^\\citation\{([^{}\r\n]*)\}/gm, (_line, keys) => {
+        return `\\citation{${keys.split(',').map((key) => key.trim()).join(',')}}`;
+      });
+      if (bibtexAux !== auxContent) fs.writeFileSync(auxPath, bibtexAux, 'utf8');
       const bibRun = await runExec('bibtex', [jobName], buildDir, env, 45000);
       logs.push(`=== bibtex (exit=${bibRun.code}) ===\n${bibRun.output}`);
       const blgPath = path.join(buildDir, `${jobName}.blg`);

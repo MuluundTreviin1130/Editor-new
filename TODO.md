@@ -22,7 +22,8 @@ Die Liste hält Entscheidungen und offene Aufgaben für die Zusammenarbeit in Gi
 
 - [x] Zwei kompakte Reiter einführen. **KI-Assistent** bündelt die proaktiven Hinweise und die Manuskriptanalyse. **Chat** enthält freie Eingabe, Gesprächsverlauf und Quellenbelege.
 - [ ] Im Assistenten kontextbezogene Aktionen für die aktuell markierte Passage anbieten.
-- [ ] Anbieterwahl und erweiterte Optionen im Menü unterbringen. Den verwendeten Kontext sichtbar machen und Vorschläge erst nach einer Aktion des Nutzers in den Text übernehmen.
+- [x] Modell, Kontext und eine einzige Schaltfläche „Verbinden“ im Kopf des KI-Bereichs anzeigen. Die Team-Reiter gehören in den Bereich für Zusammenarbeit.
+- [ ] Erweiterte Optionen bei Bedarf anbieten. Vorschläge erst nach einer Aktion der Nutzerin oder des Nutzers in den Text übernehmen.
 - [x] Beim Wechsel zwischen Reitern Eingaben und Verlauf erhalten und den Wechsel über die Tastatur unterstützen.
 - [x] Reiterwechsel, Tastaturbedienung und Erhalt des Entwurfs bei 768 und 1440 Pixeln Fensterbreite prüfen.
 
@@ -39,3 +40,13 @@ Die Liste hält Entscheidungen und offene Aufgaben für die Zusammenarbeit in Gi
 - [ ] Mit Jahresverlauf, Balkendiagrammen für Zeitschriften oder Themen, einer Länder-Weltkarte und einer Keyword-Übersicht beginnen. Zählregeln, Zeitraum, Datenquelle und fehlende Metadaten direkt an der Grafik ausweisen.
 - [ ] Interaktive Zitations-, Koautorenschafts- und Keyword-Ko-Okkurrenz-Netzwerke ergänzen. Cluster filterbar machen und beim Anklicken von Knoten oder Kanten die zugehörigen Publikationen anzeigen.
 - [ ] Diagramme als SVG und PDF sowie zugrunde liegende Daten als CSV exportieren. Ergebnisse aus einem gespeicherten Datenstand und denselben Filtern reproduzieren können.
+
+## 6. Wissenschaftliche Qualität und Konsistenz – Vorschläge zur Diskussion
+
+- [ ] Mit einem nachvollziehbaren Beleg- und Konsistenzcheck beginnen. Die vorhandenen Befunde zu Belegen, Zahlen, Abkürzungen und Querverweisen in einer priorisierten Prüfliste bündeln. Pro Befund beide Fundstellen oder die fehlende Quelle zeigen, mit Sprung ins Manuskript.
+- [ ] Harte Befunde wie einen kaputten Querverweis getrennt von Hinweisen zum Prüfen anzeigen. Bei widersprüchlichen Zahlen erst Einheiten, Bezugsgröße, Stichprobe und Szenario vergleichen. Beispiel: „27 % in den Ergebnissen, 31 % im Abstract, jeweils für Szenario A.“
+- [ ] Beleg-Audit ausbauen. Von der Aussage zur konkreten Publikation und zur Seite oder markierten Passage in der Leseliste springen. „Kein Beleg angegeben“, „Quelle vorhanden“ und „Aussage durch Fundstelle geprüft“ als unterschiedliche Zustände darstellen.
+- [ ] Methodikprofile für Bachelor-/Masterarbeit, empirischen Artikel und Literaturreview diskutieren. Gemeinsame Prüfungen beibehalten, profilspezifische Fragen ergänzen. Für ein Review etwa Auswahlkriterien und Screening, für eine empirische Arbeit Stichprobe, Datenbasis und Auswertung.
+- [ ] KI-Tiefenprüfung als zweite Stufe anbieten. Jede Rückfrage mit einem Zitat aus dem Manuskript und einer konkreten Prüffrage begründen. Befunde bestätigbar, ausblendbar und nach einer Überarbeitung erneut prüfbar machen.
+
+**Vorschlag für die erste Ausbaustufe:** Zahlenkonsistenz und Beleg-Audit mit Fundstellen. An einem echten Manuskript gemeinsam prüfen, welche Hinweise eine Überarbeitung auslösen und welche als Fehlalarm ausgeblendet werden. Danach entscheiden, welche Methodikprofile zuerst gebraucht werden.

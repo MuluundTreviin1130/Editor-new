@@ -3649,7 +3649,7 @@ async function loadModels(){
       localStorage.setItem('manuscript.centralAiModel',select.value);
       select.disabled=false;
     }else{
-      const opt=new Option('Kein Modell verbunden – „Verbindungen“ öffnen','');
+      const opt=new Option('Kein Modell verbunden','');
       opt.disabled=true;
       select.replaceChildren(opt);
       select.value='';

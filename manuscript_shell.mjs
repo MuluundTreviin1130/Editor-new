@@ -2142,6 +2142,7 @@ export function installShell(ctx){
     const drawerHead=el('div',{class:'side-drawer-head'});
     const drawerTitle=el('strong',{class:'side-drawer-title',text:'Kommentare'});
     const subTabsRow=el('div',{class:'side-subtabs',role:'tablist','aria-label':'Änderungen, Aufgaben und Team',hidden:true});
+    const aiSettings=el('div',{class:'side-ai-settings',role:'group','aria-label':'KI-Einstellungen',hidden:true});
     const body=el('div',{class:'side-body'});
     const names={outline:'Gliederung',notes:'Kommentare',tasks:'Aufgaben',talk:'Team',changes:'Änderungen',review:'Prüfung',chat:'KI'};
     const collabKeys=['changes','tasks','talk'];
@@ -2158,7 +2159,7 @@ export function installShell(ctx){
     }
     const closeBtn=el('button',{type:'button',id:'side-toggle',class:'side-close-btn',title:'Bereich schließen','aria-label':'Bereich schließen',onclick:()=>close()});
     closeBtn.innerHTML='<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg>';
-    drawerHead.append(drawerTitle,subTabsRow,closeBtn);
+    drawerHead.append(drawerTitle,subTabsRow,aiSettings,closeBtn);
     drawer.append(drawerHead,body);
 
     // Live Section Outline panel inside #side (works identically in Normal & Focus View)
@@ -2371,8 +2372,10 @@ export function installShell(ctx){
       aside.dataset.open=String(open);
       document.body.classList.toggle('side-is-closed',!open);
       const isCollab=collabKeys.includes(current);
-      drawerTitle.hidden=isCollab;
+      const isAi=current==='chat';
+      drawerTitle.hidden=isCollab||isAi;
       subTabsRow.hidden=!isCollab;
+      aiSettings.hidden=!isAi;
       if(!isCollab)drawerTitle.textContent=names[current]||'';
       for(const key of Object.keys(names)){
         bodies[key].hidden=key!==current;
@@ -2408,7 +2411,7 @@ export function installShell(ctx){
     editor?.addEventListener('input',()=>{if(open&&current==='outline')renderSideOutline();});
     document.addEventListener('manuscript-layout-rendered',()=>{if(open&&current==='outline')renderSideOutline();});
     paint();
-    return {show,close,toggle,bodies,badges,quickRail,qrFocusToggle,qrParaDimBtn,qrDesignBtn,get current(){return open?current:'';}};
+    return {show,close,toggle,bodies,badges,aiSettings,quickRail,qrFocusToggle,qrParaDimBtn,qrDesignBtn,get current(){return open?current:'';}};
   })();
 
   // Barrierearme HTML- & MathML-Ansicht (WCAG 2.2 AA alternative view next to PDF)
@@ -2444,59 +2447,36 @@ export function installShell(ctx){
 
   // KI-Chat: the existing chat moves into the panel; free and own services can be connected here.
   const chat=$('#ai-chat');
-  let catalog=[];
   let lastConnSnapshot=null;
-  const syncAiSidebarState=()=>{
-    const ready=catalog.filter(m=>m.ready);
-    const hasSelectOption=Boolean(document.querySelector('#ai-model option:not([disabled]):not([value=""])'));
-    const hasConnAi=Number(lastConnSnapshot?.connectedAiCount||0)>0||centralReadyModels.length>0||Boolean(window.manuscriptAiModel?.get?.());
-    const isConnected=ready.length>0||hasSelectOption||hasConnAi;
-    const callout=document.getElementById('ai-connect-callout');
-    if(callout)callout.hidden=isConnected;
-    updateStatusAiChip();
-  };
   const refreshModelsEverywhere=async()=>{
     try{
       await Promise.all([
         ctx.loadModels?.(),
         ctx.paintGitHub?.(),
       ]);
-      catalog=(await get('/authoring/capabilities')).models||[];
-    }catch{catalog=[];}
+    }catch{}
     await refreshConnectionsBadge();
     await refreshUploadsBadge();
-    syncAiSidebarState();
+    updateStatusAiChip();
   };
   if(chat){
     chat.hidden=false;side.bodies.chat.append(chat);
 
-    // Streamlined top bar: ONLY Model selector + Verbinden button
     const modelSel=$('#ai-model');
     const modelLabel=modelSel?.closest('label');
+    const ctxRow=$('#ai-context-row');
     const manageConnBtn=button('Verbinden',()=>openConnectionsHub('ai'),{id:'side-ai-conn-btn',title:'KI-Modelle verbinden oder wechseln'});
-    if(modelSel&&modelLabel){
-      const bar=el('div',{class:'ai-model-bar'},modelSel,manageConnBtn);
-      modelLabel.replaceWith(bar);
+    if(modelSel&&modelLabel&&ctxRow){
+      modelLabel.replaceChildren(el('span',{text:'Modell'}),modelSel);
+      side.aiSettings.append(modelLabel,manageConnBtn,ctxRow);
     }
 
-    // Hide legacy clutter rows so the chat panel stays focused: Model + Verbinden + Proactive Assistant + Chat
-    const ctxRow=$('#ai-context-row');
-    if(ctxRow)ctxRow.hidden=true;
-    const ctxSel=$('#ai-context-mode');
-    if(ctxSel)ctxSel.value='auto';
-    const crossWrap=$('#ai-cross-projects');
-    if(crossWrap)crossWrap.hidden=true;
     const privacyWrap=$('#ai-privacy-optin');
     if(privacyWrap)privacyWrap.hidden=true;
     const googleChkWrap=$('#ai-chat-google-search')?.closest('label');
     if(googleChkWrap)googleChkWrap.hidden=true;
     const statusButton=$('#ai-chat-status');
     if(statusButton)statusButton.hidden=true;
-
-    const callout=el('div',{id:'ai-connect-callout',class:'ai-connect-callout',hidden:true},
-      el('p',{text:'Noch kein KI-Modell aktiv. Klicke auf „Verbinden“, um ein Modell auszuwählen.'}),
-      button('Verbinden',()=>openConnectionsHub('ai'),{class:'primary'}));
-    $('#ai-model-note')?.after(callout);
 
     // Unified Proactive Assistant Strip (reads all editor features + optional deep AI analysis)
     const dismissedProactive=new Set();
@@ -2645,10 +2625,7 @@ export function installShell(ctx){
       await refreshModelsEverywhere();
       loadProactiveInsights(false);
     });
-    document.addEventListener('manuscript-models-loaded',event=>{
-      if(Array.isArray(event.detail?.models))catalog=event.detail.models;
-      syncAiSidebarState();
-    });
+    document.addEventListener('manuscript-models-loaded',updateStatusAiChip);
     setTimeout(()=>{
       refreshModelsEverywhere();
       loadProactiveInsights(false);
@@ -6658,7 +6635,7 @@ export function installShell(ctx){
       connCount.textContent=String(total);
       connDot.classList.toggle('on',total>0);
       connectionsTabBtn.classList.toggle('has-conn',total>0);
-      syncAiSidebarState();
+      updateStatusAiChip();
       return data;
     }catch{return null;}
   }

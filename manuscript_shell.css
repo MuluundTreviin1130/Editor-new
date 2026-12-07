@@ -701,16 +701,8 @@ body.shell[data-theme="warm-paper"] #central-ai-picker option,body.shell[data-th
 .ribbon-dd-menu button:disabled{opacity:.45;cursor:default}
 .ribbon-dd-menu button small{font-size:11px;color:var(--muted);font-weight:400}
 
-/* Clean streamlined AI sidebar */
-.ai-model-bar{display:flex;align-items:center;gap:6px;margin-bottom:6px}
-.ai-model-bar select{flex:1;min-width:0}
-.ai-model-bar button{flex:none;padding:5px 9px!important;font-size:12px}
-.ai-connect-callout{padding:10px 12px;margin:6px 0 10px;border:1px solid var(--line);border-radius:7px;background:var(--panel);font-size:12.5px;display:flex;flex-direction:column;gap:8px;color:var(--ink)}
-.ai-connect-callout p{margin:0;color:var(--muted);line-height:1.4}
-.ai-connect-callout button.primary,
 #side [data-side-panel="chat"] > button.primary,
 #connections-dialog button.primary{background:var(--accent)!important;color:var(--accent-ink)!important;border-color:var(--accent)!important;font-weight:600}
-.ai-connect-callout button.primary:hover,
 #side [data-side-panel="chat"] > button.primary:hover,
 #connections-dialog button.primary:hover{filter:brightness(1.06)}
 
@@ -3530,7 +3522,7 @@ body.shell.side-is-closed > #side[data-open="false"] .side-drawer{
   font-weight:600;
   color:var(--ink);
 }
-#side .side-subtabs{
+#side .side-subtabs:not([hidden]){
   display:flex;
   align-items:center;
   gap:2px;
@@ -4775,21 +4767,28 @@ dialog.ws-uploads-modal::backdrop{
   flex:1;
   min-height:0;
 }
-#side #ai-chat .ai-model-bar{
-  display:flex;
-  align-items:center;
-  gap:6px;
+#side .side-drawer-head:has(.side-ai-settings:not([hidden])){
+  align-items:flex-start;
 }
-#side #ai-chat .ai-model-bar select{
+#side .side-ai-settings:not([hidden]){
+  display:grid;
+  grid-template-columns:minmax(0,1fr) auto;
+  align-items:start;
   flex:1;
   min-width:0;
+  gap:4px 8px;
+}
+#side .side-ai-settings > label,
+#side .side-ai-settings #ai-context-row{
+  display:grid;
+  grid-template-columns:4em minmax(0,1fr);
+  align-items:center;
+  gap:6px;
+  margin:0;
   font-size:12px;
 }
-#side #ai-chat .ai-model-bar button{
-  flex:none;
-  padding:5px 10px;
-  font-size:12px;
-}
+#side .side-ai-settings #ai-context-row{grid-column:1/-1}
+#side .side-ai-settings select{width:100%;min-width:0;font-size:12px}
 #side #ai-model-note:empty{display:none}
 #side #ai-model-note{
   margin:0;

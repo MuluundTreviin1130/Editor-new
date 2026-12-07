@@ -1644,12 +1644,17 @@ export function initWorkspaceSuite({
       btn('Autorenprofil & ORCID', () => dialogs?.people?.(), { class: 'ws-rail-item' })
     );
 
+    const langBtn = document.getElementById('top-lang-btn') || window.manuscriptTopLangBtn;
+    if (langBtn) {
+      langBtn.className = 'ws-rail-item rail-lang-btn';
+    }
     const toolsSection = el(
       'div',
       { class: 'ws-rail-section', id: 'ws-rail-settings' },
       el('div', { class: 'ws-rail-label', text: 'Einstellungen & Design' }),
       btn('Design', () => openAppearanceModal('design'), { class: 'ws-rail-item', id: 'rail-design-btn' }),
       btn('Allgemeine Einstellungen', () => openGeneralSettingsModal(), { class: 'ws-rail-item', id: 'rail-general-settings-btn' }),
+      ...(langBtn ? [langBtn] : []),
       btn('Datenschutz', () => openPrivacyModal(), { class: 'ws-rail-item', id: 'rail-privacy-btn' })
     );
 
@@ -1657,7 +1662,7 @@ export function initWorkspaceSuite({
       'div',
       { class: 'ws-rail-section', id: 'ws-rail-help' },
       el('div', { class: 'ws-rail-label', text: 'Hilfe & Einführung' }),
-      btn('Hilfe & Guide (Video + KI)', () => openHelpGuideModal('tour'), { class: 'ws-rail-item', id: 'rail-help-guide-btn' })
+      btn('Hilfe & Guide', () => openHelpGuideModal('tour'), { class: 'ws-rail-item', id: 'rail-help-guide-btn' })
     );
 
     billingFooterPlan = el('span', { class: 'ws-plan-name', text: 'Free' });
@@ -1666,15 +1671,10 @@ export function initWorkspaceSuite({
     const planFooter = el(
       'div',
       { class: 'ws-rail-billing', id: 'ws-rail-billing' },
-      el('div', { class: 'ws-rail-label', text: 'Tarife & Preise' }),
-      el('div', { class: 'ws-rail-billing-card' },
-        el('div', { class: 'ws-rail-billing-top' }, billingFooterPlan, billingFooterCredits),
-        el('div', { class: 'ws-rail-billing-sub', text: 'BYOK & Ollama: 0 Credits' })
-      ),
+      el('div', { class: 'ws-rail-billing-meta' }, billingFooterPlan, el('span', { class: 'ws-plan-dot', text: '·' }), billingFooterCredits),
       el('div', { class: 'ws-rail-billing-links' },
         btn('Tarife & Pakete', () => openPricingModal('plans'), { class: 'ws-rail-item', id: 'open-pricing-btn' }),
-        btn('Pay-as-you-go Credits', () => openPricingModal('packs'), { class: 'ws-rail-item' }),
-        btn('Verbrauch & Kostenmatrix', () => openPricingModal('costs'), { class: 'ws-rail-item' })
+        btn('Credits & Verbrauch', () => openPricingModal('costs'), { class: 'ws-rail-item' })
       )
     );
 
@@ -1893,98 +1893,105 @@ export function initWorkspaceSuite({
         tab: null,
         openRail: true,
         title: 'Projekt- & Navigationsleiste',
-        text: 'Am linken Rand verwaltest du alle deine Manuskripte, dein Autorenprofil, das Design, den Datenschutz und die Hilfe.',
-        details: 'Die Leiste blendet sich bei Bedarf sanft ein, damit dein Text im Mittelpunkt bleibt. Per Rechtsklick kannst du sie jederzeit dauerhaft anheften.',
-        shortcut: 'Maus an den linken Rand · Rechtsklick zum Anheften',
+        text: 'Am linken Rand verwaltest du alle deine Manuskripte, dein Autorenprofil, Design, Sprache, Datenschutz und Hilfe.',
+        details: 'Die Leiste lässt sich jederzeit bewusst über den Menü-Schalter links oben ein- und ausblenden, damit dein Text im Mittelpunkt bleibt.',
+        shortcut: 'Oben links: ☰ Seitenleiste ein-/ausblenden',
       },
       {
         selector: '#title-row .editor-mode',
-        tab: 'Start',
-        title: 'Vier Arbeitsbereiche: Word, LaTeX, Review & SI',
-        text: 'Wechsle mit einem Klick zwischen gewohnter Word-Ansicht, LaTeX-Quelltext, Peer-Review-Studio und eigenem Supplementary-Information-Bereich.',
-        details: 'Alle Ansichten bleiben automatisch synchron. Im SI-Bereich pflegst du zusätzliche Abbildungen und Tabellen (S1, S2 …) sauber getrennt vom Hauptmanuskript.',
-        shortcut: 'Oben links: LaTeX · Word · Review · SI',
+        tab: 'Format',
+        title: 'Word-Ansicht, LaTeX-Quelltext & Datei-Menü',
+        text: 'Wechsle mit einem Klick zwischen gewohnter Word-Ansicht und LaTeX-Quelltext. Über „Datei ▾“ erreichst du Export, Einreichen, Cloud-Sync und Snapshots.',
+        details: 'Alle Ansichten bleiben automatisch synchron. Im Reiter „Layout“ findest du Verlagsvorlagen, Seitenlayout und den SI-Bereich.',
+        shortcut: 'Kopfzeile: Datei ▾ · Word | LaTeX · 🔍 Suchen',
       },
       {
-        selector: '#central-ai-picker',
-        tab: 'Start',
+        selector: '#status-ai-chip',
+        tab: 'Format',
         title: 'Zentrale KI-Modellauswahl',
         text: 'Wähle hier einmal dein bevorzugtes Sprachmodell — alle KI-Funktionen in 4writing nutzen diese Auswahl automatisch.',
         details: 'Ob Stil-Überarbeitung, Faktenabgleich, Tiefenprüfung, Reviewer-#2-Simulation oder Einreichungspaket: Du musst das Modell nirgends doppelt einstellen.',
-        shortcut: 'Oben in der Menüleiste: KI-Modell',
+        shortcut: 'Unten in der Statusleiste: KI-Modell',
       },
       {
         selector: '#ribbon',
-        tab: 'Start',
-        title: 'Formatierung, Suchen & Ersetzen & Sprachdiktat',
-        text: 'Im Start-Reiter stehen dir klassische Textformatierungen, „Suchen & Ersetzen“ und ein direktes Sprachdiktat am Cursor bereit.',
-        details: 'Alle Werkzeuge sind übersichtlich nach Aufgaben gruppiert: Start, Einfügen (inkl. Kommentare, KI-Textentwurf & Übersetzen), Referenzen, Überprüfen, Layout und Ansicht.',
-        shortcut: 'Strg+F (Suchen) · Strg+H (Ersetzen) · Strg+G (Gehe zu)',
+        tab: 'Format',
+        revealRibbon: true,
+        title: 'Schwebendes Menüband & 5 klare Reiter',
+        text: 'Das Menüband bleibt per Standard ausgeblendet, öffnet sich sanft beim Überfahren eines Reiters und lässt sich rechts per Pin dauerhaft anheften.',
+        details: 'Alle Werkzeuge sind logisch auf fünf Reiter verteilt: Format, Einfügen (inkl. Diktat & KI-Text), Quellen, Prüfen (inkl. Einreichen) und Layout.',
+        shortcut: 'Hover über Reiter · 📌 Anheften · Strg+F (Suchen)',
       },
       {
         selector: '#side',
-        tab: 'Überprüfen',
+        tab: 'Prüfen',
         openSide: 'review',
-        title: 'Schreibprüfung, Wörterbuch & Wissenschafts-QA',
-        text: 'Prüfe Rechtschreibung, Grammatik, Stil, Klarheit und Konsistenz nach Kategorien gefiltert — inklusive US-/UK-Englisch-Angleichung und projektübergreifendem Wörterbuch.',
-        details: 'Ein Klick auf „Zeigen“ springt zuverlässig zur Textstelle. Die Wissenschaftliche Qualitäts- & Konsistenzprüfung auditiert zusätzlich Strenge, Belege, Kennzahlen und Roten Faden.',
-        shortcut: 'Überprüfen → Schreibprüfung · Wissenschafts-QA',
+        title: 'Rechte Schnellleiste, Schreibprüfung & Wissenschafts-QA',
+        text: 'Über die schlanke rechte Schnellleiste öffnest du jederzeit Gliederung, Kommentare, Änderungen/Aufgaben, Schreibprüfung, KI-Chat oder die Fokus-Ansicht.',
+        details: 'Ein Klick auf „Zeigen“ springt zuverlässig zur Textstelle. Die Wissenschaftliche Qualitäts- & Konsistenzprüfung auditiert zusätzlich Strenge, Belege und Roten Faden.',
+        shortcut: 'Rechts: Schnellleiste · Prüfen → Schreibprüfung',
       },
       {
         selector: '#ribbon',
-        tab: 'Überprüfen',
+        tab: 'Prüfen',
+        revealRibbon: true,
         title: 'Stelle prüfen vs. Stil überarbeiten',
         text: 'Zwei klar getrennte Werkzeuge für jede Textstelle: „Stelle prüfen“ gleicht Fakten und Quellen gegen dein Literaturverzeichnis und OpenAlex ab.',
         details: '„Stil überarbeiten“ schlägt dir direkt anwendbare, sauber lesbare Formulierungsvarianten vor — ohne technische Rohzeichen im Vorschlag.',
-        shortcut: 'Text markieren → Überprüfen → Stelle prüfen / Stil überarbeiten',
+        shortcut: 'Text markieren → Prüfen → Stelle prüfen / Stil überarbeiten',
       },
       {
         selector: '#ribbon-preflight-btn',
-        tab: 'Einreichen',
+        tab: 'Prüfen',
+        revealRibbon: true,
         title: 'Einreichungs-Check & 29 offizielle Richtlinien',
         text: 'Prüfe dein Manuskript vor der Einreichung gegen 29 offizielle Verlags- und Konferenzprofile (IEEE, Elsevier, Springer Nature, PLOS, ACM, ACL u. a.) sowie dein eigenes GitHub-Richtlinien-Repo.',
         details: 'Technik, Pflichtabschnitte, direkt lesbare Autorenrichtlinien & LaTeX-Hinweise, Code-Abgleich und Keywords sind an einem Ort vereint.',
-        shortcut: 'Einreichen → Einreichungs-Check',
+        shortcut: 'Prüfen → Einreichungs-Check · Datei ▾ → Einreichen & Export',
       },
       {
         selector: '#ai-detect-btn',
-        tab: 'Überprüfen',
+        tab: 'Prüfen',
+        revealRibbon: true,
         title: 'IdeaLens KI-Detektor & Plagiatscheck',
         text: 'Prüfe deinen Text transparent auf sprachliche KI-Auffälligkeiten und Eigenständigkeit der Argumentationsstruktur sowie auf Textähnlichkeiten.',
         details: 'Unter „Einfügen → Bausteine“ fügst du zudem das passende AI Declaration Statement deines Zielverlags direkt neben der Danksagung ein.',
-        shortcut: 'Überprüfen → IdeaLens KI-Detektor / Plagiatscheck',
+        shortcut: 'Prüfen → IdeaLens KI-Detektor / Plagiatscheck',
       },
       {
         selector: '#ribbon-subkit-btn',
-        tab: 'Überprüfen',
+        tab: 'Prüfen',
+        revealRibbon: true,
         title: 'Einreichungspaket & Reviewer-#2-Simulator',
         text: 'Stelle dein komplettes Einreichungspaket mit einem Klick zusammen: KI-Titelvorschläge, Abstract, 85-Zeichen-Highlights, Cover Letter, Erklärungen, Abbildungs-Manifest, SI und Gutachtervorschläge.',
         details: 'Vor dem Versand deckt der Reviewer-#2-Simulator mit deinem gewählten KI-Modell typische Ablehnungsgründe auf — inklusive Direkt-Sprung zur Textstelle.',
-        shortcut: 'Überprüfen → Einreichungspaket / Reviewer-#2-Simulator',
+        shortcut: 'Prüfen → Einreichungspaket / Reviewer-#2-Simulator',
       },
       {
         selector: '#web-research-btn',
-        tab: 'Referenzen',
+        tab: 'Quellen',
+        revealRibbon: true,
         title: 'Literatursuche & korrekte Zitierstile',
         text: 'Durchsuche 10 kostenlose Wissenschaftsdatenbanken (OpenAlex, Crossref, IEEE Xplore, ScienceDirect, Springer, arXiv u. a.) und übernimm Quellen direkt ins Literaturverzeichnis.',
         details: 'Wechsle jederzeit sauber zwischen IEEE, Harvard, APA 7, Chicago und Vancouver — alle Zitate und Umlaute werden exakt dargestellt.',
-        shortcut: 'Referenzen → Literatur suchen · Zitierstil',
+        shortcut: 'Quellen → Literatur suchen · Zitierstil',
       },
       {
         selector: '#connections-tab-btn',
-        tab: 'Start',
+        tab: 'Format',
         title: 'Verbindungen: KI, Literaturdatenbanken, GitHub & Zenodo',
         text: 'Verbinde hier dein KI-Modell, Zotero, deine Cloud-Speicher sowie gleichwertig GitHub und Zenodo (inklusive DOI-Reservierung für Manuskripte und Daten).',
         details: 'Alle kostenlosen Literaturdatenbanken stehen im eigenen Reiter „Literaturdatenbanken“ dauerhaft ohne Zugangsdaten bereit.',
-        shortcut: 'Oben: Verbindungen',
+        shortcut: 'Reiterleiste rechts: Verbindungen',
       },
       {
         selector: '#top-lang-btn',
-        tab: 'Start',
-        title: '41 Weltsprachen, Datenschutz & Lesemodus',
+        tab: 'Format',
+        openRail: true,
+        title: '41 Weltsprachen, Datenschutz & Fokus-Ansicht',
         text: 'Schalte die gesamte Benutzeroberfläche jederzeit auf 41 Sprachen um — dein Manuskripttext bleibt dabei unverändert.',
-        details: 'Im Datenschutz-Center siehst du transparent, was lokal bleibt. Und unter „Ansicht → Lesemodus“ korrigierst du ganz ohne Ablenkung.',
-        shortcut: 'Oben rechts: Sprachauswahl · Ansicht → Lesemodus',
+        details: 'Im Datenschutz-Center siehst du transparent, was lokal bleibt. Und rechts in der Schnellleiste wechselst du in die dunkle Fokus-Ansicht mit Absatz-Betonung.',
+        shortcut: 'Links: Einstellungen → Sprache · Rechts: Fokus-Ansicht',
       },
     ];
 
@@ -2037,7 +2044,7 @@ export function initWorkspaceSuite({
 
     const cleanup = () => {
       document.removeEventListener('keydown', onKeyDown);
-      document.body.classList.remove('rail-hover-open');
+      document.body.classList.remove('rail-hover-open', 'ribbon-hover-open');
       document.querySelectorAll('.ws-tour-spotlight, .ws-tour-spotlight-target').forEach((n) => {
         n.classList.remove('ws-tour-spotlight', 'ws-tour-spotlight-target');
       });
@@ -2054,8 +2061,11 @@ export function initWorkspaceSuite({
       });
       const st = steps[idx];
       if (st.tab) window.manuscriptShell?.openTab?.(st.tab);
-      if (st.openRail) document.body.classList.add('rail-hover-open');
-      else document.body.classList.remove('rail-hover-open');
+      document.body.classList.toggle('ribbon-hover-open', Boolean(st.revealRibbon));
+      if (st.openRail) {
+        document.body.classList.remove('rail-collapsed');
+        document.getElementById('left-rail-toggle')?.setAttribute('aria-expanded', 'true');
+      }
       if (st.openSide) side?.show?.(st.openSide);
 
       setTimeout(() => {

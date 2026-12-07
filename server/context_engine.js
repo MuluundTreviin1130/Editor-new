@@ -401,7 +401,7 @@ export function resolveManuscriptContext({
     optInBlocks.push(`### Ausgewählte Team-Kommentare\n${String(commentsText).trim().slice(0, 3000)}`);
   }
   if (includeAttachments && String(attachmentsText || '').trim()) {
-    optInBlocks.push(`### Ausgewählte Anhänge\n${String(attachmentsText).trim().slice(0, 3000)}`);
+    optInBlocks.push(`### Ausgewählte Anhänge & Projekt-Materialien\n${String(attachmentsText).trim().slice(0, 12000)}`);
   }
   if (includeReviewerNotes && String(reviewerNoteText || '').trim()) {
     optInBlocks.push(`### Aktiver Gutachterpunkt\n${String(reviewerNoteText).trim().slice(0, 3500)}`);

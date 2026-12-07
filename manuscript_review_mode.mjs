@@ -51,38 +51,25 @@ export function initReviewMode({
   if (mainEl) mainEl.after(studioRoot);
   else document.body.append(studioRoot);
 
-  // Add third button "Review" to top mode switcher (.editor-mode)
+  // Review Studio is launched from the dedicated "Review" top ribbon tab (keeps LaTeX | Word header clean)
   const modeNav = document.querySelector('.editor-mode');
-  const reviewModeBtn = el('button', {
-    type: 'button',
-    id: 'mode-review-btn',
-    class: 'mode-review-btn',
-    'data-i18n': 'mode_peer_review',
-    text: t('mode_peer_review', 'Review'),
-    'aria-pressed': 'false',
-    title: 'Eigenständiger Peer-Review- & Revisions-Modus (Punkt-für-Punkt, Diff & Response Letter)',
-  });
-  if (modeNav && !document.getElementById('mode-review-btn')) {
-    modeNav.after(reviewModeBtn);
-  }
 
   function setReviewModeActive(nextActive) {
     active = Boolean(nextActive);
     document.body.classList.toggle('mode-review', active);
     studioRoot.hidden = !active;
-    reviewModeBtn.setAttribute('aria-pressed', String(active));
-    reviewModeBtn.setAttribute('aria-current', active ? 'page' : 'false');
+    const ribbonBtn = document.getElementById('ribbon-review-studio-btn');
+    ribbonBtn?.setAttribute('aria-pressed', String(active));
     if (active) {
       loadRoundsAndRender();
     }
   }
+  window.manuscriptSetReviewMode = setReviewModeActive;
 
-  reviewModeBtn.addEventListener('click', () => setReviewModeActive(!active));
-
-  // If user clicks LaTeX or Word links inside .editor-mode while in Review mode, exit Review mode cleanly
+  // If user clicks LaTeX or Word inside .editor-mode while in Review mode, exit Review mode cleanly
   modeNav?.addEventListener('click', (e) => {
     const clicked = e.target.closest('a, span, button');
-    if (clicked && clicked !== reviewModeBtn && active) {
+    if (clicked && active) {
       e.preventDefault();
       setReviewModeActive(false);
     }

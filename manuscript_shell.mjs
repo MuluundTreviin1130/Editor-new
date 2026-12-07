@@ -42,7 +42,8 @@ export async function get(path){
 
 export function installShell(ctx){
   const {editor,shared,hint}=ctx;
-  document.head.append(el('link',{rel:'stylesheet',href:'/writing/shell.css'}));
+  const cssVer=window.__ASSET_V__||Date.now();
+  document.head.append(el('link',{rel:'stylesheet',href:'/writing/shell.css?v='+encodeURIComponent(String(cssVer))}));
   document.body.classList.add('shell');
   const wordMode=()=>Boolean(shared?.active);
   // Put text into the manuscript: through the Word view when it is open, otherwise into the LaTeX box.
@@ -64,13 +65,15 @@ export function installShell(ctx){
   };
   const api={...ctx,setSource,reveal,wordMode};
 
-  // ------------------------------------------------------------ header
+  // ------------------------------------------------------------ header (calm reductive chrome)
   const header=$('body > header');
   const titleRow=el('div',{id:'title-row'}),tabRow=el('div',{id:'tab-row',role:'tablist','aria-label':'Werkzeuge'}),ribbon=el('div',{id:'ribbon',role:'toolbar'});
   const saveChip=el('span',{id:'save-chip',role:'status'});
   const railRestoreBtn=button('☰ Leiste & Design',()=>{window.manuscriptOpenAppearance?.();},{id:'rail-restore-btn',class:'rail-restore-btn',title:'Seitenleiste & Design-Einstellungen öffnen',hidden:true});
-  const topLangBtn=button('🇩🇪 Deutsch',()=>openLanguagePicker(topLangBtn),{id:'top-lang-btn',class:'top-lang-btn',title:'Sprache wählen','aria-label':'Sprache wählen'});
-  titleRow.append(railRestoreBtn,$('.document'),saveChip,topLangBtn,$('.editor-mode'));
+  // Language button stays mounted with #top-lang-btn so i18n.mjs syncs it automatically; placed inside left sidebar Settings
+  const topLangBtn=button('Deutsch',()=>openLanguagePicker(topLangBtn),{id:'top-lang-btn',class:'ws-rail-item rail-lang-btn',title:'Oberflächensprache wählen','aria-label':'Sprache wählen'});
+  window.manuscriptTopLangBtn=topLangBtn;
+
   const take=(selector,label,title)=>{
     const node=typeof selector==='string'?$(selector):selector;
     if(!node)return null;
@@ -84,9 +87,18 @@ export function installShell(ctx){
     row.append(...items.filter(Boolean));
     return row.childElementCount?el('div',{class:'group'},row,el('div',{class:'name',text:name})):null;
   };
-  const undoButton=button('↶',()=>shared.undo(),{title:'Rückgängig (Strg+Z)','aria-label':'Rückgängig'});
-  const redoButton=button('↷',()=>shared.redo(),{title:'Wiederholen (Strg+Y)','aria-label':'Wiederholen'});
+  const undoButton=el('button',{type:'button',id:'header-undo-btn',class:'chrome-icon-btn',title:'Rückgängig (Strg+Z)','aria-label':'Rückgängig',onclick:()=>shared.undo()});
+  undoButton.innerHTML='<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 6.5H10a3.5 3.5 0 1 1 0 7H7"/><path d="M6.8 4L4.2 6.5 6.8 9"/></svg>';
+  const redoButton=el('button',{type:'button',id:'header-redo-btn',class:'chrome-icon-btn',title:'Wiederholen (Strg+Y)','aria-label':'Wiederholen',onclick:()=>shared.redo()});
+  redoButton.innerHTML='<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11.5 6.5H6a3.5 3.5 0 1 0 0 7h3"/><path d="M9.2 4l2.6 2.5-2.6 2.5"/></svg>';
+  const headerFindBtn=el('button',{type:'button',id:'find-open',class:'chrome-icon-btn','data-i18n-title':'btn_find_replace',title:'Suchen & Ersetzen (Strg+F / Strg+H)','aria-label':'Suchen und Ersetzen',onclick:()=>find.open('find')});
+  headerFindBtn.innerHTML='<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="7.2" cy="7.2" r="4.5"/><path d="M10.8 10.8L14 14"/></svg>';
+
+  const leftRailToggleBtn=el('button',{type:'button',id:'left-rail-toggle',class:'chrome-icon-btn',title:'Linke Seitenleiste ein-/ausblenden','aria-label':'Linke Seitenleiste ein- oder ausblenden','aria-expanded':'true'});
+  leftRailToggleBtn.innerHTML='<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="2.5" width="12" height="11" rx="1.8"/><path d="M6 2.5v11"/></svg>';
+
   const zoomValue=el('span',{class:'zoom-value',text:'100 %'});
+  const statusZoomValue=el('span',{class:'status-zoom-val',text:'100 %'});
   let zoom=Number(localStorage.getItem('shell-zoom'))||1;
   let pdfZoom=Number(localStorage.getItem('shell-pdf-zoom'))||zoom;
   const syncPdfZoomUi=()=>{
@@ -103,26 +115,46 @@ export function installShell(ctx){
     zoom=Math.max(.6,Math.min(2,Math.round(value*10)/10));
     localStorage.setItem('shell-zoom',String(zoom));
     document.documentElement.style.setProperty('--zoom',String(zoom));
-    zoomValue.textContent=Math.round(zoom*100)+' %';
+    const pct=Math.round(zoom*100)+' %';
+    zoomValue.textContent=pct;
+    statusZoomValue.textContent=pct;
     setPdfZoom(zoom);
   };
   setZoom(zoom);
   const main=$('body > main');
-  const paneButton=(text,mode,title)=>button(text,()=>{
-    main.classList.toggle('only-editor',mode==='text');main.classList.toggle('only-preview',mode==='pdf');
-    for(const node of paneButtons)node.setAttribute('aria-pressed',String(node===paneButtons[['text','both','pdf'].indexOf(mode)]));
-  },{title});
-  const paneButtons=[paneButton('Nur Text','text','PDF ausblenden'),paneButton('Text und PDF','both','Text links, PDF rechts'),paneButton('Nur PDF','pdf','Text ausblenden')];
+  let activePaneMode='both';
+  const statusPaneBtns=[];
+  const paneButtons=[];
+  const setPaneMode=mode=>{
+    activePaneMode=mode;
+    main.classList.toggle('only-editor',mode==='text');
+    main.classList.toggle('only-preview',mode==='pdf');
+    const idx=['text','both','pdf'].indexOf(mode);
+    paneButtons.forEach((node,i)=>node.setAttribute('aria-pressed',String(i===idx)));
+    statusPaneBtns.forEach((node,i)=>node.setAttribute('aria-pressed',String(i===idx)));
+  };
+  const paneButton=(text,mode,title)=>button(text,()=>setPaneMode(mode),{title});
+  paneButtons.push(
+    paneButton('Nur Text','text','PDF ausblenden'),
+    paneButton('Text & PDF','both','Text links, PDF rechts'),
+    paneButton('Nur PDF','pdf','Text ausblenden')
+  );
+  for(const [lbl,mode,ttl] of [['Text','text','Nur Text anzeigen'],['Split','both','Text und PDF nebeneinander'],['PDF','pdf','Nur PDF anzeigen']]){
+    const b=el('button',{type:'button',class:'status-pane-btn',text:lbl,title:ttl,'aria-pressed':String(mode==='both'),onclick:()=>setPaneMode(mode)});
+    statusPaneBtns.push(b);
+  }
   paneButtons[1].setAttribute('aria-pressed','true');
   const dialogs=installDialogs(api);
   const citeLabel=$('#cite-style')?.closest('label');
   const trackButton=take('#track-toggle','Änderungen verfolgen','Ab jetzt jede Änderung festhalten');
   let activeRibbonMenu=null;
+  let onRibbonMenuClosed=null;
   const closeRibbonMenu=()=>{
     if(!activeRibbonMenu)return;
     activeRibbonMenu.menu.remove();
     activeRibbonMenu.trigger.setAttribute('aria-expanded','false');
     activeRibbonMenu=null;
+    onRibbonMenuClosed?.();
   };
   document.addEventListener('pointerdown',e=>{
     if(activeRibbonMenu&&!activeRibbonMenu.menu.contains(e.target)&&!activeRibbonMenu.trigger.contains(e.target))closeRibbonMenu();
@@ -139,15 +171,21 @@ export function installShell(ctx){
       event.stopPropagation();
       if(activeRibbonMenu?.trigger===trigger){closeRibbonMenu();return;}
       closeRibbonMenu();
-      const menu=el('div',{class:'ribbon-dd-menu'+(opts.swatchGrid?' swatch-menu':''),role:'menu'});
-      for(const item of entries){
-        const disabled=Boolean(item.wordOnly&&!wordMode());
+      const resolvedEntries=typeof entries==='function'?entries():entries;
+      const menu=el('div',{class:'ribbon-dd-menu'+(opts.swatchGrid?' swatch-menu':'')+(opts.menuClass?' '+opts.menuClass:''),role:'menu'});
+      for(const item of resolvedEntries){
+        if(!item)continue;
+        if(item.sep){menu.append(el('hr',{class:'word-menu-sep'}));continue;}
+        if(item.heading){menu.append(el('div',{class:'dd-menu-heading',text:item.heading}));continue;}
+        const disabled=Boolean(item.disabled||(item.wordOnly&&!wordMode()));
         const btn=el('button',{type:'button',role:'menuitem',disabled});
         if(item.swatch){
           const sw=el('span',{class:'word-swatch',style:`background:${item.swatch==='none'?'transparent':item.swatch}`});
           if(item.swatch==='none')sw.classList.add('swatch-none');
           const row=el('span',{class:'dd-item-row'},sw,el('span',{text:item.label}));
           btn.append(row);
+        }else if(item.shortcut){
+          btn.append(el('span',{class:'dd-item-line'},el('span',{text:item.label}),el('kbd',{class:'dd-kbd',text:item.shortcut})));
         }else{
           btn.append(el('span',{text:item.label}));
         }
@@ -390,33 +428,98 @@ export function installShell(ctx){
     return el('div',{class:'group'},box,el('div',{class:'name',text:name}));
   };
 
-  // Keep existing #word-list-kind and [data-word-list] mounted in hidden bridge so list button clicks work seamlessly
+  // Keep legacy command-bar buttons mounted in a hidden bridge so existing programmatic clicks stay 100% functional
   const hiddenListBridge=el('span',{hidden:true},take('#word-list-kind'),take('[data-word-list]'));
+  const fileActionBridge=el('div',{id:'file-action-bridge',hidden:true},
+    take('[data-file="open"]'),take('[data-file="new"]'),take('#save-source'),take('[data-file="save-as"]'),take('[data-file="close"]'),
+    take('[data-file="word-open"]'),take('[data-file="word-new"]'),take('#open-native'),
+    take('#github-connect'),take('#open-github'),take('#drafts'),take('#reload'),
+    take('[data-word-insert="contents"]'),take('#abbr-open'),take('#note-selection'));
+  document.body.append(fileActionBridge);
 
+  // Clean "Datei ▾" dropdown menu in the top-left header (replaces bulky Datei ribbon tab)
+  const fileMenuBtn=ribbonDropdown('Datei',[
+    {heading:'Dokument'},
+    {label:'Öffnen (LaTeX)',action:()=>$('[data-file="open"]')?.click()},
+    {label:'Word-Datei öffnen (.docx)',action:()=>$('[data-file="word-open"]')?.click()},
+    {label:'Neu (LaTeX)',action:()=>$('[data-file="new"]')?.click()},
+    {label:'Neues Word-Dokument',action:()=>$('[data-file="word-new"]')?.click()},
+    {label:'Speichern',shortcut:'Strg+S',action:()=>$('#save-source')?.click()},
+    {label:'Speichern unter …',action:()=>$('[data-file="save-as"]')?.click()},
+    {label:'Schließen',action:()=>$('[data-file="close"]')?.click()},
+    {sep:true},
+    {heading:'Einreichen & Export'},
+    {label:'Einreichungs-Check',sub:'Journalspezifische Prüfung & Gutachten',action:()=>window.manuscriptWorkspace?.openPreFlightModal?.()},
+    {label:'Einreichungspaket',sub:'Cover Letter, Erklärungen, Highlights & ZIP',action:()=>window.manuscriptEditorial?.openSubmissionKitModal?.()},
+    {label:'Exportieren (PDF, LaTeX, Word, ZIP)',action:()=>dialogs.exportFiles()},
+    {label:'Als Word (.docx) laden',action:()=>$('#open-native')?.click()},
+    {sep:true},
+    {heading:'Cloud & Veröffentlichung'},
+    {label:'Google Drive',action:()=>dialogs.cloud('gdrive')},
+    {label:'Cloud-Abgleich',action:()=>dialogs.cloud()},
+    {label:'GitHub verbinden',action:()=>$('#github-connect')?.click()},
+    {label:'Auf GitHub veröffentlichen',action:()=>$('#open-github')?.click()},
+    {label:'Auf Zenodo veröffentlichen (DOI)',action:()=>openZenodoPushModal()},
+    {sep:true},
+    {heading:'Verlauf'},
+    {label:'Snapshots (Zeitreise)',sub:'Stände vergleichen & wiederherstellen',action:()=>window.manuscriptWorkspace?.openSnapshotsModal?.()},
+    {label:'Lokale Entwürfe',action:()=>$('#drafts')?.click()},
+    {label:'Neu laden',action:()=>$('#reload')?.click()},
+  ],{
+    id:'file-menu-btn',
+    class:'file-menu-trigger',
+    menuClass:'file-dropdown-menu',
+    html:'<span>Datei</span><svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4.5l3 3 3-3"/></svg>',
+    title:'Datei, Export, Einreichung, Cloud & Verlauf',
+    ariaLabel:'Dateimenü öffnen',
+  });
+
+  // Pinnable top header bar (pinned by default; 1-click unpins to auto-hide with smooth top-edge hover reveal)
+  const HEADER_PIN_KEY='shell-header-pinned';
+  let headerPinned=localStorage.getItem(HEADER_PIN_KEY)!=='0';
+  const headerPinBtn=el('button',{
+    type:'button',
+    id:'header-pin-btn',
+    class:'ribbon-pin-btn header-pin-btn',
+    'aria-pressed':String(headerPinned),
+    title:headerPinned?'Kopfleiste lösen (automatisch ausblenden)':'Kopfleiste dauerhaft anheften',
+    'aria-label':'Kopfleiste anheften oder automatisch ausblenden',
+  });
+  headerPinBtn.innerHTML='<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 2.5h5l-.8 4.2 2.3 2.1v1.2H4V8.8l2.3-2.1-.8-4.2zM8 10v4"/></svg>';
+
+  // Compose calm single-line top chrome with clear spacing between history, find, LaTeX|Word mode switch, and header pin
+  titleRow.append(
+    leftRailToggleBtn,
+    railRestoreBtn,
+    fileMenuBtn,
+    $('.document'),
+    saveChip,
+    el('span',{class:'chrome-history-group','aria-label':'Rückgängig und Wiederholen'},undoButton,redoButton),
+    el('span',{class:'chrome-find-group','aria-label':'Suchen'},headerFindBtn),
+    $('.editor-mode'),
+    headerPinBtn
+  );
+
+  // Dictation button with clean inline microphone SVG (no emoji), placed logically in Einfügen -> Text & Sprache
+  const dictationBtn=wordIconBtn(
+    '<rect x="6" y="2" width="4" height="7" rx="2"/><path d="M3.5 7.5a4.5 4.5 0 0 0 9 0M8 12v2.5M6 14.5h4"/>',
+    'Sofort-Sprachdiktat direkt am Cursor (Browser Web Speech API)',
+    ()=>window.manuscriptWorkspace?.toggleDictation?.(document.getElementById('dictation-btn')),
+    {id:'dictation-btn',pressed:false,label:'Diktat',class:'word-clip-btn'});
+  dictationBtn.setAttribute('data-i18n','btn_dictation');
+
+  // 5 calm, logical, zero-clutter ribbon tabs
   const tabs={
-    Datei:[
-      group('Dokument',take('[data-file="open"]','Öffnen','LaTeX-Datei öffnen'),take('[data-file="new"]','Neu','Neues LaTeX-Dokument'),
-        take('#save-source','Speichern','Speichern (Strg+S)'),take('[data-file="save-as"]','Speichern unter'),take('[data-file="close"]','Schließen')),
-      group('Word',take('[data-file="word-open"]','Word-Datei öffnen'),take('[data-file="word-new"]','Neues Word-Dokument'),take('#open-native','Als Word (.docx) laden')),
-      group('Weitergeben',button('Exportieren',()=>dialogs.exportFiles(),{title:'Word, LaTeX und PDF in einen Ordner legen'}),
-        button('Google Drive',()=>dialogs.cloud('gdrive'),{title:'Manuskripte mit Google Drive öffnen oder sichern'}),
-        button('Cloud-Abgleich',()=>dialogs.cloud(),{title:'OneDrive, Dropbox, Nextcloud, Google Drive, GitHub oder Zenodo'}),
-        take('#github-connect','GitHub verbinden'),take('#open-github','Auf GitHub veröffentlichen'),
-        button('Auf Zenodo veröffentlichen (DOI)',()=>openZenodoPushModal(),{id:'ribbon-zenodo-btn',title:'Manuskript, .bib, SI, .zenodo.json & CITATION.cff auf Zenodo hochladen und DOI reservieren'})),
-      group('Verlauf',take('#drafts','Lokale Entwürfe'),take('#reload','Neu laden')),
-    ],
-    Formatierung:[
-      twoRowGroup('Zwischenablage',[
+    Format:[
+      twoRowGroup('Ablage',[
         wordIconBtn('<rect x="4" y="3" width="8" height="11" rx="1"/><path d="M6 3V2h4v1M6.5 7.5h3M6.5 10h3"/>','Einfügen (Strg+V)',doClipboardPaste,{id:'word-paste-btn',label:'Einfügen',class:'word-clip-btn'}),
         wordIconBtn('<circle cx="4.5" cy="11.5" r="2"/><circle cx="11.5" cy="11.5" r="2"/><path d="M5.8 9.8L11 3M10.2 9.8L5 3"/>','Ausschneiden (Strg+X)',()=>doClipboardCopy(true),{id:'word-cut-btn',ariaLabel:'Ausschneiden'}),
         wordIconBtn('<rect x="5" y="5" width="8" height="9" rx="1"/><path d="M3 11V3h8"/>','Kopieren (Strg+C)',()=>doClipboardCopy(false),{id:'word-copy-btn',ariaLabel:'Kopieren'}),
-        wordOnly(undoButton),
-        wordOnly(redoButton),
       ],[
         wordOnly(painterBtn),
         button('Ausfüllhilfe',()=>openWordAutofill(true),{id:'autofill-btn',class:'word-compact-btn',title:'Ausfüllhilfe / Autovervollständigung öffnen (Strg+Leertaste)'}),
       ],'word-clip-2row'),
-      twoRowGroup('Schriftart',[
+      twoRowGroup('Schrift',[
         wordOnly(take('#word-font')),
         wordOnly(take('#word-pt')),
         wordOnly(take('#word-font-up','A↑','Schriftgrad vergrößern')),
@@ -497,127 +600,301 @@ export function installShell(ctx){
           {label:'Akzentlinie links',wordOnly:true,action:()=>shared.setParagraphBorder?.('left')},
         ],{id:'word-border-dd',class:'word-icon-btn',html:'<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35"><rect x="2.5" y="2.5" width="11" height="11" stroke-dasharray="2 1.5"/><path d="M2.5 13.5h11"/></svg>',title:'Rahmenlinien',ariaLabel:'Rahmenlinien'})),
       ]),
-      group('Bearbeiten & Sprache',
-        button('Suchen & Ersetzen',()=>find.open('find'),{id:'find-open','data-i18n':'btn_find_replace',title:'Suchen, Ersetzen und Gehe zu (Strg+F / Strg+H / Strg+G)'}),
-        button('🎙 Diktat',()=>window.manuscriptWorkspace?.toggleDictation?.(document.getElementById('dictation-btn')),{id:'dictation-btn','data-i18n':'btn_dictation','aria-pressed':'false',title:'Sofort-Sprachdiktat direkt am Cursor (Browser Web Speech API)'})),
     ],
     'Einfügen':[
-      group('Verzeichnisse',
-        wordOnly(take('[data-word-insert="contents"]','Inhaltsverzeichnis','Inhaltsverzeichnis einfügen oder einrichten')),
-        button('Abbildungsverzeichnis',()=>openOrInsertFloatList('lof'),{id:'insert-lof-btn',title:'Abbildungsverzeichnis (\\listoffigures) einfügen oder verwalten'}),
-        button('Tabellenverzeichnis',()=>openOrInsertFloatList('lot'),{id:'insert-lot-btn',title:'Tabellenverzeichnis (\\listoftables) einfügen oder verwalten'}),
-        take('#abbr-open','Abkürzungsverzeichnis'),
-        button('Literaturverzeichnis',()=>openOrInsertBibliography(),{id:'insert-bib-btn',title:'Literaturverzeichnis einfügen, aktualisieren oder verwalten'})),
       group('Elemente',
-        ribbonDropdown('Tabelle',[
+        ribbonDropdown('Tabelle ▾',[
           {label:'Tabelle einfügen',sub:'Neue Tabelle mit Spalten und Zeilen',wordOnly:true,action:()=>$('[data-word-insert="table"]')?.click()},
           {label:'Tabelle zeichnen',sub:'Interaktives Tabellenraster anlegen',wordOnly:true,action:()=>$('#word-draw-table')?.click()},
           {label:'Tabelle aus Text',sub:'Markierten Text per KI in Tabelle umwandeln',action:()=>$('#open-table')?.click()},
         ],{id:'insert-table-dd',title:'Tabellen-Werkzeuge öffnen'}),
-        ribbonDropdown('Bild & Formel',[
+        ribbonDropdown('Bild & Formel ▾',[
           {label:'Bild hochladen',sub:'PNG oder JPEG vom Computer, Ordner oder Repository',wordOnly:true,action:()=>$('[data-word-insert="image"]')?.click()},
           {label:'Formel einfügen',sub:'Abgesetzte oder Inline-Formel (LaTeX-Math)',wordOnly:true,action:()=>$('#word-formula')?.click()},
         ],{id:'insert-media-dd',title:'Bilder und Formeln einfügen'}),
-        wordOnly(take('[data-word-insert="footnote"]','Fußnote'))),
-      group('Links',
-        wordIconBtn('<circle cx="8" cy="8" r="6"/><path d="M2 8h12M8 2c2 2 2 10 0 12M8 2c-2 2-2 10 0 12"/>','Hyperlink einfügen (\\href)',openInsertLinkDialog,{id:'insert-link-btn',label:'Link',class:'word-tall-btn'}),
-        wordIconBtn('<path d="M4 2.5h8v11.5l-4-2.8-4 2.8V2.5z"/>','Textmarke einfügen (\\label)',openInsertBookmarkDialog,{id:'insert-bookmark-btn',label:'Textmarke',class:'word-tall-btn'}),
-        wordIconBtn('<rect x="2.5" y="2.5" width="7" height="9" rx="1"/><path d="M9.5 6.5h4v7h-7v-2M8 8.5l2.5 2"/>','Querverweis auf Abbildung, Tabelle, Formel oder Textmarke',()=>dialogs.crossReference(),{id:'insert-xref-btn',label:'Querverweis',class:'word-tall-btn'})),
-      group('Kopf- und Fußzeile',
-        ribbonDropdown('Kopfzeile',[
-          {label:'Kopfzeile bearbeiten …',sub:'Eigenen Text in die Kopfzeile setzen',action:()=>openHeaderFooterDialog('header')},
-          {label:'Standard (Dokumenttitel)',sub:'Titel automatisch oben anzeigen',action:()=>shared.setHeaderFooter?.({header:'\\leftmark'})},
-          {label:'Kopfzeile entfernen',sub:'Kopfzeile leeren',action:()=>shared.setHeaderFooter?.({header:''})},
-        ],{id:'insert-header-dd',title:'Kopfzeile bearbeiten'}),
-        ribbonDropdown('Fußzeile',[
-          {label:'Fußzeile bearbeiten …',sub:'Eigenen Text in die Fußzeile setzen',action:()=>openHeaderFooterDialog('footer')},
-          {label:'Standard (Autor / Entwurf)',sub:'Dezenten Hinweis unten anzeigen',action:()=>shared.setHeaderFooter?.({footer:'Manuskript'})},
-          {label:'Fußzeile entfernen',sub:'Fußzeile leeren',action:()=>shared.setHeaderFooter?.({footer:''})},
-        ],{id:'insert-footer-dd',title:'Fußzeile bearbeiten'}),
-        ribbonDropdown('Seitenzahl',[
-          {label:'Seitenanfang · Links',action:()=>shared.setHeaderFooter?.({pageNum:'top-left'})},
-          {label:'Seitenanfang · Zentriert',action:()=>shared.setHeaderFooter?.({pageNum:'top-center'})},
-          {label:'Seitenanfang · Rechts',action:()=>shared.setHeaderFooter?.({pageNum:'top-right'})},
-          {label:'Seitenende · Links',action:()=>shared.setHeaderFooter?.({pageNum:'bottom-left'})},
-          {label:'Seitenende · Zentriert',action:()=>shared.setHeaderFooter?.({pageNum:'bottom-center'})},
-          {label:'Seitenende · Rechts',action:()=>shared.setHeaderFooter?.({pageNum:'bottom-right'})},
-          {label:'Seitenzahlen entfernen',action:()=>shared.setHeaderFooter?.({pageNum:'none'})},
-        ],{id:'insert-pagenum-dd',title:'Position der Seitenzahl wählen'})),
+        wordOnly(take('[data-word-insert="footnote"]','Fußnote')),
+        ribbonDropdown('Link & Verweis ▾',[
+          {label:'Hyperlink einfügen',sub:'Externe URL (\\href)',action:openInsertLinkDialog},
+          {label:'Textmarke setzen',sub:'Sprungmarke (\\label)',action:openInsertBookmarkDialog},
+          {label:'Querverweis einfügen',sub:'Auf Abbildung, Tabelle, Formel oder Abschnitt',action:()=>dialogs.crossReference()},
+        ],{id:'insert-link-dd',title:'Hyperlink, Textmarke oder Querverweis einfügen'})),
+      group('Verzeichnisse',
+        ribbonDropdown('Verzeichnis ▾',[
+          {label:'Inhaltsverzeichnis',sub:'Abschnitte automatisch auflisten',wordOnly:true,action:()=>$('[data-word-insert="contents"]')?.click()},
+          {label:'Abbildungsverzeichnis',sub:'\\listoffigures einfügen oder verwalten',action:()=>openOrInsertFloatList('lof')},
+          {label:'Tabellenverzeichnis',sub:'\\listoftables einfügen oder verwalten',action:()=>openOrInsertFloatList('lot')},
+          {label:'Abkürzungsverzeichnis',sub:'Glossar & Akronyme verwalten',action:()=>$('#abbr-open')?.click()},
+          {label:'Literaturverzeichnis',sub:'Bibliografie einfügen oder aktualisieren',action:()=>openOrInsertBibliography()},
+        ],{id:'insert-lists-dd',title:'Inhalts-, Abbildungs-, Tabellen-, Abkürzungs- und Literaturverzeichnis'})),
       group('Dokument',
-        ribbonDropdown('Bausteine',[
+        ribbonDropdown('Bausteine ▾',[
           {label:'Titelblatt',sub:'Titel, Autoren, Affiliations & Journal bearbeiten',action:()=>$('#front-open')?.click()},
           {label:'Danksagung',sub:'Acknowledgements-Abschnitt einfügen',wordOnly:true,action:()=>$('#word-ack')?.click()},
           {label:'AI Declaration Statement',sub:'Offizielle Verlags-KI-Erklärung (Elsevier, IEEE, Nature, Springer …)',action:()=>window.manuscriptEditorial?.openAiDeclarationModal?.()},
           {label:'Supplementary Information (SI)',sub:'Separaten SI-Arbeitsbereich mit S1-Nummerierung öffnen',action:()=>window.manuscriptSetSiMode?.(true)},
           {label:'Seitenumbruch',sub:'Neuen Seitenumbruch (\\newpage) einfügen',action:()=>insertPageBreak()},
         ],{id:'insert-doc-dd',title:'Titelblatt, Danksagung, AI Declaration, SI & Seitenumbruch'}),
-        button('Text generieren (KI)',()=>openDraftGenerator(),{id:'insert-ai-draft',title:'Neuen Textabschnitt nach Vorgaben, Wortanzahl und Argumentationskette generieren'})),
-      group('Kommentare',
-        take('#note-selection','Neuer Kommentar','Text markieren, dann kommentieren'),
-        button('Alle Kommentare',()=>side.show('notes'))),
-      group('Übersetzen',take('#translate-tools')),
+        ribbonDropdown('Kopf- & Fußzeile ▾',[
+          {heading:'Kopfzeile'},
+          {label:'Kopfzeile bearbeiten …',action:()=>openHeaderFooterDialog('header')},
+          {label:'Standard (Dokumenttitel)',action:()=>shared.setHeaderFooter?.({header:'\\leftmark'})},
+          {label:'Kopfzeile entfernen',action:()=>shared.setHeaderFooter?.({header:''})},
+          {sep:true},
+          {heading:'Fußzeile'},
+          {label:'Fußzeile bearbeiten …',action:()=>openHeaderFooterDialog('footer')},
+          {label:'Standard (Manuskript)',action:()=>shared.setHeaderFooter?.({footer:'Manuskript'})},
+          {label:'Fußzeile entfernen',action:()=>shared.setHeaderFooter?.({footer:''})},
+          {sep:true},
+          {heading:'Seitenzahl'},
+          {label:'Seitenanfang · Rechts',action:()=>shared.setHeaderFooter?.({pageNum:'top-right'})},
+          {label:'Seitenanfang · Zentriert',action:()=>shared.setHeaderFooter?.({pageNum:'top-center'})},
+          {label:'Seitenende · Zentriert',action:()=>shared.setHeaderFooter?.({pageNum:'bottom-center'})},
+          {label:'Seitenende · Rechts',action:()=>shared.setHeaderFooter?.({pageNum:'bottom-right'})},
+          {label:'Seitenzahlen entfernen',action:()=>shared.setHeaderFooter?.({pageNum:'none'})},
+        ],{id:'insert-hf-dd',title:'Kopfzeile, Fußzeile und Seitenzahlen'}),
+        ribbonDropdown('Kommentar ▾',[
+          {label:'Neuer Kommentar zur Markierung',action:()=>$('#note-selection')?.click()},
+          {label:'Alle Kommentare öffnen',action:()=>side.show('notes')},
+        ],{id:'insert-comment-dd',title:'Kommentare einfügen oder anzeigen'})),
+      group('Text & Sprache',
+        button('Text generieren (KI)',()=>openDraftGenerator(),{id:'insert-ai-draft',title:'Neuen Textabschnitt nach Vorgaben, Wortanzahl und Argumentationskette generieren'}),
+        dictationBtn,
+        take('#translate-tools')),
     ],
-    Referenzen:[
+    Quellen:[
       group('Zitieren',take('#open-zotero','Zitat aus Zotero'),citeLabel,take('#open-references','Zitierte Quellen'),take('#refresh-bibliography','Literaturverzeichnis aktualisieren')),
       group('Verweise',button('Querverweis',()=>dialogs.crossReference(),{title:'Verweis auf Abbildung, Tabelle, Formel oder Abschnitt'}),wordOnly(take('#eq-numbers','Formelnummern'))),
-      group('Nachschlagen',button('Web-Recherche',()=>openWebResearch(),{id:'web-research-btn',title:'Internet-Recherche & Google KI-Modus ohne API-Schlüssel (DuckDuckGo, Wikipedia, Google KI-Modus u. a.)'}),
+      group('Recherche',
+        button('Literatur suchen',()=>openLiterature(),{title:'KI-gestützte Literatursuche in OpenAlex, Crossref, Semantic Scholar, DBLP, DOAB eBooks, IEEE Xplore, ScienceDirect, Springer, arXiv, Open Library & Scopus'}),
         button('Quelle suchen',()=>searchSources(),{title:'Markierten Satz mit aktivem KI-Modell & OpenAlex/Crossref (oder Perplexity) auf Fachquellen prüfen'}),
-        button('Literatur suchen',()=>openLiterature(),{title:'KI-gestützte Literatursuche in OpenAlex, Crossref, Semantic Scholar, DBLP, DOAB eBooks, IEEE Xplore, ScienceDirect, Springer, arXiv, Open Library & Scopus'})),
+        button('Web-Recherche',()=>openWebResearch(),{id:'web-research-btn',title:'Internet-Recherche & Google KI-Modus ohne API-Schlüssel (DuckDuckGo, Wikipedia, Google KI-Modus u. a.)'})),
     ],
     Prüfen:[
-      group('Sprache & Fakten',
+      group('Sprache & Stil',
         take('#spelling','Schreibprüfung'),
         take('#word-thesaurus','Thesaurus','Wort markieren, dann Synonyme zeigen'),
         take('#wording','Stelle prüfen','Markierte Aussage gegen Quellen, Literaturdatenbanken und KI auf Korrektheit prüfen'),
         take('#open-style','Stil überarbeiten','Markierte Stelle in mehreren klaren, akademischen Stilvarianten umformulieren')),
-      group('Wissenschaft & Gutachten',
+      group('Qualität & Originalität',
         button('Qualität & Konsistenz',()=>openScientificQaSuite('rigor'),{id:'ribbon-qa-btn',title:'Wissenschaftliche Qualitäts- & Konsistenzprüfung (Methodik, Zitate & SI, Abkürzungen, Beleg-Audit, Zahlen-Konsistenz & Tiefenprüfung)'}),
-        button('Reviewer #2',()=>window.manuscriptEditorial?.openReviewer2SimulatorModal?.(),{id:'ribbon-rev2-btn',title:'Strenger KI-Peer-Review-Stresstest vor Einreichung mit Sprung direkt zur Textstelle'}),
-        button('KI-Chat',()=>side.show('chat'),{title:'Frage an das aktiv gewählte KI-Modell'})),
-      group('Originalität & Änderungen',
-        trackButton,
-        button('Änderungen ansehen',()=>side.show('changes')),
         button('IdeaLens KI-Detektor',()=>openAiDetector(),{id:'ai-detect-btn',title:'Dual-Lens IdeaLens (Ideen-Herkunft) + ProseLens (Sprachstil) Analyse mit Diskurs-Gliederung'}),
         button('Plagiatscheck',()=>window.manuscriptWorkspace?.openPlagiarismModal?.(),{id:'plagiarism-check-btn',title:'Plagiats- & Ähnlichkeitsprüfung (Open-Science & Selbstplagiat kostenlos + optional Turnitin / iThenticate Core API)'})),
     ],
-    Einreichen:[
-      group('Journal-Prüfung & Paket',
-        button('Einreichungs-Check',()=>window.manuscriptWorkspace?.openPreFlightModal?.(),{id:'ribbon-preflight-btn','data-i18n':'btn_preflight',title:'Journalspezifischer Einreichungs-Check mit GitHub-Richtlinien-Sync, Technik-Prüfung und konkretem KI-Gutachten'}),
-        button('Einreichungspaket',()=>window.manuscriptEditorial?.openSubmissionKitModal?.(),{id:'ribbon-subkit-btn',title:'Komplettes Einreichungspaket: Titel, Abstract, Highlights, SEO-Keywords, Cover Letter, 4 Verlagserklärungen, Gutachter-Liste & Export'}),
-        button('Snapshots (Zeitreise)',()=>window.manuscriptWorkspace?.openSnapshotsModal?.(),{id:'ribbon-snapshots-btn',title:'Automatische und manuelle Wiederherstellungspunkte vergleichen oder wiederherstellen'})),
-    ],
     Layout:[
-      group('LaTeX-Vorlage',take('#word-page-layout'),button('Verlagsvorlagen',()=>dialogs.applyTemplate(),{title:'Alle 38 wissenschaftlichen Verlagsvorlagen durchsuchen, übernehmen oder als neues Word-Dokument starten'}),
-        button('SI-Bereich öffnen',()=>window.manuscriptSetSiMode?.(true),{id:'ribbon-si-btn',title:'Separaten Supplementary-Information-Arbeitsbereich (supplementary.tex) mit S1-Nummerierung öffnen'}),
+      group('Vorlage & Seite',
+        take('#word-page-layout'),
+        button('Verlagsvorlagen',()=>dialogs.applyTemplate(),{title:'Alle wissenschaftlichen Verlagsvorlagen durchsuchen, übernehmen oder als neues Word-Dokument starten'}),
         button('Vorlage importieren',()=>dialogs.importTemplate(),{title:'Eigene LaTeX-Vorlage einer Zeitschrift (.zip, .tex oder .cls) einlesen'}),
         button('Zurücksetzen',()=>dialogs.resetTemplate(),{id:'template-reset',title:'Stand vor der Umstellung wiederherstellen',hidden:true})),
-      group('PDF',take('#update','PDF aktualisieren'),button('Build-Protokoll',()=>dialogs.buildLog(),{title:'Ausgabe des letzten LaTeX-Laufs'})),
+      group('Ansicht',
+        ...paneButtons,
+        take('#word-outline-toggle','Gliederung','Navigation und Abschnittsgliederung ein- oder ausblenden'),
+        button('Fokus-Ansicht',()=>toggleReadingMode(),{id:'reading-mode-btn',title:'Dunkle Fokus-Ansicht mit hellem Papierblatt (Alt+Umschalt+L)'})),
+      group('PDF',
+        take('#update','PDF aktualisieren'),
+        button('Build-Protokoll',()=>dialogs.buildLog(),{title:'Ausgabe des letzten LaTeX-Laufs'}),
+        take('#jump')),
     ],
-    Ansicht:[
-      group('Bereiche',...paneButtons,button('Lesemodus',()=>toggleReadingMode(),{id:'reading-mode-btn',title:'Ruhige Schreib- und Leseansicht (Alt+Umschalt+L)'}),take('#word-outline-toggle','Gliederung','Navigation und Abschnittsgliederung ein- oder ausblenden')),
-      group('PDF',button('Vorschau aktualisieren',()=>$('#update')?.click(),{title:'Vorschau / PDF aktualisieren'}),
-        button('PDF-Protokoll',()=>dialogs.buildLog(),{title:'Protokoll des letzten LaTeX-Laufs'}),take('#jump')),
-      group('Zoom',button('−',()=>setZoom(zoom-.1),{'aria-label':'Verkleinern',title:'Text und PDF verkleinern'}),zoomValue,button('+',()=>setZoom(zoom+.1),{'aria-label':'Vergrößern',title:'Text und PDF vergrößern'}),button('100 %',()=>setZoom(1),{title:'Zoom auf 100 % zurücksetzen'})),
+    Review:[
+      group('Peer-Review Studio',
+        button('Peer-Review öffnen',()=>window.manuscriptSetReviewMode?.(true),{id:'ribbon-review-studio-btn',title:'Eigenständiges Peer-Review- & Revisions-Studio (Punkt-für-Punkt, Diff & Response Letter)'}),
+        button('Reviewer #2 Stresstest',()=>window.manuscriptEditorial?.openReviewer2SimulatorModal?.(),{id:'ribbon-rev2-btn',title:'Strenger KI-Peer-Review-Stresstest vor Einreichung mit Sprung direkt zur Textstelle'})),
+      group('Änderungen & Rückmeldungen',
+        trackButton,
+        button('Änderungen ansehen',()=>side.show('changes')),
+        button('Kommentare',()=>side.show('notes')),
+        button('Aufgaben',()=>side.show('tasks'))),
+    ],
+    Einreichen:[
+      group('Anhang & Richtlinien',
+        button('Supplementary Information (SI)',()=>window.manuscriptSetSiMode?.(true),{id:'ribbon-si-btn',title:'Separaten Supplementary-Information-Arbeitsbereich (supplementary.tex) mit S1-Nummerierung öffnen'}),
+        button('Journal-Richtlinien',()=>$('#status-journal-chip')?.click(),{id:'ribbon-guidelines-btn',title:'Aktives Journal-Profil & offizielle Autorenrichtlinien öffnen'}),
+        button('AI Declaration',()=>window.manuscriptEditorial?.openAiDeclarationModal?.(),{id:'ribbon-aidecl-btn',title:'Offizielle Verlags-KI-Erklärung (Elsevier, IEEE, Nature, Springer …) erstellen'})),
+      group('Einreichung',
+        button('Einreichungs-Check',()=>window.manuscriptWorkspace?.openPreFlightModal?.(),{id:'ribbon-preflight-btn','data-i18n':'btn_preflight',title:'Journalspezifischer Einreichungs-Check mit Richtlinien-Abgleich und konkretem KI-Gutachten'}),
+        button('Einreichungspaket',()=>window.manuscriptEditorial?.openSubmissionKitModal?.(),{id:'ribbon-subkit-btn',title:'Komplettes Einreichungspaket: Titel, Abstract, Highlights, SEO-Keywords, Cover Letter, 4 Verlagserklärungen, Gutachter-Liste & Export'})),
+      group('Veröffentlichen',
+        button('Exportieren …',()=>dialogs.exportFiles(),{id:'ribbon-export-btn',title:'Als PDF, LaTeX, Word (.docx) oder ZIP exportieren'}),
+        button('Zenodo (DOI)',()=>openZenodoPushModal(),{id:'ribbon-zenodo-btn',title:'Manuskript direkt auf Zenodo veröffentlichen (DOI)'}),
+        button('GitHub',()=>$('#open-github')?.click(),{id:'ribbon-github-btn',title:'Auf GitHub veröffentlichen oder synchronisieren'})),
     ],
   };
-  const legacyTabMap={Start:'Formatierung','Überprüfen':'Prüfen'};
+
+  const legacyTabMap={
+    Start:'Format',
+    Formatierung:'Format',
+    Datei:'Format',
+    Referenzen:'Quellen',
+    'Überprüfen':'Prüfen',
+    Ansicht:'Layout',
+    Begutachtung:'Review',
+  };
   const panels={};
-  const savedTab=localStorage.getItem('shell-tab')||'Formatierung';
+  const savedTab=localStorage.getItem('shell-tab')||'Format';
   let currentTab=legacyTabMap[savedTab]||savedTab;
-  if(!tabs[currentTab])currentTab='Formatierung';
-  const openTab=name=>{
+  if(!tabs[currentTab])currentTab='Format';
+
+  // Hover-reveal + Pinnable Ribbon (collapsed by default for calm maximum writing space)
+  const RIBBON_PIN_KEY='shell-ribbon-pinned';
+  let ribbonPinned=localStorage.getItem(RIBBON_PIN_KEY)==='1';
+  let ribbonHoverTimer=0;
+  const ribbonPinBtn=el('button',{type:'button',id:'ribbon-pin-btn',class:'ribbon-pin-btn','aria-pressed':String(ribbonPinned),title:ribbonPinned?'Menüband lösen (automatisch ausblenden)':'Menüband dauerhaft anheften','aria-label':'Menüband anheften oder automatisch ausblenden'});
+  ribbonPinBtn.innerHTML='<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 2.5h5l-.8 4.2 2.3 2.1v1.2H4V8.8l2.3-2.1-.8-4.2zM8 10v4"/></svg>';
+
+  let headerHoverTimer=0;
+  const headerHoverZone=el('div',{id:'header-hover-zone','aria-hidden':'true'});
+  document.body.append(headerHoverZone);
+
+  const syncDrawerClearance=()=>{
+    const root=document.documentElement;
+    if(document.body.classList.contains('reading-mode')){
+      root.style.setProperty('--shell-head-clear','22px');
+      root.style.setProperty('--shell-foot-clear','22px');
+      return;
+    }
+    const statusH=Math.round($('#status-bar')?.getBoundingClientRect().height||28);
+    root.style.setProperty('--shell-foot-clear',`${statusH+10}px`);
+    if(!headerPinned){
+      root.style.setProperty('--shell-head-clear','14px');
+      return;
+    }
+    const headH=Math.round(header.getBoundingClientRect().height||74);
+    root.style.setProperty('--shell-head-clear',`${Math.max(48,headH+10)}px`);
+  };
+
+  const applyHeaderPinState=()=>{
+    document.body.classList.toggle('header-pinned',headerPinned);
+    document.body.classList.toggle('header-autohide',!headerPinned);
+    if(headerPinned)document.body.classList.remove('header-hover-open');
+    headerPinBtn.setAttribute('aria-pressed',String(headerPinned));
+    headerPinBtn.title=headerPinned?'Kopfleiste lösen (automatisch ausblenden)':'Kopfleiste dauerhaft anheften';
+    requestAnimationFrame(syncDrawerClearance);
+  };
+  const openHeaderHover=()=>{
+    clearTimeout(headerHoverTimer);
+    if(!headerPinned&&!document.body.classList.contains('reading-mode')){
+      document.body.classList.add('header-hover-open');
+    }
+  };
+  const scheduleCloseHeaderHover=()=>{
+    clearTimeout(headerHoverTimer);
+    if(headerPinned)return;
+    headerHoverTimer=setTimeout(()=>{
+      if(headerPinned)return;
+      if(activeRibbonMenu&&header.contains(activeRibbonMenu.trigger))return;
+      const focused=document.activeElement;
+      if(focused&&header.contains(focused)&&/^(SELECT|INPUT)$/.test(focused.tagName))return;
+      if(header.matches(':hover')||ribbon.matches(':hover')||headerHoverZone.matches(':hover'))return;
+      if(document.querySelector('.ribbon-dd-menu:hover'))return;
+      document.body.classList.remove('header-hover-open');
+      if(!ribbonPinned)document.body.classList.remove('ribbon-hover-open');
+    },300);
+  };
+
+  const applyRibbonPinState=()=>{
+    document.body.classList.toggle('ribbon-pinned',ribbonPinned);
+    document.body.classList.toggle('ribbon-autohide',!ribbonPinned);
+    if(ribbonPinned)document.body.classList.remove('ribbon-hover-open');
+    ribbonPinBtn.setAttribute('aria-pressed',String(ribbonPinned));
+    ribbonPinBtn.title=ribbonPinned?'Menüband lösen (per Hover einblenden)':'Menüband dauerhaft anheften';
+    requestAnimationFrame(syncDrawerClearance);
+  };
+  const openRibbonHover=()=>{
+    clearTimeout(ribbonHoverTimer);
+    if(!ribbonPinned&&!document.body.classList.contains('reading-mode')){
+      document.body.classList.add('ribbon-hover-open');
+    }
+  };
+  const scheduleCloseRibbonHover=()=>{
+    clearTimeout(ribbonHoverTimer);
+    if(ribbonPinned)return;
+    ribbonHoverTimer=setTimeout(()=>{
+      if(ribbonPinned)return;
+      if(activeRibbonMenu&&header.contains(activeRibbonMenu.trigger))return;
+      const focused=document.activeElement;
+      if(focused&&ribbon.contains(focused)&&/^(SELECT|INPUT)$/.test(focused.tagName))return;
+      if(ribbon.matches(':hover')||tabRow.matches(':hover'))return;
+      document.body.classList.remove('ribbon-hover-open');
+    },260);
+  };
+  onRibbonMenuClosed=()=>{
+    scheduleCloseRibbonHover();
+    scheduleCloseHeaderHover();
+  };
+  ribbon.addEventListener('focusout',()=>scheduleCloseRibbonHover());
+  header.addEventListener('focusout',()=>scheduleCloseHeaderHover());
+  headerHoverZone.addEventListener('pointerenter',openHeaderHover);
+  header.addEventListener('pointerenter',openHeaderHover);
+  header.addEventListener('pointerleave',scheduleCloseHeaderHover);
+  headerPinBtn.addEventListener('click',()=>{
+    headerPinned=!headerPinned;
+    localStorage.setItem(HEADER_PIN_KEY,headerPinned?'1':'0');
+    applyHeaderPinState();
+    hint(headerPinned?'Kopfleiste dauerhaft angeheftet.':'Kopfleiste blendet sich am oberen Bildschirmrand automatisch ein.');
+  });
+  ribbonPinBtn.addEventListener('click',()=>{
+    ribbonPinned=!ribbonPinned;
+    localStorage.setItem(RIBBON_PIN_KEY,ribbonPinned?'1':'0');
+    applyRibbonPinState();
+    hint(ribbonPinned?'Menüband angeheftet.':'Menüband blendet sich beim Überfahren der Reiter automatisch ein.');
+  });
+
+  const openTab=(name,{reveal=true}={})=>{
     const resolved=legacyTabMap[name]||name;
     if(!tabs[resolved])return;
     closeRibbonMenu();
     currentTab=resolved;localStorage.setItem('shell-tab',resolved);
     for(const [key,node] of Object.entries(panels))node.hidden=key!==resolved;
     tabRow.querySelectorAll('[role=tab]').forEach(node=>node.setAttribute('aria-selected',String(node.dataset.tab===resolved)));
+    if(reveal&&!ribbonPinned)openRibbonHover();
   };
   for(const [name,groups] of Object.entries(tabs)){
     const panel=el('div',{style:'display:contents'},...groups.filter(Boolean));
     panels[name]=panel;ribbon.append(panel);
-    tabRow.append(button(name,()=>openTab(name),{role:'tab',data:{tab:name}}));
+    const tb=button(name,()=>openTab(name,{reveal:true}),{role:'tab',data:{tab:name}});
+    tb.addEventListener('pointerenter',()=>{
+      if(!ribbonPinned&&!document.body.classList.contains('reading-mode')){
+        openTab(name,{reveal:true});
+      }
+    });
+    tabRow.append(tb);
   }
+  tabRow.addEventListener('pointerleave',scheduleCloseRibbonHover);
+  ribbon.addEventListener('pointerenter',openRibbonHover);
+  ribbon.addEventListener('pointerleave',scheduleCloseRibbonHover);
+  document.addEventListener('pointerdown',e=>{
+    if(!ribbonPinned&&document.body.classList.contains('ribbon-hover-open')){
+      if(!header.contains(e.target)&&!e.target.closest?.('.ribbon-dd-menu')){
+        document.body.classList.remove('ribbon-hover-open');
+      }
+    }
+    if(!headerPinned&&document.body.classList.contains('header-hover-open')){
+      if(!header.contains(e.target)&&!e.target.closest?.('.ribbon-dd-menu')){
+        document.body.classList.remove('header-hover-open');
+      }
+    }
+  });
+  document.addEventListener('keydown',e=>{
+    if(e.key==='Escape'){
+      if(!ribbonPinned&&document.body.classList.contains('ribbon-hover-open'))document.body.classList.remove('ribbon-hover-open');
+      if(!headerPinned&&document.body.classList.contains('header-hover-open'))document.body.classList.remove('header-hover-open');
+    }
+  });
+  if(typeof ResizeObserver==='function'){
+    const headResizeObs=new ResizeObserver(syncDrawerClearance);
+    headResizeObs.observe(header);
+  }
+  window.addEventListener('resize',syncDrawerClearance);
+  applyHeaderPinState();
+  applyRibbonPinState();
+
+  const uploadsDot=el('span',{class:'upload-ai-dot','aria-hidden':'true'});
+  const uploadsCount=el('span',{class:'conn-count',text:'0'});
+  const uploadsTabBtn=el('button',{type:'button',id:'uploads-tab-btn',title:'Projekt-Material hochladen (PDF, CSV, Bilder, BibTeX, Text) & optional für KI freigeben'});
+  uploadsTabBtn.innerHTML='<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13.5 7.6 7.4 13.7a3.6 3.6 0 0 1-5.1-5.1L8.9 2a2.4 2.4 0 0 1 3.4 3.4L6 11.7a1.2 1.2 0 1 1-1.7-1.7l5.5-5.5"/></svg>';
+  uploadsTabBtn.append(el('span',{text:'Material'}),uploadsDot,uploadsCount);
+  uploadsTabBtn.addEventListener('click',()=>openUploadsHub());
+
   const connDot=el('span',{class:'conn-dot','aria-hidden':'true'});
   const connCount=el('span',{class:'conn-count',text:'0'});
   const connectionsTabBtn=el('button',{type:'button',id:'connections-tab-btn',title:'KI-Modelle, Zitierprogramme, Literaturdatenbanken, Zenodo, GitHub & Cloud verbinden'},
@@ -716,7 +993,7 @@ export function installShell(ctx){
       quickWrap.append(statusMsg,modelSel,effortSel);
       menu.append(quickWrap);
     }
-    const manage=el('button',{type:'button',role:'menuitem'},el('span',{text:'⚙ Alle KI-Einstellungen & Verbindungen …'}));
+    const manage=el('button',{type:'button',role:'menuitem'},el('span',{text:'Alle KI-Einstellungen & Verbindungen …'}));
     manage.addEventListener('click',()=>{closeRibbonMenu();openConnectionsHub('ai');});
     menu.append(el('hr',{class:'word-menu-sep'}),manage);
     document.body.append(menu);
@@ -774,85 +1051,46 @@ export function installShell(ctx){
     },
     readyModels:()=>centralReadyModels.slice(),
   };
-  tabRow.append(connectionsTabBtn,el('span',{class:'spacer'}));
-  // Auto-hide left project rail (hover left edge to reveal, right-click inside rail to pin/unpin)
-  const railEl=$('#project-rail');
-  const railHoverZone=el('div',{id:'rail-hover-zone','aria-label':'Projekt-Seitenleiste einblenden',title:'Maus an den linken Rand bewegen (Rechtsklick in Leiste zum Anpinnen)'});
-  document.body.append(railHoverZone);
-  const RAIL_PIN_KEY='manuscript.rail.pinned.v1';
-  let railPinned=localStorage.getItem(RAIL_PIN_KEY)==='1';
-  let railLeaveTimer=0;
-  const applyRailAutoHide=()=>{
-    document.body.classList.toggle('rail-autohide',!railPinned);
-    if(railPinned)document.body.classList.remove('rail-hover-open');
+
+  tabRow.append(el('span',{class:'spacer'}),uploadsTabBtn,connectionsTabBtn,ribbonPinBtn);
+
+  // Clean click-collapsible Left Sidebar (#project-rail) — no accidental hover-zone pop-ins
+  const LEFT_RAIL_KEY='shell-left-rail-open';
+  let leftRailOpen=localStorage.getItem(LEFT_RAIL_KEY)!=='0';
+  const applyLeftRailState=()=>{
+    document.body.classList.remove('rail-autohide','rail-hover-open');
+    document.body.classList.toggle('rail-collapsed',!leftRailOpen);
+    leftRailToggleBtn.setAttribute('aria-expanded',String(leftRailOpen));
+    leftRailToggleBtn.setAttribute('aria-pressed',String(leftRailOpen));
+    leftRailToggleBtn.title=leftRailOpen?'Linke Seitenleiste ausblenden':'Linke Seitenleiste einblenden';
+    const innerToggle=$('#rail-toggle');
+    if(innerToggle){
+      innerToggle.textContent=leftRailOpen?'⟨':'⟩';
+      innerToggle.setAttribute('aria-label',leftRailOpen?'Seitenleiste ausblenden':'Seitenleiste einblenden');
+    }
   };
-  const openHoverRail=()=>{clearTimeout(railLeaveTimer);if(!railPinned)document.body.classList.add('rail-hover-open');};
-  const scheduleCloseHoverRail=()=>{clearTimeout(railLeaveTimer);railLeaveTimer=setTimeout(()=>{if(!railPinned)document.body.classList.remove('rail-hover-open');},260);};
-  railHoverZone.addEventListener('pointerenter',openHoverRail);
-  railHoverZone.addEventListener('click',openHoverRail);
-  if(railEl){
-    railEl.addEventListener('pointerenter',openHoverRail);
-    railEl.addEventListener('pointerleave',scheduleCloseHoverRail);
-    const railCtxMenu=el('div',{id:'rail-ctx-menu',class:'ribbon-dd-menu',role:'menu',hidden:true});
-    railCtxMenu.style.display='none';
-    document.body.append(railCtxMenu);
-    const closeRailCtx=()=>{railCtxMenu.hidden=true;railCtxMenu.style.display='none';};
-    document.addEventListener('pointerdown',e=>{if(!railCtxMenu.hidden&&!railCtxMenu.contains(e.target))closeRailCtx();});
-    document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!railCtxMenu.hidden)closeRailCtx();});
-    railEl.addEventListener('contextmenu',event=>{
-      event.preventDefault();
-      railCtxMenu.replaceChildren(
-        el('button',{type:'button',role:'menuitem',text:railPinned?'Linke Seitenleiste automatisch ausblenden':'Linke Seitenleiste dauerhaft anpinnen',onclick:()=>{
-          railPinned=!railPinned;
-          localStorage.setItem(RAIL_PIN_KEY,railPinned?'1':'0');
-          applyRailAutoHide();
-          closeRailCtx();
-          hint(railPinned?'Linke Seitenleiste angepinnt.':'Linke Seitenleiste blendet sich am linken Rand automatisch ein.');
-        }})
-      );
-      railCtxMenu.hidden=false;
-      railCtxMenu.style.display='flex';
-      railCtxMenu.style.left=Math.min(event.clientX,window.innerWidth-260)+'px';
-      railCtxMenu.style.top=Math.min(event.clientY,window.innerHeight-80)+'px';
-    });
+  const toggleLeftRail=(force)=>{
+    leftRailOpen=typeof force==='boolean'?force:!leftRailOpen;
+    localStorage.setItem(LEFT_RAIL_KEY,leftRailOpen?'1':'0');
+    applyLeftRailState();
+  };
+  leftRailToggleBtn.addEventListener('click',()=>toggleLeftRail());
+  const existingRailToggle=$('#rail-toggle');
+  if(existingRailToggle){
+    existingRailToggle.onclick=()=>toggleLeftRail();
   }
-  applyRailAutoHide();
+  applyLeftRailState();
+
+  // Mount #top-lang-btn into #project-rail (manuscript_workspace.mjs moves it cleanly into Einstellungen & Design)
+  const railHost=$('#ws-rail-settings')||$('#project-rail');
+  if(railHost&&!topLangBtn.isConnected)railHost.append(topLangBtn);
+
   // A click on a tool must not take the cursor out of the text.
   ribbon.addEventListener('mousedown',event=>{if(event.target.closest('button'))event.preventDefault();});
 
-  // Normal mode: Right-click ONLY directly inside the ribbon (#ribbon) to collapse/pin the entire ribbon while keeping top header tabs always visible
-  const ribbonCtxMenu=el('div',{id:'ribbon-ctx-menu',class:'ribbon-dd-menu',role:'menu',hidden:true});
-  ribbonCtxMenu.style.display='none';
-  document.body.append(ribbonCtxMenu);
-  const closeRibbonCtx=()=>{ribbonCtxMenu.hidden=true;ribbonCtxMenu.style.display='none';};
-  document.addEventListener('pointerdown',e=>{if(!ribbonCtxMenu.hidden&&!ribbonCtxMenu.contains(e.target))closeRibbonCtx();});
-  document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!ribbonCtxMenu.hidden)closeRibbonCtx();});
-  ribbon.addEventListener('contextmenu',event=>{
-    if(document.body.classList.contains('reading-mode'))return;
-    event.preventDefault();
-    const isReduced=document.body.dataset.ribbonMode==='compact';
-    ribbonCtxMenu.replaceChildren(
-      el('button',{type:'button',role:'menuitem',text:isReduced?'Menüband dauerhaft einblenden':'Menüband reduzieren (Reiter bleiben sichtbar)',onclick:()=>{
-        closeRibbonCtx();
-        const nextMode=isReduced?'full':'compact';
-        if(window.manuscriptAppearance?.update){
-          window.manuscriptAppearance.update({ribbonMode:nextMode});
-        }else{
-          document.body.dataset.ribbonMode=nextMode;
-        }
-        document.body.classList.remove('ribbon-peek');
-        hint(nextMode==='compact'?'Menüband reduziert – Reiter (Datei, Start …) bleiben oben immer sichtbar.':'Menüband dauerhaft eingeblendet.');
-      }}));
-    ribbonCtxMenu.hidden=false;
-    ribbonCtxMenu.style.display='flex';
-    const rect=ribbonCtxMenu.getBoundingClientRect();
-    ribbonCtxMenu.style.left=Math.max(8,Math.min(window.innerWidth-rect.width-8,event.clientX))+'px';
-    ribbonCtxMenu.style.top=Math.max(8,Math.min(window.innerHeight-rect.height-8,event.clientY))+'px';
-  });
-
   // Old menus closed themselves on click; the moved buttons no longer sit in a menu.
   header.replaceChildren(titleRow,tabRow,ribbon,...[...header.children].filter(node=>node!==titleRow));
-  openTab(currentTab);
+  openTab(currentTab,{reveal:false});
 
   // ------------------------------------------------------------ Microsoft Word-style "Suchen und Ersetzen" dialog
   const find=(()=>{
@@ -1290,8 +1528,8 @@ export function installShell(ctx){
     if(!panel)return;
     panel.hidden=!floatsPanelOpen;
     $('#pdf-floats-btn')?.setAttribute('aria-pressed',String(floatsPanelOpen));
+    $('#pdf-floats-btn')?.setAttribute('aria-expanded',String(floatsPanelOpen));
     if(!floatsPanelOpen)return;
-    const cols=currentPdfColumns();
     const figs=cachedFloats.filter(f=>f.kind==='figure');
     const tabs=cachedFloats.filter(f=>f.kind==='table');
     const allFigs2=figs.length>0&&figs.every(f=>f.span===2);
@@ -1302,49 +1540,38 @@ export function installShell(ctx){
     const allBot=cachedFloats.length>0&&cachedFloats.every(f=>f.position==='b');
     const nodes=[
       el('div',{class:'floats-panel-head'},
-        el('strong',{text:cols===2?'Abb. & Tab. im 2-spaltigen PDF':'Abb. & Tab. im 1-spaltigen PDF'}),
+        el('strong',{text:'Tabellen & Abbildungen im PDF'}),
         button('Schließen',()=>{floatsPanelOpen=false;renderFloatsPanel();},{class:'floats-close-btn'})),
+      el('p',{class:'muted',style:'margin:0;font-size:11px',text:'1- oder 2-spaltig sowie oben oder unten platzieren. Größe direkt an der unteren rechten Ecke ziehen.'}),
+      el('div',{class:'floats-bulk-row'},
+        el('span',{class:'floats-bulk-label',text:'Alle Abbildungen ('+figs.length+')'}),
+        el('span',{class:'pdf-cols-group'},
+          button('1-spaltig',()=>applyFloatSpan('figure','all',1),{'aria-pressed':String(allFigs1),disabled:!figs.length}),
+          button('2-spaltig',()=>applyFloatSpan('figure','all',2),{'aria-pressed':String(allFigs2),disabled:!figs.length}))),
+      el('div',{class:'floats-bulk-row'},
+        el('span',{class:'floats-bulk-label',text:'Alle Tabellen ('+tabs.length+')'}),
+        el('span',{class:'pdf-cols-group'},
+          button('1-spaltig',()=>applyFloatSpan('table','all',1),{'aria-pressed':String(allTabs1),disabled:!tabs.length}),
+          button('2-spaltig',()=>applyFloatSpan('table','all',2),{'aria-pressed':String(allTabs2),disabled:!tabs.length}))),
+      el('div',{class:'floats-bulk-row'},
+        el('span',{class:'floats-bulk-label',text:'Position (alle)'}),
+        el('span',{class:'pdf-cols-group'},
+          button('Oben',()=>applyFloatSpan('all','all',undefined,'t'),{'aria-pressed':String(allTop),disabled:!cachedFloats.length}),
+          button('Unten',()=>applyFloatSpan('all','all',undefined,'b'),{'aria-pressed':String(allBot),disabled:!cachedFloats.length}))),
     ];
-    if(cols===2){
-      nodes.push(
-        el('p',{class:'muted',style:'margin:0;font-size:11px',text:'Im 2-spaltigen Layout werden Abbildungen und Tabellen ausschließlich oben ([t]) oder unten ([b]) positioniert.'}),
-        el('div',{class:'floats-bulk-row'},
-          el('span',{class:'floats-bulk-label',text:'Alle Abbildungen ('+figs.length+')'}),
-          el('span',{class:'pdf-cols-group'},
-            button('1-spaltig',()=>applyFloatSpan('figure','all',1),{'aria-pressed':String(allFigs1),disabled:!figs.length}),
-            button('2-spaltig',()=>applyFloatSpan('figure','all',2),{'aria-pressed':String(allFigs2),disabled:!figs.length}))),
-        el('div',{class:'floats-bulk-row'},
-          el('span',{class:'floats-bulk-label',text:'Alle Tabellen ('+tabs.length+')'}),
-          el('span',{class:'pdf-cols-group'},
-            button('1-spaltig',()=>applyFloatSpan('table','all',1),{'aria-pressed':String(allTabs1),disabled:!tabs.length}),
-            button('2-spaltig',()=>applyFloatSpan('table','all',2),{'aria-pressed':String(allTabs2),disabled:!tabs.length}))),
-        el('div',{class:'floats-bulk-row'},
-          el('span',{class:'floats-bulk-label',text:'Position (alle)'}),
-          el('span',{class:'pdf-cols-group'},
-            button('Alle oben [t]',()=>applyFloatSpan('all','all',undefined,'t'),{'aria-pressed':String(allTop),disabled:!cachedFloats.length}),
-            button('Alle unten [b]',()=>applyFloatSpan('all','all',undefined,'b'),{'aria-pressed':String(allBot),disabled:!cachedFloats.length}))),
-      );
-    }else{
-      nodes.push(el('p',{class:'muted',style:'margin:0;font-size:11.5px',text:'Im 1-spaltigen Layout stehen Abbildungen und Tabellen frei im Textfluss (keine Oben/Unten-Einschränkung).'}));
-    }
     if(cachedFloats.length){
       const list=el('div',{class:'floats-item-list'});
       for(const f of cachedFloats){
-        const prefix=f.kind==='table'?'Tab. '+f.number:'Abb. '+f.number;
+        const prefix=f.kind==='table'?'Tabelle '+f.number:'Abbildung '+f.number;
         const pos=f.position==='b'?'b':'t';
-        const rowControls=cols===2
-          ?[
-            el('span',{class:'pdf-cols-group'},
-              button('1-sp.',()=>applyFloatSpan(f.kind,f.number,1),{'aria-pressed':String(f.span===1),title:'In einer Spalte'}),
-              button('2-sp.',()=>applyFloatSpan(f.kind,f.number,2),{'aria-pressed':String(f.span===2),title:'Über beide Spalten (volle Breite)'})),
-            el('span',{class:'pdf-cols-group'},
-              button('Oben',()=>applyFloatSpan(f.kind,f.number,undefined,'t'),{'aria-pressed':String(pos==='t'),title:'Ganz oben auf der Seite/Spalte ([t])'}),
-              button('Unten',()=>applyFloatSpan(f.kind,f.number,undefined,'b'),{'aria-pressed':String(pos==='b'),title:'Ganz unten auf der Seite/Spalte ([b])'})),
-          ]
-          :[el('span',{class:'muted',style:'font-size:11px',text:'Frei im Textfluss'})];
         list.append(el('div',{class:'floats-item-row'},
           el('span',{class:'floats-item-name',text:prefix+(f.caption?' · '+f.caption:''),title:prefix+(f.caption?' · '+f.caption:'')}),
-          ...rowControls));
+          el('span',{class:'pdf-cols-group'},
+            button('1-spaltig',()=>applyFloatSpan(f.kind,f.number,1),{'aria-pressed':String(f.span===1),title:'In einer Spalte'}),
+            button('2-spaltig',()=>applyFloatSpan(f.kind,f.number,2),{'aria-pressed':String(f.span===2),title:'Über beide Spalten (volle Breite)'})),
+          el('span',{class:'pdf-cols-group'},
+            button('Oben',()=>applyFloatSpan(f.kind,f.number,undefined,'t'),{'aria-pressed':String(pos==='t'),title:'Ganz oben platzieren ([t])'}),
+            button('Unten',()=>applyFloatSpan(f.kind,f.number,undefined,'b'),{'aria-pressed':String(pos==='b'),title:'Ganz unten platzieren ([b])'}))));
       }
       nodes.push(list);
     }else{
@@ -1372,13 +1599,13 @@ export function installShell(ctx){
           el('span',{id:'pdf-zoom-val',class:'pdf-zoom-val',text:Math.round(pdfZoom*100)+' %'}),
           button('+',()=>setPdfZoom(pdfZoom+.15),{'aria-label':'PDF vergrößern',title:'PDF vergrößern'}),
           button('100 %',()=>setPdfZoom(1),{title:'PDF-Zoom zurücksetzen'})),
-        button('Abb. & Tab.',async()=>{
+        button('Tab. & Abb. ▾',async()=>{
           floatsPanelOpen=!floatsPanelOpen;
           if(floatsPanelOpen){
             try{const r=await post('/svc/floats',{text:editor.value},'list-floats');if(Array.isArray(r.floats))cachedFloats=r.floats;}catch{}
           }
           renderFloatsPanel();
-        },{id:'pdf-floats-btn','aria-pressed':String(floatsPanelOpen),title:'Für Abbildungen und Tabellen 1-spaltig oder 2-spaltig (volle Breite) auswählen'}),
+        },{id:'pdf-floats-btn','aria-pressed':String(floatsPanelOpen),'aria-expanded':String(floatsPanelOpen),'aria-haspopup':'true',title:'Tabellen & Abbildungen 1-/2-spaltig sowie oben/unten platzieren'}),
         el('span',{class:'pdf-cols-group',role:'group','aria-label':'Ansichtsmodus'},
           button('PDF',async()=>{
             await compileAndShowRealPdf({columns:currentPdfColumns()});
@@ -1388,7 +1615,10 @@ export function installShell(ctx){
             window.manuscriptLivePreviewActive=true;
             syncColumnsUi();
             renderLivePreview(currentPdfColumns(),activeTemplateId);
-          },{id:'pdf-mode-live-btn','aria-pressed':String(livePreviewMode),title:'Schnelle HTML-Entwurfsansicht während des Tippens'})),
+          },{id:'pdf-mode-live-btn','aria-pressed':String(livePreviewMode),title:'Schnelle HTML-Entwurfsansicht mit direktem Ziehen an der Ecke'})),
+        button('Aktualisieren',async()=>{
+          await compileAndShowRealPdf({columns:currentPdfColumns()});
+        },{id:'pdf-refresh-btn',title:'A4-PDF mit aktuellem Manuskriptstand neu kompilieren'}),
         button('⬇ PDF',async()=>{
           try{
             hint('A4-PDF wird erstellt …');
@@ -1419,18 +1649,14 @@ export function installShell(ctx){
       const existing=[...pagesBox.children].filter(n=>n!==bar&&n!==floatsPanel);
       if(existing.length)sheets.append(...existing);
       sheets.addEventListener('click',event=>{
-        const btn=event.target?.closest?.('.pdf-float-bar button[data-set-span], .pdf-page-float-pill button[data-set-span], .pdf-float-bar button[data-set-pos], .pdf-page-float-pill button[data-set-pos], .pdf-float-bar button[data-set-width]');
+        const btn=event.target?.closest?.('.pdf-float-bar button[data-set-span], .pdf-page-float-pill button[data-set-span], .pdf-float-bar button[data-set-pos], .pdf-page-float-pill button[data-set-pos]');
         if(!btn)return;
         const wrap=btn.closest('.pdf-float-bar, .pdf-page-float-pill');
         const kind=wrap?.dataset.floatKind;
         const num=Number(wrap?.dataset.floatNum);
         const span=Number(btn.dataset.setSpan);
         const pos=btn.dataset.setPos;
-        const widthPct=Number(btn.dataset.setWidth);
-        if(kind&&num&&Number.isFinite(widthPct)&&widthPct>=15&&widthPct<=100){
-          event.preventDefault();
-          applyFloatSize(kind,num,{width:widthPct});
-        }else if(kind&&num&&(span===1||span===2)){
+        if(kind&&num&&(span===1||span===2)){
           event.preventDefault();
           applyFloatSpan(kind,num,span);
         }else if(kind&&num&&(pos==='t'||pos==='b')){
@@ -1438,56 +1664,64 @@ export function installShell(ctx){
           applyFloatSpan(kind,num,undefined,pos);
         }
       });
-      sheets.addEventListener('change',event=>{
-        const target=event.target;
-        const wrap=target?.closest?.('.pdf-float-bar');
-        if(!wrap)return;
-        const kind=wrap.dataset.floatKind;
-        const num=Number(wrap.dataset.floatNum);
-        if(!kind||!num)return;
-        if(target.classList.contains('pdf-width-range')){
-          applyFloatSize(kind,num,{width:Number(target.value)});
-        }else if(target.classList.contains('pdf-height-input')){
-          const val=target.value.trim();
-          applyFloatSize(kind,num,{height:val?Number(val):''});
-        }else if(target.classList.contains('pdf-tab-font')){
-          applyFloatSize(kind,num,{fontSize:target.value});
-        }else if(target.classList.contains('pdf-tab-stretch')){
-          applyFloatSize(kind,num,{arraystretch:Number(target.value)});
-        }
-      });
-      // Corner drag-resize on interactive PDF figures
+      // Corner drag-resize on BOTH figures AND tables (no % inputs or sliders)
       sheets.addEventListener('pointerdown',event=>{
-        const handle=event.target?.closest?.('.pdf-fig-resize-handle');
+        const handle=event.target?.closest?.('.pdf-fig-resize-handle, .pdf-pill-resize-handle');
         if(!handle)return;
-        const frame=handle.closest('.pdf-fig-frame');
-        const figWrap=handle.closest('.pdf-figure');
-        if(!frame||!figWrap)return;
         event.preventDefault();
         const kind=handle.dataset.floatKind||'figure';
-        const num=Number(handle.dataset.floatNum||figWrap.dataset.floatNum||0);
+        const num=Number(handle.dataset.floatNum||0);
         if(!num)return;
-        const containerRect=figWrap.getBoundingClientRect();
+        // Mode A: direct corner handle on Live-preview figure or table frame
+        const frame=handle.closest('.pdf-fig-frame');
+        const floatWrap=handle.closest('.pdf-figure, .pdf-table');
+        if(frame&&floatWrap){
+          const hostBox=floatWrap.parentElement||floatWrap;
+          const startX=event.clientX;
+          const startW=kind==='table'?floatWrap.getBoundingClientRect().width:frame.getBoundingClientRect().width;
+          const maxW=Math.max(140,(kind==='table'?hostBox.getBoundingClientRect().width:floatWrap.getBoundingClientRect().width)-8);
+          let latestPct=Math.max(25,Math.min(100,Math.round((startW/maxW)*100)));
+          frame.classList.add('is-resizing');
+          const onMove=ev=>{
+            const dx=ev.clientX-startX;
+            const nextPct=Math.max(25,Math.min(100,Math.round(((startW+dx)/maxW)*100)));
+            latestPct=nextPct;
+            if(kind==='table'){
+              floatWrap.style.width=nextPct+'%';
+            }else{
+              frame.style.setProperty('--pdf-fig-w',nextPct+'%');
+            }
+          };
+          const onUp=()=>{
+            frame.classList.remove('is-resizing');
+            document.removeEventListener('pointermove',onMove);
+            document.removeEventListener('pointerup',onUp);
+            applyFloatSize(kind,num,{width:latestPct});
+          };
+          document.addEventListener('pointermove',onMove);
+          document.addEventListener('pointerup',onUp);
+          return;
+        }
+        // Mode B: corner drag grip on compiled PDF page pill (drag right = larger, left = smaller)
         const startX=event.clientX;
-        const startW=frame.getBoundingClientRect().width;
-        const maxW=Math.max(120,containerRect.width-8);
-        let latestPct=Math.round((startW/maxW)*100);
-        frame.classList.add('is-resizing');
+        const basePct=Math.max(25,Math.min(100,Number(handle.dataset.widthPct||85)));
+        const sheetEl=handle.closest('.sheet');
+        const refW=Math.max(200,(sheetEl?.getBoundingClientRect().width||520)*0.7);
+        let latestPct=basePct;
+        handle.classList.add('is-resizing');
         const onMove=ev=>{
           const dx=ev.clientX-startX;
-          const nextPct=Math.max(20,Math.min(100,Math.round(((startW+dx)/maxW)*100)));
-          latestPct=nextPct;
-          frame.style.setProperty('--pdf-fig-w',nextPct+'%');
-          const valBadge=figWrap.querySelector('.pdf-size-val');
-          if(valBadge)valBadge.textContent=nextPct+'%';
-          const range=figWrap.querySelector('.pdf-width-range');
-          if(range)range.value=String(nextPct);
+          latestPct=Math.max(25,Math.min(100,Math.round(basePct+(dx/refW)*100)));
+          hint((kind==='table'?'Tabelle ':'Abbildung ')+num+' · Größe wird angepasst …');
         };
         const onUp=()=>{
-          frame.classList.remove('is-resizing');
+          handle.classList.remove('is-resizing');
           document.removeEventListener('pointermove',onMove);
           document.removeEventListener('pointerup',onUp);
-          applyFloatSize(kind,num,{width:latestPct});
+          if(latestPct!==basePct){
+            handle.dataset.widthPct=String(latestPct);
+            applyFloatSize(kind,num,{width:latestPct});
+          }
         };
         document.addEventListener('pointermove',onMove);
         document.addEventListener('pointerup',onUp);
@@ -1500,6 +1734,19 @@ export function installShell(ctx){
         event.preventDefault();
         setPdfZoom(pdfZoom+(event.deltaY<0?.1:-.1));
       },{passive:false});
+      document.addEventListener('pointerdown',event=>{
+        if(!floatsPanelOpen)return;
+        if(!floatsPanel.contains(event.target)&&!bar.querySelector('#pdf-floats-btn')?.contains(event.target)){
+          floatsPanelOpen=false;
+          renderFloatsPanel();
+        }
+      });
+      document.addEventListener('keydown',event=>{
+        if(event.key==='Escape'&&floatsPanelOpen){
+          floatsPanelOpen=false;
+          renderFloatsPanel();
+        }
+      });
     }
     if(pagesBox.children.length!==3||pagesBox.children[0]!==bar||pagesBox.children[1]!==floatsPanel||pagesBox.children[2]!==sheets){
       pagesBox.replaceChildren(bar,floatsPanel,sheets);
@@ -1507,18 +1754,21 @@ export function installShell(ctx){
     return {pagesBox,bar,floatsPanel,sheets};
   }
 
-  // Place clickable 1-sp. | 2-sp. and Oben | Unten float pills beside Figure/Table captions on 2-column A4 PDF pages
+  // Place clean, crisp 1-sp./2-sp., Oben/Unten & corner-drag-resize control beside Figure/Table captions on PDF pages
   function parseSourceFloatMeta(src){
     const map=new Map();
     const counts={figure:0,table:0};
-    const re=/\\begin\{(figure|table)(\*?)\}(?:\[([^\]]*)\])?/g;
+    const re=/\\begin\{(figure|table)(\*?)\}(?:\[([^\]]*)\])?([\s\S]*?)\\end\{\1\2\}/g;
     let m;
     while((m=re.exec(String(src||'')))){
       const kind=m[1];
       counts[kind]+=1;
       const rawPos=String(m[3]||'');
+      const body=String(m[4]||'');
       const pos=/b/i.test(rawPos)&&!/t/i.test(rawPos)?'b':'t';
-      map.set(`${kind}:${counts[kind]}`,{span:m[2]==='*'?2:1,position:pos});
+      const wM=/width\s*=\s*([0-9.]+)\s*\\(?:linewidth|textwidth|columnwidth)/.exec(body)||/\\resizebox\{([0-9.]+)\\(?:linewidth|textwidth|columnwidth)\}/.exec(body);
+      const widthPct=wM?Math.max(25,Math.min(100,Math.round(Number(wM[1])*100))):85;
+      map.set(`${kind}:${counts[kind]}`,{span:m[2]==='*'?2:1,position:pos,widthPct});
     }
     return map;
   }
@@ -1534,7 +1784,7 @@ export function installShell(ctx){
   }
   document.addEventListener('manuscript-pdf-page-rendered',event=>{
     const {sheet,textDivs}=event.detail||{};
-    if(!sheet||!Array.isArray(textDivs)||currentPdfColumns()!==2)return;
+    if(!sheet||!Array.isArray(textDivs))return;
     sheet.querySelectorAll('.pdf-page-float-pill').forEach(n=>n.remove());
     const meta=parseSourceFloatMeta(editor.value);
     const placed=new Set();
@@ -1551,18 +1801,18 @@ export function installShell(ctx){
       const key=`${kind}:${num}`;
       if(placed.has(key)||!meta.has(key))continue;
       placed.add(key);
-      const info=meta.get(key)||{span:1,position:'t'};
+      const info=meta.get(key)||{span:1,position:'t',widthPct:85};
       const r=div.getBoundingClientRect();
-      const topPct=Math.max(1,Math.min(94,((r.top-sheetRect.top)/sheetRect.height)*100));
-      const rawLeftPct=((r.left-sheetRect.left)/sheetRect.width)*100;
-      const horizPos=rawLeftPct>35?'right:6px':`left:${Math.max(1,rawLeftPct).toFixed(2)}%`;
-      const pill=el('div',{class:'pdf-page-float-pill',data:{floatKind:kind,floatNum:String(num)},style:`top:calc(${topPct.toFixed(2)}% - 20px);${horizPos};max-width:calc(100% - 12px)`},
-        el('span',{class:'fp-lbl',text:(kind==='table'?'Tab. ':'Abb. ')+num}),
-        button('1-sp.',null,{data:{setSpan:'1'},'aria-pressed':String(info.span===1),title:'In einer Spalte platzieren'}),
-        button('2-sp.',null,{data:{setSpan:'2'},'aria-pressed':String(info.span===2),title:'Über beide Spalten (volle Breite)'}),
+      const topPct=Math.max(1.5,Math.min(92,((r.top-sheetRect.top)/sheetRect.height)*100));
+      const pill=el('div',{class:'pdf-page-float-pill',data:{floatKind:kind,floatNum:String(num)},style:`top:calc(${topPct.toFixed(2)}% - 24px);right:8px;max-width:calc(100% - 16px)`},
+        el('span',{class:'fp-lbl',text:(kind==='table'?'Tabelle ':'Abbildung ')+num}),
+        button('1-sp.',null,{data:{setSpan:'1'},'aria-pressed':String(info.span===1),title:'1-spaltig platzieren'}),
+        button('2-sp.',null,{data:{setSpan:'2'},'aria-pressed':String(info.span===2),title:'2-spaltig (volle Breite)'}),
         el('span',{class:'fp-sep'}),
-        button('Oben',null,{data:{setPos:'t'},'aria-pressed':String(info.position==='t'),title:'Ganz oben positionieren ([t])'}),
-        button('Unten',null,{data:{setPos:'b'},'aria-pressed':String(info.position==='b'),title:'Ganz unten positionieren ([b])'}));
+        button('Oben',null,{data:{setPos:'t'},'aria-pressed':String(info.position==='t'),title:'Oben platzieren ([t])'}),
+        button('Unten',null,{data:{setPos:'b'},'aria-pressed':String(info.position==='b'),title:'Unten platzieren ([b])'}),
+        el('span',{class:'fp-sep'}),
+        el('button',{type:'button',class:'pdf-pill-resize-handle',text:'⤡',data:{floatKind:kind,floatNum:String(num),widthPct:String(info.widthPct)},title:'Ziehen nach rechts/links, um Größe direkt anzupassen','aria-label':(kind==='table'?'Tabelle ':'Abbildung ')+num+' durch Ziehen skalieren'}));
       sheet.append(pill);
     }
   });
@@ -1573,7 +1823,13 @@ export function installShell(ctx){
     const seq=++pdfCompileSeq;
     livePreviewMode=false;
     window.manuscriptLivePreviewActive=false;
-    const tpl=(opts.template!==undefined?opts.template:(activeTemplateId||$('#word-page-layout')?.value||''))||'';
+    window.manuscriptPdfCompiling=true;
+    const refreshBtn=$('#pdf-refresh-btn');
+    const updateBtn=$('#update');
+    if(refreshBtn){refreshBtn.disabled=true;refreshBtn.textContent='Kompiliere …';}
+    if(updateBtn)updateBtn.disabled=true;
+    const rawTpl=(opts.template!==undefined?opts.template:(activeTemplateId||$('#word-page-layout')?.value||''))||'';
+    const tpl=rawTpl.startsWith('current:')?'':rawTpl;
     if(tpl)window.manuscriptActiveTemplateId=tpl;
     const cols=opts.columns||(activeColumnsOverride||detectColumns(editor.value));
     syncColumnsUi(cols);
@@ -1583,12 +1839,14 @@ export function installShell(ctx){
         const preview=await post('/project/template-preview',{text:editor.value,template:tpl,columns:cols,persistPreview:true},'compile-template-pdf');
         if(seq!==pdfCompileSeq)return;
         activeTemplateToken=preview.token||'';
+        window.manuscriptActiveTemplatePreviewToken=activeTemplateToken;
         if(preview.title)activeTemplateLabel=preview.title;
         if(preview.columns)syncColumnsUi(preview.columns);
         await ctx.showPdf(preview.token,ctx.scoped('/project/template.pdf?v='+encodeURIComponent(preview.token)),true);
         if(seq!==pdfCompileSeq)return;
         hint('PDF aktuell · '+(preview.title||tpl)+' ('+(preview.columns||cols)+'-spaltig)');
       }else{
+        window.manuscriptActiveTemplatePreviewToken='';
         const compiled=await post('/update',{text:editor.value,columns:cols},'compile-pdf');
         if(seq!==pdfCompileSeq)return;
         if(compiled.templateLabel)activeTemplateLabel=compiled.templateLabel;
@@ -1601,6 +1859,12 @@ export function installShell(ctx){
       initialPdfLoaded=true;
     }catch(error){
       if(seq===pdfCompileSeq)hint(error.message||'PDF-Erstellung fehlgeschlagen.');
+    }finally{
+      if(seq===pdfCompileSeq){
+        window.manuscriptPdfCompiling=false;
+        if(refreshBtn){refreshBtn.disabled=false;refreshBtn.textContent='Aktualisieren';}
+        if(updateBtn)updateBtn.disabled=false;
+      }
     }
   }
 
@@ -1638,12 +1902,31 @@ export function installShell(ctx){
     }
   }
 
-  function ensureInitialPdf(){
-    ensurePdfPaneStructure();
+  async function ensureInitialPdf(){
+    const pane=ensurePdfPaneStructure();
     syncColumnsUi();
-    if(!initialPdfLoaded&&editor.value&&!livePreviewMode){
-      initialPdfLoaded=true;
-      compileAndShowRealPdf();
+    if(initialPdfLoaded||livePreviewMode)return;
+    initialPdfLoaded=true;
+    try{
+      const st=await get('/status');
+      if(st?.pdf_ready){
+        const rev=String(st.revision||Date.now());
+        await ctx.showPdf(rev,ctx.scoped('/preview.pdf?v='+encodeURIComponent(rev)),true);
+        return;
+      }
+    }catch(err){
+      console.warn('[PDF] Initial PDF load failed:', err);
+    }
+    if(editor.value){
+      await compileAndShowRealPdf();
+      if(pane?.sheets && !pane.sheets.querySelector('.sheet, .pdf-page, canvas')){
+        livePreviewMode=true;
+        window.manuscriptLivePreviewActive=true;
+        syncColumnsUi();
+        await renderLivePreview(currentPdfColumns(),activeTemplateId);
+      }
+    }else{
+      initialPdfLoaded=false;
     }
   }
 
@@ -1740,43 +2023,278 @@ export function installShell(ctx){
     }catch(error){hint(error.message);}
   }
   const side=(()=>{
-    const aside=el('aside',{id:'side','aria-label':'Kommentare, Änderungen, Schreibprüfung und KI'});
-    const tabsRow=el('div',{class:'side-tabs',role:'tablist'}),body=el('div',{class:'side-body'});
-    const names={notes:'Kommentare',tasks:'Aufgaben',talk:'Team',changes:'Änderungen',review:'Prüfung',chat:'KI'};
+    const aside=el('aside',{id:'side','aria-label':'Dokument-Werkzeuge und Schnellleiste'});
+    const drawer=el('div',{class:'side-drawer'});
+    const drawerHead=el('div',{class:'side-drawer-head'});
+    const drawerTitle=el('strong',{class:'side-drawer-title',text:'Kommentare'});
+    const subTabsRow=el('div',{class:'side-subtabs',role:'tablist','aria-label':'Änderungen, Aufgaben und Team',hidden:true});
+    const body=el('div',{class:'side-body'});
+    const names={outline:'Gliederung',notes:'Kommentare',tasks:'Aufgaben',talk:'Team',changes:'Änderungen',review:'Prüfung',chat:'KI-Chat'};
+    const collabKeys=['changes','tasks','talk'];
     const tabButtons={},badges={},bodies={};
     for(const [key,label] of Object.entries(names)){
       badges[key]=el('span',{class:'badge'});
-      tabButtons[key]=button(label,()=>show(key),{role:'tab',data:{sideKey:key}});tabButtons[key].append(badges[key]);
       bodies[key]=el('section',{class:'panel',hidden:true});
-      tabsRow.append(tabButtons[key]);body.append(bodies[key]);
+      body.append(bodies[key]);
+      if(collabKeys.includes(key)){
+        tabButtons[key]=button(label,()=>show(key),{role:'tab',data:{sideKey:key}});
+        tabButtons[key].append(badges[key]);
+        subTabsRow.append(tabButtons[key]);
+      }
     }
-    const toggleButton=button('✕',()=>toggle(),{id:'side-toggle',title:'Seitenleiste einklappen','aria-label':'Seitenleiste einklappen'});
-    tabsRow.append(toggleButton);
-    aside.append(tabsRow,body);
+    const closeBtn=el('button',{type:'button',id:'side-toggle',class:'side-close-btn',title:'Bereich schließen','aria-label':'Bereich schließen',onclick:()=>close()});
+    closeBtn.innerHTML='<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg>';
+    drawerHead.append(drawerTitle,subTabsRow,closeBtn);
+    drawer.append(drawerHead,body);
+
+    // Live Section Outline panel inside #side (works identically in Normal & Focus View)
+    const outlineFilter=el('input',{type:'search',class:'side-outline-filter',placeholder:'Abschnitte filtern …','aria-label':'Abschnitte filtern'});
+    const outlineList=el('div',{class:'side-outline-list'});
+    const jumpToOutlineItem=(it,btnEl)=>{
+      outlineList.querySelectorAll('.side-outline-item[aria-current="true"]').forEach(n=>n.removeAttribute('aria-current'));
+      btnEl?.setAttribute('aria-current','true');
+      const norm=s=>String(s||'').replace(/\s+/g,' ').trim().toLowerCase();
+      const stripNum=s=>norm(s).replace(/^[a-z]?\d+(?:\.\d+)*\.?\s+/,'');
+      const targetNorm=norm(it.title);
+      const scrollContainerTo=(elNode)=>{
+        const prose=$('#word-prose');
+        const pane=prose?.closest('.source-pane');
+        const scroller=(prose&&prose.scrollHeight>prose.clientHeight+4)?prose:pane;
+        if(!scroller){
+          elNode.scrollIntoView({behavior:'auto',block:'start'});
+          return;
+        }
+        const alignNow=()=>{
+          const sRect=scroller.getBoundingClientRect();
+          const eRect=elNode.getBoundingClientRect();
+          const delta=(eRect.top-sRect.top)-64;
+          if(Math.abs(delta)>4){
+            scroller.scrollTop=Math.max(0,Math.round(scroller.scrollTop+delta));
+          }
+        };
+        alignNow();
+        requestAnimationFrame(()=>{
+          alignNow();
+          requestAnimationFrame(alignNow);
+        });
+        setTimeout(alignNow,120);
+      };
+      const scrollWordHeading=()=>{
+        const prose=$('#word-prose');
+        if(!prose||prose.hidden)return false;
+        const headings=[...prose.querySelectorAll('h1,h2,h3,h4,h5,h6,[data-block-kind="heading"],.word-heading')];
+        // 1) Exact source-offset match among headings
+        let hit=headings.find(n=>{
+          const ds=Number(n.dataset?.start),de=Number(n.dataset?.end);
+          return Number.isFinite(ds)&&Number.isFinite(de)&&it.titleStart>=ds&&it.titleStart<=de;
+        });
+        // 2) Exact heading title match (respecting duplicate title occurrence index)
+        if(!hit){
+          const exactMatches=headings.filter(n=>{
+            const full=norm(n.textContent);
+            const plain=stripNum(n.textContent);
+            return plain===targetNorm||full===targetNorm||(it.num&&full===norm(`${it.num} ${it.title}`));
+          });
+          if(exactMatches.length){
+            hit=exactMatches[Math.min(it.occIdx||0,exactMatches.length-1)];
+          }
+        }
+        // 3) Partial fallback among headings
+        if(!hit&&targetNorm.length>=4){
+          hit=headings.find(n=>stripNum(n.textContent).includes(targetNorm));
+        }
+        if(!hit)return false;
+        scrollContainerTo(hit);
+        hit.classList.remove('outline-jump-flash');
+        void hit.offsetWidth;
+        hit.classList.add('outline-jump-flash');
+        setTimeout(()=>hit.classList.remove('outline-jump-flash'),1400);
+        return true;
+      };
+      const scrollPdfHeading=()=>{
+        const pagesEl=$('#pages');
+        if(!pagesEl||pagesEl.hidden||pagesEl.offsetParent===null)return;
+        const pdfNodes=[...pagesEl.querySelectorAll('.live-preview-sheet h1,.live-preview-sheet h2,.live-preview-sheet h3,.live-preview-sheet h4,.textLayer span')];
+        const hit=pdfNodes.find(n=>{
+          const plain=stripNum(n.textContent);
+          return plain.length>=3&&(plain===targetNorm||(targetNorm.length>=6&&plain.includes(targetNorm)));
+        });
+        if(hit){
+          const pRect=pagesEl.getBoundingClientRect();
+          const hRect=hit.getBoundingClientRect();
+          const nextTop=Math.max(0,Math.round(pagesEl.scrollTop+(hRect.top-pRect.top)-64));
+          try{pagesEl.scrollTo({top:nextTop,behavior:'smooth'});}catch{pagesEl.scrollTop=nextTop;}
+        }
+      };
+      if(wordMode()){
+        const scrolledDirectly=scrollWordHeading();
+        if(!scrolledDirectly){
+          const ok=typeof window.manuscriptJumpToRange==='function'
+            ?window.manuscriptJumpToRange(it.titleStart,it.titleEnd,'style',it.title)
+            :false;
+          if(!ok)reveal(it.titleStart,it.titleEnd);
+        }
+      }else if(typeof window.manuscriptJumpToRange==='function'){
+        window.manuscriptJumpToRange(it.titleStart,it.titleEnd,'style',it.title);
+      }else{
+        reveal(it.titleStart,it.titleEnd);
+      }
+      scrollPdfHeading();
+    };
+    const renderSideOutline=()=>{
+      const src=String(editor?.value||'');
+      const q=outlineFilter.value.trim().toLowerCase();
+      const re=/\\(part|chapter|section|subsection|subsubsection)\*?(?:\[[^\]]*\])?\{([^}]*)\}/g;
+      const items=[];
+      const seenTitles=new Map();
+      let m;
+      let s1=0,s2=0,s3=0;
+      while((m=re.exec(src))){
+        const lvl=m[1];
+        const rawInner=m[2];
+        const rawTitle=rawInner.replace(/\\[a-zA-Z]+\*?(?:\[[^\]]*\])?\{([^}]*)\}/g,'$1').replace(/[{}~]/g,' ').replace(/\s+/g,' ').trim();
+        if(!rawTitle)continue;
+        let num='';
+        if(lvl==='section'){s1++;s2=0;s3=0;num=`${s1}`;}
+        else if(lvl==='subsection'){s2++;s3=0;num=`${s1}.${s2}`;}
+        else if(lvl==='subsubsection'){s3++;num=`${s1}.${s2}.${s3}`;}
+        const titleKey=rawTitle.toLowerCase();
+        const occIdx=seenTitles.get(titleKey)||0;
+        seenTitles.set(titleKey,occIdx+1);
+        if(q&&!titleKey.includes(q)&&!num.includes(q))continue;
+        const braceIdx=m[0].lastIndexOf('{');
+        const titleStart=braceIdx>=0?m.index+braceIdx+1:m.index;
+        const titleEnd=braceIdx>=0?titleStart+rawInner.length:m.index+m[0].length;
+        items.push({lvl,num,title:rawTitle,occIdx,pos:m.index,len:m[0].length,titleStart,titleEnd});
+      }
+      outlineList.replaceChildren();
+      if(!items.length){
+        outlineList.append(el('p',{class:'empty',text:q?'Kein passender Abschnitt gefunden.':'Noch keine Abschnitte (\\section) im Manuskript.'}));
+        return;
+      }
+      for(const it of items){
+        const btn=el('button',{type:'button',class:'side-outline-item','data-level':it.lvl},
+          el('span',{class:'so-num',text:it.num||'·'}),
+          el('span',{class:'so-title',text:it.title}));
+        btn.addEventListener('click',()=>jumpToOutlineItem(it,btn));
+        outlineList.append(btn);
+      }
+    };
+    outlineFilter.addEventListener('input',renderSideOutline);
+    bodies.outline.append(
+      el('div',{class:'side-outline-head'},outlineFilter),
+      outlineList
+    );
+
+    // Unified sleek right quick-rail (~50px, inspired by Reading Mode mini-bar)
+    const quickRail=el('nav',{id:'quick-rail','aria-label':'Schnellleiste'});
+    const qrButtons={};
+    const qrBadges={};
+    const makeQrBtn=(id,label,svgBody,title,onclick,opts={})=>{
+      const b=el('button',{type:'button',id,class:'qr-btn'+(opts.class?' '+opts.class:''),title,'aria-label':opts.ariaLabel||title,'aria-pressed':'false',onclick});
+      const ico=el('span',{class:'qr-ico','aria-hidden':'true'});
+      ico.innerHTML=`<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round">${svgBody}</svg>`;
+      const lbl=el('span',{class:'qr-lbl',text:label});
+      b.append(ico,lbl);
+      if(opts.badgeKey){
+        const bd=el('span',{class:'qr-badge'});
+        qrBadges[opts.badgeKey]=bd;
+        b.append(bd);
+      }
+      return b;
+    };
+    const toggleDrawerKey=key=>{
+      if(open&&((key==='changes'&&collabKeys.includes(current))||current===key)){
+        close();
+      }else{
+        show(key);
+      }
+    };
+    qrButtons.outline=makeQrBtn('qr-outline-btn','Gliederung','<path d="M3 4h10M5.5 8h7.5M5.5 12h7.5M3 8h.01M3 12h.01"/>','Gliederung & Abschnitte',()=>toggleDrawerKey('outline'));
+    qrButtons.notes=makeQrBtn('qr-notes-btn','Kommentare','<path d="M2.5 3.5h11v7.5H7l-3 2.5V11H2.5z"/>','Kommentare',()=>toggleDrawerKey('notes'),{badgeKey:'notes'});
+    qrButtons.changes=makeQrBtn('qr-changes-btn','Änderungen','<path d="M3 5.5h8.5M9 3l2.5 2.5L9 8M13 10.5H4.5M7 8l-2.5 2.5L7 13"/>','Änderungen, Aufgaben & Team',()=>toggleDrawerKey('changes'),{badgeKey:'changes'});
+    qrButtons.review=makeQrBtn('qr-review-btn','Prüfung','<path d="M3 8.5l3.2 3.2L13 4.8"/>','Schreibprüfung',()=>toggleDrawerKey('review'),{badgeKey:'review'});
+    qrButtons.chat=makeQrBtn('qr-chat-btn','KI-Chat','<path d="M8 2.2l1.4 3.9 3.9 1.4-3.9 1.4L8 12.8l-1.4-3.9-3.9-1.4 3.9-1.4z"/>','KI-Chat',()=>toggleDrawerKey('chat'));
+
+    const qrFocusToggle=makeQrBtn('qr-focus-mode-btn','Fokus','<circle cx="8" cy="8" r="5.2"/><circle cx="8" cy="8" r="2"/>','Fokus-Ansicht umschalten (Alt+Umschalt+L)',()=>toggleReadingMode(),{class:'qr-util'});
+    const qrParaDimBtn=makeQrBtn('rm-focus-btn','Absatz','<path d="M3 4h10" opacity=".4"/><path d="M2.5 8h11" stroke-width="1.9"/><path d="M3 12h10" opacity=".4"/>','Absatz-Fokus ein-/ausschalten',()=>{
+      readingFocusRuler=!readingFocusRuler;
+      document.body.classList.toggle('reading-focus-soft',readingModeActive&&readingFocusRuler);
+      qrParaDimBtn.setAttribute('aria-pressed',String(readingFocusRuler));
+    },{class:'qr-util qr-focus-only'});
+    const qrDesignBtn=makeQrBtn('rm-design-btn','Ansicht','<circle cx="8" cy="8" r="5.5"/><path d="M8 2.5a5.5 5.5 0 0 1 0 11z" fill="currentColor" stroke="none"/>','Darstellung, Helligkeit & barrierearme Ansicht',()=>{
+      readingDesignPopover.hidden=!readingDesignPopover.hidden;
+      qrDesignBtn.setAttribute('aria-expanded',String(!readingDesignPopover.hidden));
+    },{class:'qr-util'});
+    const qrExitFocusBtn=makeQrBtn('rm-exit-btn','Beenden','<path d="M4 4l8 8M12 4l-8 8"/>','Fokus-Ansicht beenden (Esc)',()=>toggleReadingMode(false),{class:'qr-util qr-focus-only qr-exit'});
+
+    quickRail.append(
+      el('div',{class:'qr-group'},qrButtons.outline,qrButtons.notes,qrButtons.changes,qrButtons.review,qrButtons.chat),
+      el('div',{class:'qr-sep','aria-hidden':'true'}),
+      el('div',{class:'qr-group qr-bottom'},qrFocusToggle,qrParaDimBtn,qrDesignBtn,qrExitFocusBtn)
+    );
+
+    aside.append(drawer,quickRail);
     main.after(aside);
-    // Floating bottom-right reopen button when right sidebar is collapsed (eliminates vertical collapsed strip)
-    const sideFab=button('Seitenleiste',()=>toggle(),{
-      id:'side-fab-reopen',
-      class:'side-fab-reopen',
-      title:'Rechte Seitenleiste wieder öffnen (Kommentare, Prüfung, KI)',
-      'aria-label':'Rechte Seitenleiste wieder öffnen',
-    });
-    sideFab.innerHTML='<span aria-hidden="true">◫</span><span>Seitenleiste</span>';
-    document.body.append(sideFab);
-    let current=localStorage.getItem('shell-side')||'notes',open=localStorage.getItem('shell-side-open')!=='0';
+
+    // Sync badge text from legacy side.badges.* to quick-rail icons automatically
+    const syncQrBadges=()=>{
+      const numVal=k=>Number.parseInt(String(badges[k]?.textContent||'').trim(),10)||0;
+      if(qrBadges.notes)qrBadges.notes.textContent=badges.notes?.textContent?.trim()||'';
+      if(qrBadges.review)qrBadges.review.textContent=badges.review?.textContent?.trim()||'';
+      if(qrBadges.changes){
+        const total=numVal('changes')+numVal('tasks')+numVal('talk');
+        qrBadges.changes.textContent=total>0?String(total):'';
+      }
+    };
+    const badgeObs=new MutationObserver(syncQrBadges);
+    for(const b of Object.values(badges))badgeObs.observe(b,{childList:true,characterData:true,subtree:true});
+
+    let current=localStorage.getItem('shell-side')||'notes';
+    if(!names[current])current='notes';
+    let open=localStorage.getItem('shell-side-open')==='1';
     function paint(){
       aside.dataset.open=String(open);
       document.body.classList.toggle('side-is-closed',!open);
-      sideFab.hidden=open;
-      toggleButton.textContent=open?'✕':'‹';
-      toggleButton.setAttribute('aria-label',open?'Seitenleiste einklappen':'Seitenleiste öffnen');
-      for(const key of Object.keys(names)){bodies[key].hidden=key!==current;tabButtons[key].setAttribute('aria-selected',String(open&&key===current));}
+      const isCollab=collabKeys.includes(current);
+      drawerTitle.hidden=isCollab;
+      subTabsRow.hidden=!isCollab;
+      if(!isCollab)drawerTitle.textContent=names[current]||'';
+      for(const key of Object.keys(names)){
+        bodies[key].hidden=key!==current;
+        if(tabButtons[key])tabButtons[key].setAttribute('aria-selected',String(open&&key===current));
+      }
+      qrButtons.outline.setAttribute('aria-pressed',String(open&&current==='outline'));
+      qrButtons.notes.setAttribute('aria-pressed',String(open&&current==='notes'));
+      qrButtons.changes.setAttribute('aria-pressed',String(open&&isCollab));
+      qrButtons.review.setAttribute('aria-pressed',String(open&&current==='review'));
+      qrButtons.chat.setAttribute('aria-pressed',String(open&&current==='chat'));
+      if(open&&current==='outline')renderSideOutline();
     }
-    function show(key){current=key;open=true;localStorage.setItem('shell-side',key);localStorage.setItem('shell-side-open','1');paint();document.dispatchEvent(new CustomEvent('shell-side',{detail:key}));}
-    function close(){open=false;localStorage.setItem('shell-side-open','0');paint();document.dispatchEvent(new CustomEvent('shell-side',{detail:''}));}
-    function toggle(){open=!open;localStorage.setItem('shell-side-open',open?'1':'0');paint();document.dispatchEvent(new CustomEvent('shell-side',{detail:open?current:''}));}
+    function show(key){
+      if(!names[key])return;
+      current=key;open=true;
+      localStorage.setItem('shell-side',key);
+      localStorage.setItem('shell-side-open','1');
+      paint();
+      document.dispatchEvent(new CustomEvent('shell-side',{detail:key}));
+    }
+    function close(){
+      open=false;
+      localStorage.setItem('shell-side-open','0');
+      paint();
+      document.dispatchEvent(new CustomEvent('shell-side',{detail:''}));
+    }
+    function toggle(){
+      open=!open;
+      localStorage.setItem('shell-side-open',open?'1':'0');
+      paint();
+      document.dispatchEvent(new CustomEvent('shell-side',{detail:open?current:''}));
+    }
+    editor?.addEventListener('input',()=>{if(open&&current==='outline')renderSideOutline();});
+    document.addEventListener('manuscript-layout-rendered',()=>{if(open&&current==='outline')renderSideOutline();});
     paint();
-    return {show,close,toggle,bodies,badges,get current(){return open?current:'';}};
+    return {show,close,toggle,bodies,badges,quickRail,qrFocusToggle,qrParaDimBtn,qrDesignBtn,get current(){return open?current:'';}};
   })();
 
   // Barrierearme HTML- & MathML-Ansicht (WCAG 2.2 AA alternative view next to PDF)
@@ -1832,6 +2350,7 @@ export function installShell(ctx){
       catalog=(await get('/authoring/capabilities')).models||[];
     }catch{catalog=[];}
     await refreshConnectionsBadge();
+    await refreshUploadsBadge();
     syncAiSidebarState();
   };
   if(chat){
@@ -2283,20 +2802,18 @@ export function installShell(ctx){
   if(reviewDock){
     const empty=el('p',{class:'empty',text:'Die Schreibprüfung ist aus. Einschalten unter Prüfen › Schreibprüfung.'});
     const jump=el('div',{class:'panel-head review-filter-bar',hidden:true});
-    const qaStrip=el('div',{class:'review-qa-strip'},
-      button('Qualität & Konsistenz',()=>openScientificQaSuite('rigor'),{class:'ws-btn-sm',title:'Methodische Strenge, Zitate & SI, Abkürzungen, Beleg-Audit, Zahlen-Konsistenz & Tiefenprüfung'})
-    );
-    side.bodies.review.append(qaStrip,jump,empty,reviewDock);
+    side.bodies.review.append(jump,empty,reviewDock);
+    const isDialectHit=(i)=>Boolean(i&&(i.categoryGroup==='dialect'||/Sprachvariante|UK\/US-Schreibweise/i.test(String(i.message||''))));
     document.addEventListener('manuscript-review',event=>{
-      const pack=event.detail,issues=Array.isArray(pack)?pack:(pack?.issues||[]);
-      const running=Boolean(pack?.running);
+      const pack=event.detail,allIssues=Array.isArray(pack)?pack:(pack?.issues||[]);
+      const issues=allIssues.filter(i=>!isDialectHit(i));
       const counts=$('.review-counts');
       if(counts&&counts.parentElement!==jump)jump.append(counts);
-      jump.hidden=!counts||!issues.length;
       const on=$('#spelling')?.getAttribute('aria-pressed')==='true',total=issues.length;
+      jump.hidden=!counts||!on;
       side.badges.review.textContent=on&&total?String(total):'';
-      empty.hidden=on&&(total>0||running);
-      empty.textContent=on?'Keine Auffälligkeiten gefunden. Einen Satz markieren und „Stil überarbeiten“ wählen holt direkte Formulierungs-Varianten.':'Die Schreibprüfung ist aus. Einschalten unter Überprüfen › Schreibprüfung.';
+      empty.hidden=on;
+      empty.textContent='Die Schreibprüfung ist aus. Einschalten unter Prüfen › Schreibprüfung.';
     });
     document.addEventListener('manuscript-review-focus',()=>{
       side.show('review');
@@ -3200,59 +3717,128 @@ export function installShell(ctx){
   async function rewritePassage(scope,contextHint=rightClickTarget,explicitRange=null){
     wordMenu.hidden=true;
     const range=explicitRange||passage(scope,contextHint);
+    const anchorCard=explicitRange?.anchorCard&&explicitRange.anchorCard.isConnected?explicitRange.anchorCard:null;
     side.show('review');
     const dock=$('#review-dock');
     if(!dock)return;
     dock.hidden=false;
-    const statusCard=el('article',{class:'card style','data-variant-card':'1'});
-    const statusTitle=el('div',{class:'text',text:scope==='paragraph'?'Absatz wird stilistisch analysiert …':'Satz wird stilistisch analysiert …'});
-    statusCard.append(statusTitle);dock.prepend(statusCard);
+
+    // Mount cleanly right inside the clicked style card when triggered from Schreibprüfung,
+    // otherwise as a dedicated box at the top of #review-dock.
+    const hostBox=el('div',{class:'rewrite-inline-box','data-variant-card':anchorCard?'0':'1'});
+    if(anchorCard){
+      anchorCard.querySelectorAll('.rewrite-inline-box').forEach(n=>n.remove());
+      anchorCard.append(hostBox);
+    }else{
+      dock.querySelectorAll(':scope > .rewrite-inline-box').forEach(n=>n.remove());
+      dock.prepend(hostBox);
+    }
+
+    const statusLine=el('div',{class:'rewrite-inline-status',text:scope==='paragraph'?'Absatz wird stilistisch überarbeitet …':'Satz wird stilistisch überarbeitet …'});
+    hostBox.append(statusLine);
     try{
-      const sideBody=dock.closest('.side-body');
-      if(sideBody)sideBody.scrollTop=0;
-      statusCard.scrollIntoView({behavior:'smooth',block:'nearest'});
+      if(anchorCard)anchorCard.scrollIntoView({behavior:'smooth',block:'nearest'});
+      else{
+        const sideBody=dock.closest('.side-body');
+        if(sideBody)sideBody.scrollTop=0;
+      }
     }catch{}
-    if(!range?.text?.trim()){statusTitle.textContent='Kein Satz an dieser Stelle.';return;}
-    const renderVariantCards=(variants,sourceLabel,perKeySource={})=>{
-      statusCard.remove();
+    if(!range?.text?.trim()){statusLine.textContent='Kein Satz an dieser Stelle erkannt.';return;}
+
+    const applyRewriteText=async(nextRawText,chosenLabel)=>{
+      const finalText=String(nextRawText||'').trim();
+      if(!finalText){hint('Bitte eine nicht-leere Formulierung eingeben.');return false;}
+      const currentVal=editor.value;
+      let s=range.start,e=range.end;
+      if(currentVal.slice(s,e)!==range.text){
+        const relocated=currentVal.indexOf(range.text);
+        if(relocated<0){
+          hint('Der Originalsatz wurde zwischenzeitlich verändert. Bitte erneut auf „Satz überarbeiten“ klicken.');
+          return false;
+        }
+        s=relocated;e=relocated+range.text.length;
+      }
+      const liveCard=hostBox.closest('.card')||anchorCard;
+      hostBox.remove();
+      if(liveCard)liveCard.remove();
+      const nextSource=currentVal.slice(0,s)+finalText+currentVal.slice(e);
+      if(wordMode()){
+        const ok=await shared.patchSource(nextSource,s+finalText.length);
+        if(!ok){
+          await setSource(nextSource,s+finalText.length);
+        }
+      }else{
+        await setSource(nextSource,s+finalText.length);
+      }
+      window.manuscriptReview?.schedule?.();
+      document.dispatchEvent(new CustomEvent('manuscript-request-save',{detail:{reason:'style-rewrite'}}));
+      hint(chosenLabel?`Formulierung („${chosenLabel}“) übernommen.`:'Überarbeiteten Satz übernommen.');
+      return true;
+    };
+
+    const renderInlineRewriteUi=(variants,sourceLabel,perKeySource={},aiError='')=>{
+      hostBox.replaceChildren();
+      const headRow=el('div',{class:'rewrite-inline-head'},
+        el('strong',{text:'Vorschläge zum Überarbeiten'}),
+        button('Schließen',()=>hostBox.remove(),{class:'rewrite-inline-close'})
+      );
+      hostBox.append(headRow);
+
       const labels=[['concise','Straffer'],['plain','Verständlicher'],['academic','Akademisch']];
-      const seen=new Set([range.text.trim()]);
+      const origClean=range.text.trim();
+      const seen=new Set([origClean]);
       let created=0;
+
+      // Inline editable custom draft (pre-filled with current sentence, updated when clicking "Anpassen")
+      const editInput=el('textarea',{
+        class:'rewrite-custom-input',
+        rows:'3',
+        'aria-label':'Satz direkt bearbeiten',
+      });
+      editInput.value=origClean;
+
       for(const [key,label] of labels){
         const text=typeof variants?.[key]==='string'?variants[key].trim().replace(/^```(?:latex|tex)?\s*|```$/g,''):'';
         const cleanDisplay=typeof window.manuscriptLatexToWordDisplay==='function'?window.manuscriptLatexToWordDisplay(text):text;
         if(!text||seen.has(text)||seen.has(cleanDisplay))continue;
         seen.add(text);seen.add(cleanDisplay);
         created++;
-        const card=el('article',{class:'card review-card-item style','data-variant-card':'1'});
-        const diffView=typeof window.manuscriptFocusedDiff==='function'
-          ?window.manuscriptFocusedDiff(range.text.trim(),text)
-          :el('div',{class:'diff-new',text:cleanDisplay});
-        card.append(
-          el('div',{class:'meta review-card-head'},el('b',{text:'Stil · '+label}),el('span',{text:perKeySource[key]||sourceLabel})),
-          diffView,
-          el('div',{class:'tools'},
-            button('Übernehmen',async()=>{
-              if(editor.value.slice(range.start,range.end)!==range.text){hint('Der Text hat sich geändert. Den Satz erneut überarbeiten.');return;}
-              if(wordMode()){
-                await shared.editMarkup({source:editor.value,start:range.start,end:range.end},{start:range.start,end:range.end,text,position:range.start+text.length});
-              }else{
-                await setSource(editor.value.slice(0,range.start)+text+editor.value.slice(range.end),range.start+text.length);
-              }
-              card.remove();
-              hint('Vorschlag („'+label+'“) übernommen.');
-            },{class:'primary'}),
-            button('Ignorieren',()=>card.remove())));
-        dock.prepend(card);
+        const opt=el('div',{class:'rewrite-option'});
+        const optHead=el('div',{class:'rewrite-option-head'},
+          el('span',{class:'rewrite-option-label',text:label}),
+          el('span',{class:'rewrite-option-src',text:perKeySource[key]||sourceLabel})
+        );
+        const fullPreview=el('div',{class:'rewrite-option-text',text:cleanDisplay});
+        const optTools=el('div',{class:'tools'},
+          button('Übernehmen',()=>applyRewriteText(text,label),{class:'primary'}),
+          button('Anpassen',()=>{editInput.value=text;editInput.focus();})
+        );
+        opt.append(optHead,fullPreview,optTools);
+        hostBox.append(opt);
       }
-      if(created){
-        try{
-          const sideBody=dock.closest('.side-body');
-          if(sideBody)sideBody.scrollTop=0;
-        }catch{}
+
+      if(!created){
+        const info=el('p',{class:'rewrite-inline-note',text:aiError
+          ?`Kein automatischer KI-Vorschlag (${modelNotice(aiError)}). Du kannst den Satz unten direkt anpassen oder über „Verbindungen“ ein KI-Modell aktivieren.`
+          :'Kein automatischer Alternativsatz verfügbar. Du kannst den Satz direkt hier bearbeiten oder über „Verbindungen“ ein KI-Modell für stilistische Umformulierungen verbinden.'});
+        hostBox.append(info);
+      }else if(aiError){
+        hostBox.append(el('p',{class:'rewrite-inline-note',text:'Lokale Vorschläge aktiv ('+modelNotice(aiError)+').'}));
       }
+
+      const customBox=el('div',{class:'rewrite-custom-box'},
+        el('label',{class:'rewrite-custom-label',text:'Direkt bearbeiten & übernehmen'}),
+        editInput,
+        el('div',{class:'tools'},
+          button('Änderung übernehmen',()=>applyRewriteText(editInput.value,'Eigene Fassung'),{class:'primary'}),
+          button('Neu generieren',()=>rewritePassage(scope,contextHint,range)),
+          !created?button('KI verbinden',()=>openConnectionsHub('ai')):null
+        )
+      );
+      hostBox.append(customBox);
       return created;
     };
+
     try{
       const caps=await get('/authoring/capabilities').catch(()=>({models:[]}));
       const models=Array.isArray(caps.models)?caps.models:[];
@@ -3273,7 +3859,7 @@ export function installShell(ctx){
           else if(typeof data?.answer==='string'&&!/^(?:null|undefined)$/i.test(data.answer.trim())){
             try{const parsed=JSON.parse(data.answer);if(parsed&&typeof parsed==='object')ai=parsed;}catch{ai={concise:data.answer};}
           }else if(data?.suggestion&&!/^(?:null|undefined)$/i.test(String(data.suggestion).trim()))ai={concise:data.suggestion};
-          const resolvedSource=data?._source==='local'?'Lokale Stilprüfung':(data?._model?`${sourceLabel}`:sourceLabel);
+          const resolvedSource=data?._source==='local'?'Lokale Stilprüfung':sourceLabel;
           const merged={};
           for(const key of ['concise','plain','academic']){
             const aiText=typeof ai[key]==='string'&&!/^(?:null|undefined)$/i.test(ai[key].trim())?ai[key].trim():'';
@@ -3292,26 +3878,10 @@ export function installShell(ctx){
           sourceLabel='Lokale Stilprüfung';
         }
       }
-      const count=renderVariantCards(variants,sourceLabel,perKeySource);
-      if(!count){
-        const fallback=el('article',{class:'card style','data-variant-card':'1'});
-        const msg=aiError
-          ? `KI-Überarbeitung fehlgeschlagen (${chosen?.label||'KI'}): ${modelNotice(aiError)}`
-          : chosen
-            ? `Das Modell (${chosen.label||chosen.id}) hat keine abweichende Formulierung geliefert. Bitte Satz markieren und erneut versuchen oder ein anderes Modell wählen.`
-            : 'Bitte mindestens einen vollständigen Satz (ab 4 Wörtern) markieren oder über „Verbindungen“ OpenRouter / Gemini / Ollama verbinden.';
-        fallback.append(
-          el('div',{class:'text',text:msg}),
-          el('div',{class:'tools'},
-            button('Erneut versuchen',()=>{fallback.remove();rewritePassage(scope,contextHint,range);},{class:'primary'}),
-            button('Verbindungen',()=>{fallback.remove();openConnectionsHub('ai');}),
-            button('Stil-Dialog öffnen',()=>{fallback.remove();$('#open-style')?.click();}),
-            button('Schließen',()=>fallback.remove())));
-        dock.prepend(fallback);
-      }else if(aiError){
-        hint('Hinweis: Lokale Stilvorschläge genutzt ('+modelNotice(aiError)+')');
-      }
-    }catch(error){statusTitle.textContent=modelNotice(error.message);}
+      renderInlineRewriteUi(variants,sourceLabel,perKeySource,aiError);
+    }catch(error){
+      statusLine.textContent=modelNotice(error.message);
+    }
   }
   window.manuscriptRewriteRange=range=>rewritePassage('sentence',null,range);
   window.manuscriptOpenConnections=(tab='ai')=>openConnectionsHub(tab);
@@ -4436,13 +5006,18 @@ export function installShell(ctx){
   autoBox.checked=localStorage.getItem('shell-autosave')!=='0';
   autoBox.onchange=()=>localStorage.setItem('shell-autosave',autoBox.checked?'1':'0');
   const langChip=el('span',{id:'status-lang-chip',text:'Englisch (GB)',title:'Sprache der Schreibprüfung'});
-  const styleChip=button('',()=>{openTab('Referenzen');$('#cite-style')?.focus();},{id:'status-style-chip',title:'Zitierstil ändern'});
-  const templateChip=button('',()=>openTab('Layout'),{id:'status-template-chip',title:'Vorlage ändern'});
+  const styleChip=button('',()=>{openTab('Quellen',{reveal:true});$('#cite-style')?.focus();},{id:'status-style-chip',title:'Zitierstil ändern'});
+  const templateChip=button('',()=>openTab('Layout',{reveal:true}),{id:'status-template-chip',title:'Vorlage ändern'});
   const cloudChip=button('Cloud: aus',()=>dialogs.cloud(),{id:'status-cloud-chip',title:'Cloud-Abgleich einrichten'});
   const who=$('#github-who');
-  const autoSaveLabel=el('label',{id:'status-autosave-label',title:'Nach kurzer Schreibpause von selbst speichern'},autoBox,' Automatisch speichern');
-  status.append(activityBar,stateBox,pdfChip,$('.word-count'),statusAiChip,langChip,styleChip,templateChip,cloudChip,
-    ...(who?[who]:[]),autoSaveLabel);
+  const autoSaveLabel=el('label',{id:'status-autosave-label',title:'Nach kurzer Schreibpause von selbst speichern'},autoBox,' Auto-Speichern');
+  const statusPaneGroup=el('span',{id:'status-pane-group',class:'status-pane-group',role:'group','aria-label':'Ansicht wechseln'},...statusPaneBtns);
+  const statusZoomGroup=el('span',{id:'status-zoom-group',class:'status-zoom-group',role:'group','aria-label':'Zoom'},
+    el('button',{type:'button',class:'status-zoom-btn',text:'−','aria-label':'Verkleinern',title:'Text und PDF verkleinern',onclick:()=>setZoom(zoom-.1)}),
+    el('button',{type:'button',class:'status-zoom-reset',title:'Zoom auf 100 % zurücksetzen',onclick:()=>setZoom(1)},statusZoomValue),
+    el('button',{type:'button',class:'status-zoom-btn',text:'+','aria-label':'Vergrößern',title:'Text und PDF vergrößern',onclick:()=>setZoom(zoom+.1)}));
+  status.append(activityBar,stateBox,pdfChip,$('.word-count'),statusPaneGroup,statusAiChip,langChip,styleChip,templateChip,cloudChip,
+    ...(who?[who]:[]),autoSaveLabel,statusZoomGroup);
   document.body.append(status);
   const paintStatus=()=>{
     const dirty=ctx.isDirty();
@@ -4452,8 +5027,8 @@ export function installShell(ctx){
     // Prevent duplicate "PDF aktuell" next to #status-pdf-chip
     stateBox.hidden=!message||/^(?:pdf[:\s]+aktuell|pdf\s+erstellt|gespeichert|gespeichert\s*·\s*live-vorschau\s+aktiv)$/i.test(message);
     const pdfBad=hasLocalLatex&&/fehlgeschlagen|nicht erreichbar/i.test(message);
-    const cols=detectColumns(editor.value);
-    const isBuilding=/wird erstellt|wird kompiliert|aktualisiere|läuft|…/i.test(message)&&!/aktuell|aktualisiert/i.test(message);
+    const cols=currentPdfColumns();
+    const isBuilding=Boolean(window.manuscriptPdfCompiling)||(/wird erstellt|wird kompiliert|aktualisiere|läuft|…/i.test(message)&&!/aktuell|aktualisiert/i.test(message));
     if(isBuilding&&!stateBuildToken){
       stateBuildToken='state-pdf-build';
       activityApi.start(/pdf/i.test(message)?'PDF wird kompiliert …':message.slice(0,48),stateBuildToken);
@@ -4926,16 +5501,16 @@ export function installShell(ctx){
     dlg.addEventListener('close',()=>dlg.remove());
     dlg.showModal();
   }
-  // ------------------------------------------------------------ Lesemodus (Stylish Distraction-Free Mode + Full Top-Header Hover Reveal)
+  // ------------------------------------------------------------ Fokus-Ansicht (Dark Backdrop + Crisp Light Sheet + Active Paragraph Focus)
   let readingModeActive=false;
-  let readingFocusRuler=false;
+  let readingFocusRuler=true;
   let readingHeaderHover=false;
   let readingHeaderHideTimer=null;
 
-  // Sleek top reading progress hairline + invisible hover zone that glides in the full real <header>
+  // Sleek top reading progress hairline + invisible hover zone that glides in the real <header>
   const readingProgressFill=el('div',{class:'reading-progress-fill'});
   const readingProgressBar=el('div',{id:'reading-progress-bar','aria-hidden':'true'},readingProgressFill);
-  const readingHoverZone=el('div',{id:'reading-hover-zone',title:'Maus nach oben bewegen, um Menüleiste & Werkzeuge einzublenden'});
+  const readingHoverZone=el('div',{id:'reading-hover-zone',title:'Maus nach oben bewegen, um Menüleiste einzublenden'});
   document.body.prepend(readingProgressBar,readingHoverZone);
 
   const showReadingHeader=()=>{
@@ -4970,13 +5545,13 @@ export function installShell(ctx){
   };
   document.querySelector('main > .source-pane')?.addEventListener('scroll',updateReadingProgress,{passive:true});
 
-  // Unobtrusive Design & Brightness popover tucked cleanly inside the existing right reading mini-bar
+  // Compact Design & View Popover (accessible anytime from the unified right quick-rail in BOTH Normal & Focus View)
   const readingThemeBtns=[
-    {id:'petrol-standard',label:'Petrol',title:'Petrol-Standard'},
-    {id:'warm-paper',label:'Warm',title:'Warmes Papier'},
-    {id:'night',label:'Nacht',title:'Nachtmodus (dunkles Manuskript, helle Schrift)'},
-    {id:'hc-light',label:'HK Hell',title:'Hoher Kontrast · Hell (WCAG 2.2 AA)'},
-    {id:'hc-dark',label:'HK Dunkel',title:'Hoher Kontrast · Dunkel (WCAG 2.2 AA)'},
+    {id:'petrol-standard',label:'Petrol · Hell',title:'Ruhiges Hell-Design'},
+    {id:'warm-paper',label:'Warmes Papier',title:'Warmes Papier-Design'},
+    {id:'night',label:'Nachtmodus',title:'Dunkles Manuskript, helle Schrift'},
+    {id:'hc-light',label:'Hoher Kontrast Hell',title:'WCAG 2.2 AA Hell'},
+    {id:'hc-dark',label:'Hoher Kontrast Dunkel',title:'WCAG 2.2 AA Dunkel'},
   ].map(opt=>button(opt.label,()=>{
     window.manuscriptAppearance?.update?.({theme:opt.id,darkKeepWhitePaper:false});
     syncReadingChrome();
@@ -4985,7 +5560,7 @@ export function installShell(ctx){
   const readingBrightSlider=el('input',{
     type:'range',min:70,max:115,step:5,value:100,
     class:'rt-bright-slider',
-    'aria-label':'Helligkeit im Lesemodus',
+    'aria-label':'Helligkeit anpassen',
     oninput:()=>{
       const val=Number(readingBrightSlider.value)||100;
       readingBrightVal.textContent=`${val}%`;
@@ -4993,65 +5568,32 @@ export function installShell(ctx){
     },
   });
   const readingBrightVal=el('span',{class:'rt-bright-val',text:'100%'});
-  const readingDesignPopover=el('div',{id:'reading-design-popover',hidden:true,role:'dialog','aria-label':'Darstellung im Lesemodus'},
-    el('div',{class:'rdp-title',text:'Lesemodus · Darstellung'}),
+  const readingDesignPopover=el('div',{id:'reading-design-popover',hidden:true,role:'dialog','aria-label':'Darstellung und Ansicht'},
+    el('div',{class:'rdp-title',text:'Darstellung & Ansicht'}),
     el('div',{class:'rdp-themes'},...readingThemeBtns),
     el('div',{class:'rdp-bright'},el('span',{text:'Helligkeit'}),readingBrightSlider,readingBrightVal),
     el('div',{class:'rdp-foot'},
-      button('Alle Optionen …',()=>{readingDesignPopover.hidden=true;window.manuscriptAppearance?.openDarstellung?.()||window.manuscriptAppearance?.open?.('design');},{class:'quiet'})));
+      button('Barrierearme HTML-Ansicht',()=>{readingDesignPopover.hidden=true;openAccessibleHtmlPreview();},{class:'quiet'}),
+      button('Alle Design-Optionen …',()=>{readingDesignPopover.hidden=true;window.manuscriptAppearance?.openDarstellung?.()||window.manuscriptAppearance?.open?.('design');},{class:'quiet'})));
   document.body.append(readingDesignPopover);
   document.addEventListener('pointerdown',e=>{
     if(!readingDesignPopover.hidden&&!readingDesignPopover.contains(e.target)&&!e.target.closest?.('#rm-design-btn')){
       readingDesignPopover.hidden=true;
+      side.qrDesignBtn?.setAttribute('aria-expanded','false');
     }
   });
 
-  const miniButtons={};
-  const toggleSideInReading=tabName=>{
-    if(side.current===tabName){
-      side.close();
-    }else{
-      side.show(tabName);
-    }
-    syncReadingChrome();
-  };
-  miniButtons.notes=button('',()=>toggleSideInReading('notes'),{title:'Kommentare öffnen/schließen','aria-label':'Kommentare'});
-  miniButtons.notes.append(el('span',{class:'rm-ico',text:'💬','aria-hidden':'true'}),el('span',{text:'Komm.'}));
-  miniButtons.chat=button('',()=>toggleSideInReading('chat'),{title:'KI-Chat öffnen/schließen','aria-label':'KI-Chat'});
-  miniButtons.chat.append(el('span',{class:'rm-ico',text:'✦','aria-hidden':'true'}),el('span',{text:'Chat'}));
-  miniButtons.review=button('',()=>toggleSideInReading('review'),{title:'Schreibprüfung öffnen/schließen','aria-label':'Schreibprüfung'});
-  miniButtons.review.append(el('span',{class:'rm-ico',text:'✓','aria-hidden':'true'}),el('span',{text:'Prüfung'}));
-  const miniFocusBtn=button('',()=>{
-    readingFocusRuler=!readingFocusRuler;
-    document.body.classList.toggle('reading-focus-soft',readingFocusRuler);
-    miniFocusBtn.setAttribute('aria-pressed',String(readingFocusRuler));
-  },{id:'rm-focus-btn',title:'Sanften Absatz-Fokus ein-/ausschalten','aria-label':'Absatz-Fokus','aria-pressed':'false'});
-  miniFocusBtn.append(el('span',{class:'rm-ico',text:'◎','aria-hidden':'true'}),el('span',{text:'Fokus'}));
-  const miniDesignBtn=button('',()=>{
-    readingDesignPopover.hidden=!readingDesignPopover.hidden;
-  },{id:'rm-design-btn',title:'Darstellung & Helligkeit im Lesemodus anpassen','aria-label':'Darstellung & Helligkeit'});
-  miniDesignBtn.append(el('span',{class:'rm-ico',text:'◐','aria-hidden':'true'}),el('span',{text:'Ansicht'}));
-  const miniExitBtn=button('',()=>toggleReadingMode(false),{id:'rm-exit-btn',title:'Lesemodus beenden (Esc)','aria-label':'Lesemodus beenden'});
-  miniExitBtn.append(el('span',{class:'rm-ico',text:'✕','aria-hidden':'true'}),el('span',{text:'Beenden'}));
-
-  const readingMiniBar=el('aside',{id:'reading-mini-bar','aria-label':'Schnellleiste im Lesemodus'},
-    miniButtons.notes,miniButtons.chat,miniButtons.review,miniFocusBtn,miniDesignBtn,miniExitBtn);
-  document.body.append(readingMiniBar);
-
   function syncReadingChrome(){
     document.body.classList.toggle('reading-mode',readingModeActive);
+    document.body.classList.toggle('reading-focus-soft',readingModeActive&&readingFocusRuler);
     if(!readingModeActive){
       document.body.classList.remove('reading-header-open','reading-focus-soft');
-      readingDesignPopover.hidden=true;
     }else{
       updateReadingProgress();
     }
     $('#reading-mode-btn')?.setAttribute('aria-pressed',String(readingModeActive));
-    $('#title-reading-btn')?.setAttribute('aria-pressed',String(readingModeActive));
-    const cur=side.current;
-    for(const [k,btn] of Object.entries(miniButtons)){
-      btn.setAttribute('aria-pressed',String(Boolean(cur&&cur===k)));
-    }
+    side.qrFocusToggle?.setAttribute('aria-pressed',String(readingModeActive));
+    side.qrParaDimBtn?.setAttribute('aria-pressed',String(readingModeActive&&readingFocusRuler));
     const ap=window.manuscriptAppearance?.get?.();
     if(ap){
       for(const tb of readingThemeBtns){
@@ -5063,10 +5605,25 @@ export function installShell(ctx){
     }
   }
   document.addEventListener('manuscript-appearance-changed',()=>syncReadingChrome());
+  const syncActiveFocusParagraph=()=>{
+    if(!readingModeActive||!readingFocusRuler)return;
+    const prose=$('#word-prose');
+    if(!prose)return;
+    const sel=window.getSelection();
+    const anchor=sel?.anchorNode;
+    const elNode=anchor?(anchor.nodeType===1?anchor:anchor.parentElement):null;
+    let active=elNode?.closest?.('#word-prose [data-block]')||null;
+    if(!active)active=prose.querySelector('[data-block]');
+    prose.querySelectorAll('[data-block].is-active-block').forEach(n=>{if(n!==active)n.classList.remove('is-active-block');});
+    if(active)active.classList.add('is-active-block');
+  };
+  document.addEventListener('selectionchange',syncActiveFocusParagraph);
   function toggleReadingMode(force){
     readingModeActive=typeof force==='boolean'?force:!readingModeActive;
     if(readingModeActive){
       side.close();
+      document.body.classList.remove('ribbon-hover-open');
+      setTimeout(syncActiveFocusParagraph,30);
     }
     syncReadingChrome();
   }
@@ -5074,8 +5631,15 @@ export function installShell(ctx){
   document.addEventListener('keydown',event=>{
     if(event.altKey&&event.shiftKey&&event.key.toLowerCase()==='l'){
       event.preventDefault();toggleReadingMode();
-    }else if(event.key==='Escape'&&readingModeActive&&!document.querySelector('dialog[open]')){
-      toggleReadingMode(false);
+    }else if(event.key==='Escape'&&!document.querySelector('dialog[open]')){
+      if(!readingDesignPopover.hidden){
+        readingDesignPopover.hidden=true;
+        side.qrDesignBtn?.setAttribute('aria-expanded','false');
+      }else if(side.current){
+        side.close();
+      }else if(readingModeActive){
+        toggleReadingMode(false);
+      }
     }
   });
 
@@ -5459,6 +6023,307 @@ export function installShell(ctx){
   document.addEventListener('selectionchange',()=>{if(wordMode())maybeShowAbbrRepeatPopover();});
   document.addEventListener('pointerdown',e=>{if(!abbrRepeatPop.hidden&&!abbrRepeatPop.contains(e.target))abbrRepeatPop.hidden=true;});
   setTimeout(refreshAbbrRepeatHighlights,1400);
+
+  // ------------------------------------------------------------ Project Material Uploads Hub (Top Menüleiste -> Material)
+  let uploadsCache=[];
+  const formatFileSize=(bytes)=>{
+    const n=Number(bytes)||0;
+    if(n<1024)return `${n} B`;
+    if(n<1024*1024)return `${(n/1024).toFixed(1)} KB`;
+    return `${(n/(1024*1024)).toFixed(1)} MB`;
+  };
+  const updateUploadsBadge=(items)=>{
+    const list=Array.isArray(items)?items:[];
+    uploadsCache=list;
+    const activeAiCount=list.filter(x=>x.aiContext).length;
+    uploadsCount.textContent=String(list.length);
+    uploadsCount.hidden=list.length===0;
+    uploadsDot.classList.toggle('on',activeAiCount>0);
+    uploadsTabBtn.classList.toggle('has-uploads',list.length>0);
+    uploadsTabBtn.classList.toggle('has-ai',activeAiCount>0);
+    uploadsTabBtn.title=list.length
+      ?`Projekt-Material (${list.length} Datei${list.length===1?'':'en'}, ${activeAiCount} im KI-Kontext)`
+      :'Projekt-Material hochladen (PDF, CSV, Bilder, BibTeX, Text) & optional für KI freigeben';
+  };
+  async function refreshUploadsBadge(){
+    try{
+      const data=await get('/api/uploads');
+      updateUploadsBadge(data.items||[]);
+      return data.items||[];
+    }catch{
+      return [];
+    }
+  }
+  const insertLatexBlockAtCursor=async(snippet,asBlock=true)=>{
+    const text=editor.value||'';
+    const rawPos=wordMode()
+      ?(shared.currentSelection?.()?.end ?? editor.selectionEnd ?? text.length)
+      :(editor.selectionEnd ?? text.length);
+    const beginIdx=text.indexOf('\\begin{document}');
+    const endIdx=text.lastIndexOf('\\end{document}');
+    let pos=Number.isFinite(rawPos)?rawPos:text.length;
+    if(beginIdx>=0&&pos<beginIdx+16){
+      pos=endIdx>beginIdx?endIdx:text.length;
+    }else if(endIdx>=0&&pos>endIdx){
+      pos=endIdx;
+    }
+    const clean=String(snippet||'').trim();
+    if(!clean)return false;
+    const prefix=asBlock?(text.slice(0,pos).endsWith('\n\n')?'':text.slice(0,pos).endsWith('\n')?'\n':'\n\n'):(text[pos-1]&&!/[\s([{]/.test(text[pos-1])?' ':'');
+    const suffix=asBlock?'\n\n':'';
+    const next=text.slice(0,pos)+prefix+clean+suffix+text.slice(pos);
+    const cursorAfter=pos+prefix.length+clean.length;
+    const ok=await setSource(next,cursorAfter);
+    document.dispatchEvent(new CustomEvent('manuscript-request-save',{detail:{reason:'upload-insert'}}));
+    return ok;
+  };
+  const readFileAsBase64=(file)=>new Promise((resolve,reject)=>{
+    const reader=new FileReader();
+    reader.onload=()=>resolve(String(reader.result||''));
+    reader.onerror=()=>reject(new Error('Datei konnte im Browser nicht gelesen werden.'));
+    reader.readAsDataURL(file);
+  });
+
+  async function openUploadsHub(){
+    document.getElementById('ws-uploads-modal')?.remove();
+    const dlg=el('dialog',{id:'ws-uploads-modal',class:'ws-uploads-modal','aria-labelledby':'ws-uploads-title'});
+    const closeBtn=el('button',{type:'button',class:'ws-uploads-close',text:'×','aria-label':'Schließen',onclick:()=>dlg.close()});
+    const head=el('div',{class:'ws-uploads-head'},
+      el('div',{},
+        el('h3',{id:'ws-uploads-title',text:'Projekt-Material & Dateien'}),
+        el('p',{class:'ws-uploads-sub',text:'PDFs, Datentabellen (CSV/TSV), Abbildungen, BibTeX oder Notizen hochladen — und gezielt einfügen oder für die KI freigeben.'})
+      ),
+      closeBtn
+    );
+
+    const fileInput=el('input',{
+      type:'file',
+      multiple:true,
+      hidden:true,
+      accept:'.pdf,.csv,.tsv,.png,.jpg,.jpeg,.webp,.svg,.bib,.txt,.md,.docx',
+    });
+    const pickBtn=button('Dateien auswählen',()=>fileInput.click(),{class:'primary'});
+    const dropStatus=el('div',{class:'ws-uploads-status',hidden:true});
+    const dropZone=el('div',{class:'ws-uploads-dropzone',tabIndex:0},
+      el('div',{class:'ws-uploads-drop-title',text:'Dateien hierher ziehen oder auswählen'}),
+      el('div',{class:'ws-uploads-drop-meta',text:'PDF · CSV / TSV · PNG / JPG / WEBP / SVG · BIB · TXT / MD / DOCX (max. 15 MB)'}),
+      el('div',{class:'ws-uploads-drop-actions'},pickBtn),
+      fileInput
+    );
+
+    const summaryBar=el('div',{class:'ws-uploads-summary'});
+    const listWrap=el('div',{class:'ws-uploads-list'});
+    const body=el('div',{class:'ws-uploads-body'},dropZone,dropStatus,summaryBar,listWrap);
+    dlg.append(head,body);
+
+    const showStatus=(msg,isError=false)=>{
+      dropStatus.textContent=msg;
+      dropStatus.className='ws-uploads-status'+(isError?' is-error':'');
+      dropStatus.hidden=!msg;
+    };
+
+    const renderList=(items)=>{
+      updateUploadsBadge(items);
+      const aiCount=items.filter(x=>x.aiContext).length;
+      summaryBar.replaceChildren(
+        el('span',{text:`${items.length} Datei${items.length===1?'':'en'} im Projekt`}),
+        el('span',{class:'ws-uploads-ai-note',text:aiCount
+          ?`${aiCount} aktiv im KI-Kontext (wird bei KI-Chat & Faktenprüfung mitgelesen)`
+          :'KI-Kontext ist opt-in: nur aktivierte Dateien werden an die KI übergeben'})
+      );
+      listWrap.replaceChildren();
+      if(!items.length){
+        listWrap.append(el('div',{class:'ws-uploads-empty',text:'Noch keine Dateien hochgeladen. Ziehe z. B. ein Referenz-PDF, eine CSV-Ergebnistabelle oder eine Grafik oben hinein.'}));
+        return;
+      }
+      const kindLabels={pdf:'PDF',data:'CSV',image:'Bild',bib:'BibTeX',doc:'Text'};
+      for(const item of items){
+        const row=el('article',{class:'ws-upload-row'+(item.aiContext?' is-ai-on':''),'data-upload-id':item.id});
+        const thumb=item.previewUrl
+          ?el('img',{class:'ws-upload-thumb',src:item.previewUrl,alt:item.name,loading:'lazy'})
+          :el('div',{class:'ws-upload-badge ws-upload-kind-'+item.kind,text:kindLabels[item.kind]||item.ext.replace('.','').toUpperCase()});
+
+        const info=el('div',{class:'ws-upload-info'},
+          el('div',{class:'ws-upload-name',text:item.name,title:item.name}),
+          el('div',{class:'ws-upload-meta',text:[formatFileSize(item.size),item.summary].filter(Boolean).join(' · ')})
+        );
+
+        const aiSwitchWrap=el('div',{class:'ws-upload-ai-wrap'});
+        if(item.hasText){
+          const chk=el('input',{type:'checkbox',checked:Boolean(item.aiContext),'aria-label':`KI-Kontext für ${item.name}`});
+          chk.addEventListener('change',async()=>{
+            chk.disabled=true;
+            try{
+              const res=await fetch('/api/uploads/'+encodeURIComponent(item.id),{
+                method:'PATCH',
+                headers:{'Content-Type':'application/json'},
+                body:JSON.stringify({aiContext:chk.checked}),
+              });
+              const data=await res.json().catch(()=>({}));
+              if(!res.ok)throw new Error(data.message||'Speichern fehlgeschlagen.');
+              renderList(data.items||[]);
+              hint(chk.checked?`„${item.name}“ ist jetzt im KI-Kontext aktiv.`:`„${item.name}“ aus dem KI-Kontext entfernt.`);
+            }catch(err){
+              chk.checked=!chk.checked;
+              showStatus(err.message||'Einstellung konnte nicht gespeichert werden.',true);
+            }finally{
+              chk.disabled=false;
+            }
+          });
+          aiSwitchWrap.append(el('label',{class:'ws-upload-ai-toggle',title:'Datei bei KI-Chat und Faktenprüfung automatisch mitlesen'},chk,el('span',{text:'KI-Kontext'})));
+        }
+
+        const actions=el('div',{class:'ws-upload-actions'});
+        const openInAiChat=async(promptPrefix)=>{
+          try{
+            if(item.hasText&&!item.aiContext){
+              const res=await fetch('/api/uploads/'+encodeURIComponent(item.id),{
+                method:'PATCH',
+                headers:{'Content-Type':'application/json'},
+                body:JSON.stringify({aiContext:true}),
+              });
+              const data=await res.json().catch(()=>({}));
+              if(res.ok&&data.items)updateUploadsBadge(data.items);
+            }
+          }catch{}
+          dlg.close();
+          side.show('chat');
+          const box=$('#ai-chat-text');
+          if(box){
+            box.value=promptPrefix;
+            box.focus();
+          }
+          hint(`„${item.name}“ im KI-Kontext aktiviert.`);
+        };
+
+        if(item.kind==='pdf'){
+          actions.append(
+            button('Als Quelle (.bib)',async()=>{
+              try{
+                const res=await post('/api/uploads/'+encodeURIComponent(item.id)+'/to-bib',{});
+                const key=res.keys?.[0]||'';
+                showStatus(key?`Quelle „${key}“ in references.bib gespeichert.`:'In references.bib gespeichert.');
+                hint(key?`PDF als Quelle \\cite{${key}} in references.bib angelegt.`:'PDF in references.bib angelegt.');
+                if(res.citeCommand){
+                  await insertLatexBlockAtCursor(res.citeCommand,false);
+                }
+              }catch(err){showStatus(err.message,true);}
+            }),
+            button('In KI-Chat fragen',()=>openInAiChat(`Nutze die hochgeladene PDF-Datei „${item.name}“: Fasse die wichtigsten Ergebnisse zusammen und schlage vor, wie sie zu unserem Manuskript passen.`))
+          );
+        }else if(item.kind==='data'){
+          actions.append(
+            button('Als Tabelle einfügen',async()=>{
+              try{
+                const res=await post('/api/uploads/'+encodeURIComponent(item.id)+'/to-table',{});
+                await insertLatexBlockAtCursor(res.latexSnippet,true);
+                hint(`LaTeX-Tabelle (${res.rows} Zeilen × ${res.cols} Spalten) aus „${item.name}“ eingefügt.`);
+                dlg.close();
+              }catch(err){showStatus(err.message,true);}
+            },{class:'primary'}),
+            button('In KI-Chat fragen',()=>openInAiChat(`Analysiere die hochgeladenen Messdaten aus „${item.name}“ und formuliere einen prägnanten Ergebnisabsatz für das Manuskript.`))
+          );
+        }else if(item.kind==='image'){
+          actions.append(
+            button('Als Abbildung einfügen',async()=>{
+              try{
+                const res=await post('/api/uploads/'+encodeURIComponent(item.id)+'/to-figure',{});
+                await insertLatexBlockAtCursor(res.latexSnippet,true);
+                hint(`Abbildung „${res.relPath}“ eingefügt.`);
+                dlg.close();
+              }catch(err){showStatus(err.message,true);}
+            },{class:'primary'})
+          );
+        }else if(item.kind==='bib'){
+          actions.append(
+            button('In references.bib importieren',async()=>{
+              try{
+                const res=await post('/api/uploads/'+encodeURIComponent(item.id)+'/to-bib',{});
+                const msg=res.added>0
+                  ?`${res.added} neue BibTeX-Einträge in references.bib übernommen.`
+                  :'Alle Einträge waren bereits in references.bib vorhanden.';
+                showStatus(msg);
+                hint(msg);
+              }catch(err){showStatus(err.message,true);}
+            },{class:'primary'})
+          );
+        }else if(item.kind==='doc'){
+          actions.append(
+            button('Am Cursor einfügen',async()=>{
+              try{
+                const res=await get('/api/uploads/'+encodeURIComponent(item.id)+'/text');
+                if(!res.text?.trim())throw new Error('Die Datei enthält keinen einfügbaren Text.');
+                await insertLatexBlockAtCursor(res.text.slice(0,12000),true);
+                hint(`Text aus „${item.name}“ am Cursor eingefügt.`);
+                dlg.close();
+              }catch(err){showStatus(err.message,true);}
+            }),
+            button('In KI-Chat fragen',()=>openInAiChat(`Arbeite die hochgeladenen Notizen aus „${item.name}“ in wissenschaftlichem Stil für das Manuskript aus.`))
+          );
+        }
+
+        actions.append(button('Löschen',async()=>{
+          try{
+            const res=await fetch('/api/uploads/'+encodeURIComponent(item.id),{method:'DELETE'});
+            const data=await res.json().catch(()=>({}));
+            if(!res.ok)throw new Error(data.message||'Löschen fehlgeschlagen.');
+            renderList(data.items||[]);
+            showStatus(`„${item.name}“ entfernt.`);
+          }catch(err){showStatus(err.message,true);}
+        },{class:'ws-upload-del'}));
+
+        const topLine=el('div',{class:'ws-upload-top'},thumb,info,aiSwitchWrap);
+        row.append(topLine,actions);
+        listWrap.append(row);
+      }
+    };
+
+    const uploadFiles=async(fileList)=>{
+      const files=[...(fileList||[])];
+      if(!files.length)return;
+      showStatus(`Lade ${files.length} Datei${files.length===1?'':'en'} hoch …`);
+      let latestItems=uploadsCache;
+      let okCount=0;
+      const errors=[];
+      for(const file of files){
+        try{
+          const base64=await readFileAsBase64(file);
+          const data=await post('/api/uploads',{filename:file.name,base64,aiContext:false});
+          latestItems=data.items||latestItems;
+          okCount++;
+        }catch(err){
+          errors.push(`${file.name}: ${err.message||'Upload fehlgeschlagen'}`);
+        }
+      }
+      renderList(latestItems);
+      if(errors.length){
+        showStatus(errors.join(' | '),true);
+      }else{
+        showStatus(`${okCount} Datei${okCount===1?'':'en'} hochgeladen.`);
+      }
+    };
+
+    fileInput.addEventListener('change',()=>{
+      if(fileInput.files?.length)uploadFiles(fileInput.files);
+      fileInput.value='';
+    });
+    dropZone.addEventListener('dragover',e=>{e.preventDefault();dropZone.classList.add('is-dragover');});
+    dropZone.addEventListener('dragleave',()=>dropZone.classList.remove('is-dragover'));
+    dropZone.addEventListener('drop',e=>{
+      e.preventDefault();
+      dropZone.classList.remove('is-dragover');
+      if(e.dataTransfer?.files?.length)uploadFiles(e.dataTransfer.files);
+    });
+    dlg.addEventListener('click',e=>{if(e.target===dlg)dlg.close();});
+    dlg.addEventListener('close',()=>dlg.remove());
+    document.body.append(dlg);
+    dlg.showModal();
+
+    const items=await refreshUploadsBadge();
+    renderList(items);
+  }
+  window.manuscriptOpenUploads=openUploadsHub;
+  document.addEventListener('manuscript-project-changed',()=>{refreshUploadsBadge();});
 
   // ------------------------------------------------------------ Lovable-Style Central Connections Hub (OAuth + API Keys + Live Test)
   let connHubState={activeTab:'ai',openDialog:null,rerender:null};
@@ -6646,7 +7511,7 @@ export function installShell(ctx){
   window.manuscriptEditorial=editorial;
   window.manuscriptWorkspace=workspace;
   window.manuscriptShell={
-    ...api,dialogs,side,find,openTab,toggleReadingMode,openWebResearch,openAiDetector,openConnectionsHub,
+    ...api,dialogs,side,find,openTab,toggleReadingMode,openWebResearch,openAiDetector,openConnectionsHub,openUploadsHub,
     openOrInsertFloatList,openOrInsertBibliography,openAccessibleHtmlPreview,openSourceResearchDialog,openFindCitationDialog,
     getLiveSelection,jumpToOffset,setZoom,setPdfZoom,refreshModelsEverywhere,workspace,firebaseSync,reviewMode,editorial,
   };

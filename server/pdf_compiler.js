@@ -779,7 +779,8 @@ export function resolveTemplateProfile(sourceText, templateId = '', sourcePath =
   // If no explicit template id, match any imported .zip template whose docclass matches this document
   if (!knownTpl && sourcePath && docClassName) {
     try {
-      const all = listTemplates(sourcePath);
+      const listed = listTemplates(sourcePath);
+      const all = Array.isArray(listed) ? listed : (listed?.templates || []);
       knownTpl = all.find((t) => t.origin === 'imported' && t.docclassName && t.docclassName.toLowerCase() === docClassName.toLowerCase()) || null;
     } catch {
       // ignore
@@ -1453,51 +1454,22 @@ export function buildTypesetFragment(sourcePath, sourceText, {
     };
   };
 
-  const renderFloatBar = (kind, num, isStarred, pos = 't', sizeInfo = {}) => {
+  const renderFloatBar = (kind, num, isStarred, pos = 't') => {
     if (!interactiveFloats) return '';
-    const label = kind === 'table' ? `Tab. ${num}` : `Abb. ${num}`;
-    const wPct = sizeInfo.widthPct || 100;
-    const sizeControls =
-      kind === 'figure'
-        ? `<span class="pdf-float-seg pdf-size-seg" title="PDF-Abbildungsbreite anpassen">` +
-          `<button type="button" data-set-width="50" aria-pressed="${wPct === 50}">50%</button>` +
-          `<button type="button" data-set-width="75" aria-pressed="${wPct === 75}">75%</button>` +
-          `<button type="button" data-set-width="100" aria-pressed="${wPct === 100}">100%</button>` +
-          `<input type="range" class="pdf-width-range" min="20" max="100" step="5" value="${wPct}" aria-label="PDF-Breite Prozent" title="PDF-Breite: ${wPct}%">` +
-          `<span class="pdf-size-val">${wPct}%</span>` +
-          `<input type="number" class="pdf-height-input" min="0" max="24" step="0.5" value="${sizeInfo.heightCm || ''}" placeholder="H cm" title="Maximale Höhe in cm (leer = Auto)">` +
-          `</span>`
-        : `<span class="pdf-float-seg pdf-size-seg" title="PDF-Tabellengröße anpassen">` +
-          `<button type="button" data-set-width="65" aria-pressed="${wPct === 65}">65%</button>` +
-          `<button type="button" data-set-width="85" aria-pressed="${wPct === 85}">85%</button>` +
-          `<button type="button" data-set-width="100" aria-pressed="${wPct === 100}">100%</button>` +
-          `<select class="pdf-tab-font" aria-label="PDF-Tabellenschriftgröße" title="Tabellen-Schriftgröße im PDF">` +
-          `<option value="normalsize"${sizeInfo.fontSize === 'normalsize' ? ' selected' : ''}>Normal</option>` +
-          `<option value="small"${sizeInfo.fontSize === 'small' ? ' selected' : ''}>Klein</option>` +
-          `<option value="footnotesize"${sizeInfo.fontSize === 'footnotesize' ? ' selected' : ''}>Sehr klein</option>` +
-          `<option value="scriptsize"${sizeInfo.fontSize === 'scriptsize' ? ' selected' : ''}>Kompakt</option>` +
-          `</select>` +
-          `<select class="pdf-tab-stretch" aria-label="PDF-Tabellenzeilenabstand" title="Zeilenabstand im PDF">` +
-          `<option value="0.95"${sizeInfo.stretch <= 1.0 ? ' selected' : ''}>Eng</option>` +
-          `<option value="1.15"${sizeInfo.stretch > 1.0 && sizeInfo.stretch <= 1.3 ? ' selected' : ''}>Standard</option>` +
-          `<option value="1.45"${sizeInfo.stretch > 1.3 ? ' selected' : ''}>Luftig</option>` +
-          `</select>` +
-          `</span>`;
-    const colControls =
-      cols === 2
-        ? `<span class="pdf-float-seg">` +
-          `<button type="button" data-set-span="1" aria-pressed="${!isStarred}" title="In einer Spalte platzieren">1-sp</button>` +
-          `<button type="button" data-set-span="2" aria-pressed="${isStarred}" title="Über beide Spalten (volle Breite)">2-sp</button>` +
-          `</span>` +
-          `<span class="pdf-float-seg">` +
-          `<button type="button" data-set-pos="t" aria-pressed="${pos !== 'b'}" title="Im 2-spaltigen PDF ganz oben ([t])">Oben</button>` +
-          `<button type="button" data-set-pos="b" aria-pressed="${pos === 'b'}" title="Im 2-spaltigen PDF ganz unten ([b])">Unten</button>` +
-          `</span>`
-        : '';
+    const label = kind === 'table' ? `Tabelle ${num}` : `Abbildung ${num}`;
+    const spanControls =
+      `<span class="pdf-float-seg" role="group" aria-label="Spaltenbreite">` +
+      `<button type="button" data-set-span="1" aria-pressed="${!isStarred}" title="1-spaltig platzieren">1-spaltig</button>` +
+      `<button type="button" data-set-span="2" aria-pressed="${isStarred}" title="2-spaltig (volle Breite)">2-spaltig</button>` +
+      `</span>`;
+    const posControls =
+      `<span class="pdf-float-seg" role="group" aria-label="Platzierung">` +
+      `<button type="button" data-set-pos="t" aria-pressed="${pos !== 'b'}" title="Oben platzieren ([t])">Oben</button>` +
+      `<button type="button" data-set-pos="b" aria-pressed="${pos === 'b'}" title="Unten platzieren ([b])">Unten</button>` +
+      `</span>`;
     return `<div class="pdf-float-bar" data-float-kind="${kind}" data-float-num="${num}">` +
       `<span class="pdf-float-label">${label}</span>` +
-      sizeControls +
-      colControls +
+      `<span class="pdf-float-actions">${spanControls}${posControls}</span>` +
       `</div>`;
   };
 
@@ -1582,8 +1554,11 @@ export function buildTypesetFragment(sourcePath, sourceText, {
         const fontPtMap = { normalsize: '100%', small: '90%', footnotesize: '82%', scriptsize: '74%' };
         const tCss = `width:${tSize.widthPct}%;margin-left:auto;margin-right:auto;font-size:${fontPtMap[tSize.fontSize] || '100%'};--pdf-tab-pad:${Math.max(2, Math.round((tSize.stretch || 1.15) * 4))}px;`;
         const numbered = addNumberedCaption(block.html, 'table', tabNo, profile);
+        const tabResizeHandle = interactiveFloats
+          ? `<button type="button" class="pdf-fig-resize-handle" data-float-kind="table" data-float-num="${tabNo}" data-width-pct="${tSize.widthPct}" title="Untere rechte Ecke ziehen, um die Tabellengröße im PDF anzupassen" aria-label="Tabelle ${tabNo} skalieren"></button>`
+          : '';
         bodyParts.push(
-          `<div class="pdf-table${isStarredFloat ? ' span-all' : ''}${posClass}" data-float-kind="table" data-float-num="${tabNo}" data-float-span="${isStarredFloat ? 2 : 1}" data-float-pos="${floatPos}" style="${tCss}">${renderFloatBar('table', tabNo, isStarredFloat, floatPos, tSize)}${numbered}</div>`
+          `<div class="pdf-table${isStarredFloat ? ' span-all' : ''}${posClass}" data-float-kind="table" data-float-num="${tabNo}" data-float-span="${isStarredFloat ? 2 : 1}" data-float-pos="${floatPos}" style="${tCss}">${renderFloatBar('table', tabNo, isStarredFloat, floatPos)}<div class="pdf-fig-frame pdf-tab-frame">${numbered}${tabResizeHandle}</div></div>`
         );
         continue;
       }
@@ -1594,10 +1569,10 @@ export function buildTypesetFragment(sourcePath, sourceText, {
         if (inlineImages) figHtml = inlineFigureImages(figHtml, sourcePath, resolveFigureFile);
         const fStyle = `--pdf-fig-w:${fSize.widthPct}%;${fSize.heightCm ? `--pdf-fig-h:${fSize.heightCm}cm;` : ''}`;
         const resizeHandle = interactiveFloats
-          ? `<button type="button" class="pdf-fig-resize-handle" data-float-kind="figure" data-float-num="${figNo}" data-width-pct="${fSize.widthPct}" title="Ecke ziehen, um die Abbildungsgröße im PDF direkt anzupassen" aria-label="Abbildung ${figNo} skalieren"></button>`
+          ? `<button type="button" class="pdf-fig-resize-handle" data-float-kind="figure" data-float-num="${figNo}" data-width-pct="${fSize.widthPct}" title="Untere rechte Ecke ziehen, um die Abbildungsgröße im PDF anzupassen" aria-label="Abbildung ${figNo} skalieren"></button>`
           : '';
         bodyParts.push(
-          `<div class="pdf-figure${isStarredFloat ? ' span-all' : ''}${posClass}" data-float-kind="figure" data-float-num="${figNo}" data-float-span="${isStarredFloat ? 2 : 1}" data-float-pos="${floatPos}" style="${fStyle}">${renderFloatBar('figure', figNo, isStarredFloat, floatPos, fSize)}<div class="pdf-fig-frame">${figHtml}${resizeHandle}</div></div>`
+          `<div class="pdf-figure${isStarredFloat ? ' span-all' : ''}${posClass}" data-float-kind="figure" data-float-num="${figNo}" data-float-span="${isStarredFloat ? 2 : 1}" data-float-pos="${floatPos}" style="${fStyle}">${renderFloatBar('figure', figNo, isStarredFloat, floatPos)}<div class="pdf-fig-frame">${figHtml}${resizeHandle}</div></div>`
         );
         continue;
       }
@@ -2222,13 +2197,20 @@ export async function compileBuiltInPdf(sourcePath, sourceText, outPdfPath, opti
     };
   }
 
-  const browser = await getBrowser();
-  const page = await browser.newPage();
+  let browser = await getBrowser();
+  let page;
+  try {
+    page = await browser.newPage();
+  } catch {
+    await closePdfBrowser();
+    browser = await getBrowser();
+    page = await browser.newPage();
+  }
   try {
     const contentWidthPx = Math.round(210 * 3.7795 - mmToPx(built.profile.margins.left, 18) - mmToPx(built.profile.margins.right, 18));
     const contentHeightPx = Math.round(297 * 3.7795 - mmToPx(built.profile.margins.top, 20) - mmToPx(built.profile.margins.bottom, 20));
     await page.setViewportSize({ width: Math.max(600, contentWidthPx), height: Math.max(800, contentHeightPx) });
-    await page.setContent(fullHtml, { waitUntil: 'load' });
+    await page.setContent(fullHtml, { waitUntil: 'domcontentloaded', timeout: 25000 });
 
     // Smooth float flow in 2-column mode: NEVER force hard page/column breaks that create giant whitespace gaps.
     // Instead, relocate following prose paragraphs ahead of 2-column wide floats so columns balance tightly and prose flows continuously!

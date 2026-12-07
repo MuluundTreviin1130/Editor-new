@@ -7,7 +7,7 @@
 <title>Manuskript · LaTeX und PDF</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=EB+Garamond:ital,wght@0,400;0,600;0,700;1,400&family=IBM+Plex+Sans:ital,wght@0,400;0,600;1,400&family=Inter:wght@400;600;700&family=JetBrains+Mono:wght@400;600&family=Merriweather:ital,wght@0,400;0,700;1,400&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;0,8..60,700;1,8..60,400&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=EB+Garamond:ital,wght@0,400;0,600;0,700;1,400&family=IBM+Plex+Sans:ital,wght@0,400;0,600;1,400&family=Inter:wght@400;600;700&family=JetBrains+Mono:wght@400;600&family=Merriweather:ital,wght@0,400;0,700;1,400&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;0,8..60,700;1,8..60,400&display=swap">
 <style>
 * {box-sizing:border-box}
 body {margin:0;height:100vh;display:grid;grid-template-columns:var(--rail,220px) 8px minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);font:14px "Segoe UI",sans-serif;color:#243637;background:#fff}
@@ -908,59 +908,217 @@ async function loadSource(reload=false) {
 let showPdfSeq=0;
 let lastStatusPdfRevision='';
 let activeTemplatePreviewToken='';
+let pdfWorkerReadyPromise=null;
+let inFlightPdfUrl='';
+let inFlightPdfPromise=null;
+
+function ensurePdfWorkerReady(){
+  if(pdfWorkerReadyPromise)return pdfWorkerReadyPromise;
+  pdfWorkerReadyPromise=(async()=>{
+    try{
+      const workerUrl=new URL('/assets/build/pdf.worker.min.mjs',location.href).href;
+      const resp=await directFetch(workerUrl,{credentials:'same-origin'});
+      if(resp.ok){
+        const code=await resp.text();
+        if(code && code.length>1000){
+          const blobUrl=URL.createObjectURL(new Blob([code],{type:'text/javascript'}));
+          GlobalWorkerOptions.workerSrc=blobUrl;
+          return true;
+        }
+      }
+    }catch{}
+    try{
+      const mod=await import('/assets/build/pdf.worker.min.mjs');
+      if(mod?.WorkerMessageHandler){
+        globalThis.pdfjsWorker=mod;
+        return true;
+      }
+    }catch{}
+    return false;
+  })();
+  return pdfWorkerReadyPromise;
+}
+
+async function renderHtmlPreviewFallback(isStillCurrent){
+  try{
+    const rawTpl=(document.getElementById('word-page-layout')?.value||window.manuscriptActiveTemplateId||'').trim();
+    const tpl=rawTpl.startsWith('current:')?'':rawTpl;
+    const cols=window.manuscriptPdfColumnsOverride||undefined;
+    const resp=await directFetch(scoped('/project/preview-html'),{
+      method:'POST',
+      credentials:'same-origin',
+      headers:{'Content-Type':'application/json','X-Editor-Action':'pdf-fallback-html'},
+      body:JSON.stringify({text:editor.value,columns:cols,template:tpl||undefined}),
+    });
+    if(!resp.ok||!isStillCurrent())return false;
+    const data=await readJsonSafe(resp);
+    if(!data?.html||!isStillCurrent())return false;
+    if(data.templateCss){
+      let styleNode=document.getElementById('pdf-live-template-css');
+      if(!styleNode){
+        styleNode=document.createElement('style');
+        styleNode.id='pdf-live-template-css';
+        document.head.append(styleNode);
+      }
+      styleNode.textContent=data.templateCss;
+    }
+    const target=pages.querySelector('#pdf-sheets')||pages;
+    if(target!==pages){
+      target.innerHTML=data.html;
+    }else{
+      const barNow=pages.querySelector('#pdf-pane-bar');
+      const wrap=document.createElement('div');
+      wrap.innerHTML=data.html;
+      if(barNow)pages.replaceChildren(barNow,...wrap.childNodes);
+      else pages.replaceChildren(...wrap.childNodes);
+    }
+    return true;
+  }catch{
+    return false;
+  }
+}
+
 async function showPdf(id, url, force=false) {
   if(window.manuscriptLivePreviewActive && id!=='zotero' && !force)return false;
-  const seq=++showPdfSeq;
   const resolvedUrl=url||scoped('/preview.pdf?v='+id);
-  const isTemplateUrl=typeof resolvedUrl==='string'&&resolvedUrl.includes('/project/template.pdf');
-  const isZotero=id==='zotero';
-  const doc=await getDocument({url:resolvedUrl,cMapUrl:'/assets/cmaps/',cMapPacked:true,standardFontDataUrl:'/assets/standard_fonts/',wasmUrl:'/assets/wasm/',isEvalSupported:false}).promise;
-  if(seq!==showPdfSeq || (window.manuscriptLivePreviewActive && !isZotero && !force)){await doc.destroy();return false;}
-  const first=await doc.getPage(1), size=first.getViewport({scale:1}), old=activePdf, scroll=pages.scrollTop;
-  if(old && !force && pdfInteractionActive()){await doc.destroy();return false}
-  textSizes.disconnect();
-  observer?.disconnect(); activePdf=doc;
-  if(isTemplateUrl){activeTemplatePreviewToken=String(id||'');}
-  else if(!isZotero){
-    activeTemplatePreviewToken='';
-    const cleanRev=String(id||'').replace(/^pdf-/,'');
-    if(cleanRev)lastStatusPdfRevision=cleanRev;
+  if(inFlightPdfPromise && inFlightPdfUrl===resolvedUrl){
+    return inFlightPdfPromise;
   }
-  observer=new IntersectionObserver(entries=>{
-    for(const entry of entries) if(entry.isIntersecting) {
-      const sheet=entry.target; observer.unobserve(sheet);
-      (async()=>{
+  const seq=++showPdfSeq;
+  const isStillCurrent=()=>seq===showPdfSeq && (!window.manuscriptLivePreviewActive || id==='zotero' || force);
+  const run=(async()=>{
+    const isTemplateUrl=typeof resolvedUrl==='string'&&resolvedUrl.includes('/project/template.pdf');
+    const isZotero=id==='zotero';
+    const initialTarget=pages.querySelector('#pdf-sheets')||pages;
+    if(!initialTarget.querySelector('.sheet, .pdf-page, canvas')){
+      const loading=document.createElement('div');
+      loading.className='pdf-loading-note';
+      loading.textContent='PDF-Vorschau wird geladen …';
+      if(initialTarget!==pages)initialTarget.replaceChildren(loading);
+    }
+
+    const [workerOk, resp]=await Promise.all([
+      ensurePdfWorkerReady(),
+      directFetch(resolvedUrl,{credentials:'same-origin',cache:'no-store'}),
+    ]);
+    if(!isStillCurrent())return false;
+    if(!resp.ok){
+      if(!isZotero && await renderHtmlPreviewFallback(isStillCurrent))return true;
+      throw Error('PDF konnte nicht geladen werden (HTTP '+resp.status+').');
+    }
+    const pdfBuf=await resp.arrayBuffer();
+    if(!isStillCurrent())return false;
+    const pdfBytes=new Uint8Array(pdfBuf);
+    if(pdfBytes.length<8){
+      if(!isZotero && await renderHtmlPreviewFallback(isStillCurrent))return true;
+      throw Error('Leere PDF-Antwort erhalten.');
+    }
+
+    let doc=null;
+    const pdfOpts={
+      data:pdfBytes.slice(),
+      cMapUrl:new URL('/assets/cmaps/',location.href).href,
+      cMapPacked:true,
+      standardFontDataUrl:new URL('/assets/standard_fonts/',location.href).href,
+      wasmUrl:new URL('/assets/wasm/',location.href).href,
+      isEvalSupported:false,
+      disableRange:true,
+      disableStream:true,
+    };
+    try{
+      if(!workerOk)throw Error('PDF-Worker nicht verfügbar.');
+      doc=await getDocument(pdfOpts).promise;
+    }catch(pdfErr){
+      console.warn('[PDF] PDF.js render failed, switching to HTML A4 preview fallback:', pdfErr);
+      if(!isStillCurrent())return false;
+      if(!isZotero && await renderHtmlPreviewFallback(isStillCurrent)){
+        pdfRevision=String(id||'').replace(/^pdf-/,'');
+        return true;
+      }
+      const targetNow=pages.querySelector('#pdf-sheets')||pages;
+      const errBox=document.createElement('div');
+      errBox.className='pdf-loading-note';
+      errBox.textContent='PDF konnte im Browser nicht direkt gerendert werden. Klicke auf „Aktualisieren“ oder „⬇ PDF“.';
+      if(targetNow!==pages)targetNow.replaceChildren(errBox);
+      throw pdfErr;
+    }
+    if(!isStillCurrent()){await doc.destroy();return false;}
+    const first=await doc.getPage(1), size=first.getViewport({scale:1}), old=activePdf, scroll=pages.scrollTop;
+    if(old && !force && pdfInteractionActive()){await doc.destroy();return false}
+    textSizes.disconnect();
+    observer?.disconnect(); activePdf=doc;
+    if(isTemplateUrl){
+      activeTemplatePreviewToken=String(id||'');
+      window.manuscriptActiveTemplatePreviewToken=activeTemplatePreviewToken;
+    }else if(!isZotero){
+      activeTemplatePreviewToken='';
+      window.manuscriptActiveTemplatePreviewToken='';
+      const cleanRev=String(id||'').replace(/^pdf-/,'');
+      if(cleanRev)lastStatusPdfRevision=cleanRev;
+    }
+    const renderSheet=async(sheet)=>{
+      if(!sheet||sheet.dataset.rendered==='1'||doc!==activePdf)return;
+      sheet.dataset.rendered='1';
+      try{
         const page=await doc.getPage(Number(sheet.dataset.page)); if(doc!==activePdf)return;
-        const raw=page.getViewport({scale:1}), viewport=page.getViewport({scale:Math.max(2.2,sheet.clientWidth/raw.width*Math.max(devicePixelRatio||1,1.5))});
+        const raw=page.getViewport({scale:1});
+        const availW=Math.max(360,sheet.clientWidth||pages.clientWidth-36||600);
+        const viewport=page.getViewport({scale:Math.max(2.0,(availW/raw.width)*Math.max(devicePixelRatio||1,1.5))});
         const canvas=document.createElement('canvas'); canvas.width=Math.ceil(viewport.width); canvas.height=Math.ceil(viewport.height);
+        const canvasContext=canvas.getContext('2d');
         sheet.style.aspectRatio=raw.width+'/'+raw.height;
-        await page.render({canvas,viewport}).promise;if(doc!==activePdf)return;
+        await page.render({canvasContext,canvas,viewport}).promise;if(doc!==activePdf)return;
         sheet.replaceChildren(canvas);
         const layer=document.createElement('div');layer.className='textLayer';
         sheet.dataset.pdfWidth=raw.width;
-        sheet.style.setProperty('--total-scale-factor',sheet.clientWidth/raw.width);
+        sheet.style.setProperty('--total-scale-factor',(sheet.clientWidth||availW)/raw.width);
         textSizes.observe(sheet);sheet.append(layer);
-        const text=new TextLayer({textContentSource:page.streamTextContent(),container:layer,viewport:raw});
-        await text.render();
-        text.textDivs.forEach((span,i)=>{span.id='pdf-page-'+page.pageNumber+'-text-'+(i+1);});
-        references.pdfCitations(text.textDivs);
+        try{
+          const text=new TextLayer({textContentSource:page.streamTextContent(),container:layer,viewport:raw});
+          await text.render();
+          text.textDivs.forEach((span,i)=>{span.id='pdf-page-'+page.pageNumber+'-text-'+(i+1);});
+          references.pdfCitations(text.textDivs);
+        }catch{}
         const edge=document.createElement('div');edge.className='selection-edge';edge.setAttribute('aria-hidden','true');layer.append(edge);
-        document.dispatchEvent(new CustomEvent('manuscript-pdf-page-rendered',{detail:{sheet,pageNumber:page.pageNumber,textDivs:text.textDivs}}));
-      })().catch(()=>{if(doc===activePdf && !sheet.querySelector('canvas'))sheet.textContent='PDF-Seite konnte nicht geladen werden.'});
+        document.dispatchEvent(new CustomEvent('manuscript-pdf-page-rendered',{detail:{sheet,pageNumber:page.pageNumber,textDivs:[...layer.querySelectorAll('span')]}}));
+      }catch(renderErr){
+        console.warn('[PDF] Page render failed:', renderErr);
+        sheet.dataset.rendered='';
+        if(doc===activePdf && !sheet.querySelector('canvas'))sheet.textContent='PDF-Seite konnte nicht geladen werden.';
+      }
+    };
+    observer=new IntersectionObserver(entries=>{
+      for(const entry of entries) if(entry.isIntersecting) {
+        const sheet=entry.target; observer.unobserve(sheet);
+        renderSheet(sheet);
+      }
+    },{root:pages,rootMargin:'320px'});
+    const sheets=Array.from({length:doc.numPages},(_,i)=>{
+      const sheet=document.createElement('div'); sheet.className='sheet'; sheet.dataset.page=i+1;
+      sheet.setAttribute('aria-label','Seite '+(i+1)); sheet.style.aspectRatio=size.width+'/'+size.height;return sheet;
+    });
+    // Always re-resolve target AFTER async awaits so shell's #pdf-pane-bar and #pdf-sheets are never wiped
+    const target=pages.querySelector('#pdf-sheets')||pages;
+    const barNow=pages.querySelector('#pdf-pane-bar');
+    if(target===pages&&barNow)pages.replaceChildren(barNow,...sheets);
+    else target.replaceChildren(...sheets);
+    pages.scrollTop=scroll;
+    sheets.forEach(s=>observer.observe(s));
+    // Eagerly render first 2 pages immediately so PDF is visible even before IntersectionObserver ticks
+    if(sheets[0])renderSheet(sheets[0]);
+    if(sheets[1])renderSheet(sheets[1]);
+    pdfRevision=String(id||'').replace(/^pdf-/,'');
+    if(old)await old.destroy();
+    return true;
+  })();
+  inFlightPdfUrl=resolvedUrl;
+  inFlightPdfPromise=run.finally(()=>{
+    if(inFlightPdfUrl===resolvedUrl){
+      inFlightPdfUrl='';
+      inFlightPdfPromise=null;
     }
-  },{root:pages,rootMargin:'250px'});
-  const sheets=Array.from({length:doc.numPages},(_,i)=>{
-    const sheet=document.createElement('div'); sheet.className='sheet'; sheet.dataset.page=i+1;
-    sheet.setAttribute('aria-label','Seite '+(i+1)); sheet.style.aspectRatio=size.width+'/'+size.height;return sheet;
   });
-  const target=pages.querySelector('#pdf-sheets')||pages;
-  const bar=pages.querySelector('#pdf-pane-bar');
-  if(target===pages&&bar)pages.replaceChildren(bar,...sheets);
-  else target.replaceChildren(...sheets);
-  pages.scrollTop=scroll;
-  sheets.forEach(s=>observer.observe(s)); pdfRevision=String(id||'').replace(/^pdf-/,'');
-  if(old)await old.destroy();
-  return true;
+  return inFlightPdfPromise;
 }
 function caretOffset(position) {
   const mirror=document.createElement('div'), style=getComputedStyle(editor);
@@ -1207,17 +1365,21 @@ async function applyBuildRepair(status){
 async function poll() {
   try {
     const r=await fetch('/status'); if(!r.ok)throw Error();
-    const s=await readJsonSafe(r); show(s.message||''); explainBuild(s);
-    if(s.source_revision && s.source_revision!==revision && !dirty && !busy)await loadSource();
+    const s=await readJsonSafe(r);
+    if(!window.manuscriptPdfCompiling){
+      show(s.message||''); explainBuild(s);
+    }
+    if(s.source_revision && s.source_revision!==revision && !dirty && !busy && !window.manuscriptPdfCompiling)await loadSource();
     const nextRev=s.revision?String(s.revision):'';
-    if(activeTemplatePreviewToken){
-      // Never overwrite an explicitly compiled publisher template preview with the generic /preview.pdf fallback
+    const lockedToken=activeTemplatePreviewToken||window.manuscriptActiveTemplatePreviewToken||'';
+    if(lockedToken||window.manuscriptPdfCompiling){
+      // Never overwrite an explicitly compiled publisher template preview or in-flight compile
       if(nextRev)lastStatusPdfRevision=nextRev;
     }else if(!window.manuscriptLivePreviewActive && nextRev && nextRev!=='0' && nextRev!==lastStatusPdfRevision && nextRev!==pdfRevision && (!activePdf || !pdfInteractionActive())) {
       lastStatusPdfRevision=nextRev;
       if(await showPdf(nextRev)){lastPoint=null;previousTap=null;jumpButton.disabled=true}
     }
-  } catch {if(!window.manuscriptLivePreviewActive)show('Live-Vorschau aktiv')}
+  } catch {if(!window.manuscriptLivePreviewActive&&!window.manuscriptPdfCompiling)show('Live-Vorschau aktiv')}
   setTimeout(poll,1200);
 }
 const completions=document.querySelector('#completions');
@@ -1983,24 +2145,57 @@ async function syncAndSave(rebuild=false){
 let chosenLayout='';
 const update=async()=>{
   window.manuscriptLivePreviewActive=false;
+  // Wait briefly if an autosave is currently in flight instead of silently aborting compile
+  const waitUntil=Date.now()+4000;
+  while(busy && Date.now()<waitUntil){
+    await new Promise(r=>setTimeout(r,80));
+  }
   const layoutSelect=document.getElementById('word-page-layout');
-  const activeTpl=(layoutSelect&&layoutSelect.value)||window.manuscriptActiveTemplateId||chosenLayout||'';
-  if(!activeTpl)return syncAndSave(true);
-  if(!await syncAndSave(false))return;
+  const rawTpl=(layoutSelect&&layoutSelect.value)||window.manuscriptActiveTemplateId||chosenLayout||'';
+  const activeTpl=rawTpl.startsWith('current:')?'':rawTpl;
+  const refreshBtn=document.getElementById('pdf-refresh-btn');
+  window.manuscriptPdfCompiling=true;
+  button.disabled=true;
+  if(refreshBtn){refreshBtn.disabled=true;refreshBtn.textContent='Kompiliere …';}
+  hint('A4-PDF wird erstellt …');
   try{
+    if(dirty){
+      await save(false);
+    }
+    try{await shared?.syncNative?.(false);}catch{}
+    if(!activeTpl){
+      activeTemplatePreviewToken='';
+      window.manuscriptActiveTemplatePreviewToken='';
+      const colsOverride=window.manuscriptPdfColumnsOverride||undefined;
+      const result=await request('/update','update',{revision,text:editor.value,base:saved,columns:colsOverride});
+      const revKey=String(result.revision||Date.now());
+      lastStatusPdfRevision=revKey;
+      await showPdf(revKey, scoped('/preview.pdf?v='+encodeURIComponent(revKey)), true);
+      hint(result.message||'PDF aktualisiert.');
+      document.dispatchEvent(new CustomEvent('manuscript-pdf-updated',{detail:result}));
+      return;
+    }
     const colsOverride=window.manuscriptPdfColumnsOverride||undefined;
     const preview=await request('/project/template-preview','word-template-preview',{text:editor.value,template:activeTpl,columns:colsOverride,persistPreview:true});
     activeTemplatePreviewToken=String(preview.token||'');
+    window.manuscriptActiveTemplatePreviewToken=activeTemplatePreviewToken;
     await showPdf(preview.token, scoped('/project/template.pdf?v='+encodeURIComponent(preview.token)), true);
     hint('PDF als '+preview.title+' ('+(preview.columns||1)+'-spaltig) aktualisiert.');
     document.dispatchEvent(new CustomEvent('manuscript-pdf-updated',{detail:preview}));
-  }catch(error){hint(error.message);}
+  }catch(error){
+    hint(error.message||'PDF-Erstellung fehlgeschlagen.');
+  }finally{
+    window.manuscriptPdfCompiling=false;
+    button.disabled=false;
+    if(refreshBtn){refreshBtn.disabled=false;refreshBtn.textContent='Aktualisieren';}
+  }
 };
 document.addEventListener('manuscript-template',event=>{
   const detail=event.detail||{};
   chosenLayout=detail.template||'';
   if(detail.token){
     activeTemplatePreviewToken=String(detail.token);
+    window.manuscriptActiveTemplatePreviewToken=activeTemplatePreviewToken;
     window.manuscriptLivePreviewActive=false;
   }
 });
@@ -2509,11 +2704,13 @@ function openDictionaryManagerModal(){
   dlg.showModal();
 }
 
+const isDialectReviewIssue=(item)=>Boolean(item&&(item.categoryGroup==='dialect'||/Sprachvariante|UK\/US-Schreibweise/i.test(String(item.message||''))));
+
 function renderReviewDock(pack,ensureIssue=null){
   const rawIssues=Array.isArray(pack)?pack:(pack?.issues||[]);
   const source=Array.isArray(pack)?editor.value:(pack?.source||editor.value);
   // Strict deduplication: identical span, overlapping span in same/lower priority, or identical normalized text+suggestion+message
-  const issues=[];
+  const allIssues=[];
   const seenSpans=new Set();
   const seenSignatures=new Set();
   for(const item of rawIssues){
@@ -2523,13 +2720,16 @@ function renderReviewDock(pack,ensureIssue=null){
     const sugNorm=latexToWordDisplay(item.replacements?.[0]??'').toLowerCase();
     const sigKey=`${item.type}|${excerptNorm}|${sugNorm}|${String(item.message||'').trim().toLowerCase()}`;
     if(seenSpans.has(spanKey)||seenSignatures.has(sigKey))continue;
-    if(issues.some(k=>item.start<k.end&&item.end>k.start&&k.type===item.type&&Boolean(k.sentenceLevel)===Boolean(item.sentenceLevel)))continue;
+    if(allIssues.some(k=>item.start<k.end&&item.end>k.start&&k.type===item.type&&Boolean(k.sentenceLevel)===Boolean(item.sentenceLevel)))continue;
     seenSpans.add(spanKey);
     seenSignatures.add(sigKey);
-    issues.push(item);
+    allIssues.push(item);
   }
+  const dialectIssues=allIssues.filter(isDialectReviewIssue);
+  const issues=allIssues.filter(item=>!isDialectReviewIssue(item));
   const running=Boolean(pack?.running);
   const on=document.querySelector('#spelling').getAttribute('aria-pressed')==='true';
+  const isDialectTab=reviewFilter==='dialect';
   // Keep variant cards deduplicated and ONLY show them when no filter or 'style' filter is active
   const seenVariants=new Set();
   const variantCards=(!reviewFilter||reviewFilter==='style')
@@ -2540,62 +2740,142 @@ function renderReviewDock(pack,ensureIssue=null){
       return true;
     })
     :[];
-  const filtered=reviewFilter?issues.filter(i=>i.type===reviewFilter):issues;
-  const maxShow=reviewFilter?Math.max(filtered.length,150):60;
+  const filtered=(reviewFilter&&!isDialectTab)?issues.filter(i=>i.type===reviewFilter):issues;
+  const maxShow=(reviewFilter&&!isDialectTab)?Math.max(filtered.length,150):60;
   let visible=filtered.slice(0,maxShow);
-  if(ensureIssue){
+  if(ensureIssue&&!isDialectReviewIssue(ensureIssue)){
     const targetKey=issueKeyOf(ensureIssue);
     if(!visible.some(i=>issueKeyOf(i)===targetKey)){
       const found=filtered.find(i=>issueKeyOf(i)===targetKey);
       if(found)visible=[...visible,found];
     }
   }
-  reviewDock.hidden=!variantCards.length&&(reviewClosed||!on||(!issues.length&&!running));
+  // Preserve any open inline "Satz überarbeiten" box inside a card across background re-renders
+  const preservedInlineRewrites=[];
+  for(const box of reviewDock.querySelectorAll('.card > .rewrite-inline-box')){
+    const parentCard=box.closest('.card');
+    if(parentCard?.dataset?.issueKey){
+      preservedInlineRewrites.push({issueKey:parentCard.dataset.issueKey,box});
+    }
+  }
+  reviewDock.hidden=!variantCards.length&&!preservedInlineRewrites.length&&(reviewClosed||!on);
   reviewDock.replaceChildren();
   const head=document.createElement('div');head.className='reply-bar';
   const title=document.createElement('strong');
-  const activeMeta=reviewFilter?REVIEW_CATEGORY_META[reviewFilter]:null;
-  title.textContent=activeMeta?`Schreibvorschläge · ${activeMeta.label} (${filtered.length})`:`Schreibvorschläge (${issues.length})`;
+  const activeMeta=(reviewFilter&&!isDialectTab)?REVIEW_CATEGORY_META[reviewFilter]:null;
+  title.textContent=isDialectTab?`British / American English (${dialectIssues.length})`:(activeMeta?`Schreibvorschläge · ${activeMeta.label} (${filtered.length})`:`Schreibvorschläge (${issues.length})`);
   const close=document.createElement('button');close.type='button';close.textContent='Schließen';
   close.onclick=()=>{reviewClosed=true;reviewDock.hidden=true;};
   head.append(title,close);
 
-  // Dialect auto-fix bar (US ↔ UK English) + Project-wide Dictionary manager
-  const dialectBar=document.createElement('div');dialectBar.className='review-dialect-bar';
-  const dialectSel=document.createElement('select');dialectSel.setAttribute('aria-label','Englische Sprachvariante');
-  dialectSel.innerHTML='<option value="en-US">American English (US)</option><option value="en-GB">British English (UK)</option>';
-  dialectSel.value=reviewDialectPref;
-  dialectSel.onchange=()=>{
-    reviewDialectPref=dialectSel.value;
-    localStorage.setItem('manuscript.englishDialect',reviewDialectPref);
-    window.manuscriptReview?.setDialect?.(reviewDialectPref);
-  };
-  const applyDialectBtn=document.createElement('button');applyDialectBtn.type='button';
-  applyDialectBtn.textContent='Angleichen';
-  applyDialectBtn.title='Alle britischen/amerikanischen Schreibweisen im gesamten Manuskript automatisch vereinheitlichen (LaTeX-Befehle bleiben unberührt)';
-  applyDialectBtn.onclick=async()=>{
-    try{
-      const mod=await import('/writing/style_rules.mjs');
-      const res=mod.convertEnglishDialect(editor.value,reviewDialectPref);
-      if(!res.changes){
-        window.manuscriptReview?.setDialect?.(reviewDialectPref);
-        hint(`Alle Schreibweisen entsprechen bereits ${reviewDialectPref==='en-US'?'American English':'British English'}.`);
-        return;
-      }
-      if(shared?.active){await shared.patchSource(res.text);}else{editor.value=res.text;editor.dispatchEvent(new Event('input',{bubbles:true}));}
-      hint(`${res.changes} Schreibweise(n) auf ${reviewDialectPref==='en-US'?'American English':'British English'} vereinheitlicht (${res.examples.slice(0,3).join(', ')}).`);
+  // Dedicated British / American English view when the "UK / US" button next to Konsistenz is active
+  if(isDialectTab){
+    const dialectPanel=document.createElement('section');
+    dialectPanel.className='review-dialect-panel';
+    dialectPanel.id='review-dialect-panel';
+    const panelHead=document.createElement('div');
+    panelHead.className='review-dialect-panel-head';
+    const panelTitle=document.createElement('strong');
+    panelTitle.textContent='British / American English';
+    const panelBadge=document.createElement('span');
+    panelBadge.className='review-dialect-meta';
+    const shortTag=reviewDialectPref==='en-GB'?'UK':'US';
+    panelBadge.textContent=dialectIssues.length?`${shortTag} · ${dialectIssues.length} abweichend`:`${shortTag} · Einheitlich`;
+    panelHead.append(panelTitle,panelBadge);
+
+    const dialectControls=document.createElement('div');
+    dialectControls.className='review-dialect-controls';
+    const dialectSel=document.createElement('select');
+    dialectSel.setAttribute('aria-label','Englische Sprachvariante');
+    dialectSel.innerHTML='<option value="en-US">American English (US)</option><option value="en-GB">British English (UK)</option>';
+    dialectSel.value=reviewDialectPref;
+    dialectSel.onchange=()=>{
+      reviewDialectPref=dialectSel.value;
+      localStorage.setItem('manuscript.englishDialect',reviewDialectPref);
       window.manuscriptReview?.setDialect?.(reviewDialectPref);
-      document.dispatchEvent(new CustomEvent('manuscript-request-save',{detail:{reason:'dialect-convert'}}));
-    }catch(err){hint('Sprachabgleich fehlgeschlagen: '+(err?.message||''));}
-  };
+    };
+    const applyDialectBtn=document.createElement('button');
+    applyDialectBtn.type='button';
+    applyDialectBtn.className='primary review-dialect-apply';
+    applyDialectBtn.textContent='Angleichen';
+    applyDialectBtn.title='Alle britischen/amerikanischen Schreibweisen im gesamten Manuskript automatisch vereinheitlichen (LaTeX-Befehle bleiben unberührt)';
+    applyDialectBtn.onclick=async()=>{
+      try{
+        const mod=await import('/writing/style_rules.mjs');
+        const res=mod.convertEnglishDialect(editor.value,reviewDialectPref);
+        if(!res.changes){
+          window.manuscriptReview?.setDialect?.(reviewDialectPref);
+          hint(`Alle Schreibweisen entsprechen bereits ${reviewDialectPref==='en-US'?'American English':'British English'}.`);
+          return;
+        }
+        if(shared?.active){await shared.patchSource(res.text);}else{editor.value=res.text;editor.dispatchEvent(new Event('input',{bubbles:true}));}
+        hint(`${res.changes} Schreibweise(n) auf ${reviewDialectPref==='en-US'?'American English':'British English'} vereinheitlicht (${res.examples.slice(0,3).join(', ')}).`);
+        window.manuscriptReview?.setDialect?.(reviewDialectPref);
+        document.dispatchEvent(new CustomEvent('manuscript-request-save',{detail:{reason:'dialect-convert'}}));
+      }catch(err){hint('Sprachabgleich fehlgeschlagen: '+(err?.message||''));}
+    };
+    dialectControls.append(dialectSel,applyDialectBtn);
+    dialectPanel.append(panelHead,dialectControls);
+
+    if(dialectIssues.length){
+      const dList=document.createElement('div');
+      dList.className='review-dialect-list review-dialect-list-full';
+      for(const ditem of dialectIssues){
+        const rawWord=source.slice(ditem.start,ditem.end).replace(/\s+/g,' ').trim();
+        const repl=ditem.replacements?.[0]||'';
+        const row=document.createElement('div');
+        row.className='review-dialect-item';
+        const pair=document.createElement('span');
+        pair.className='review-dialect-pair';
+        pair.textContent=repl?`${rawWord} → ${repl}`:rawWord;
+        const rowBtns=document.createElement('span');
+        rowBtns.className='review-dialect-item-btns';
+        const showBtn=document.createElement('button');
+        showBtn.type='button';
+        showBtn.textContent='Zeigen';
+        showBtn.onclick=()=>window.manuscriptJumpToRange(ditem.start,ditem.end,'consistency',rawWord);
+        rowBtns.append(showBtn);
+        if(repl){
+          const fixBtn=document.createElement('button');
+          fixBtn.type='button';
+          fixBtn.textContent='Ändern';
+          fixBtn.onclick=async()=>{
+            if(editor.value!==source){hint('Der Text hat sich geändert. Die Prüfung läuft neu.');return;}
+            if(window.manuscriptReview?.applyReplacement){
+              await window.manuscriptReview.applyReplacement(source,ditem,repl);
+            }else{
+              editor.setRangeText(repl,ditem.start,ditem.end,'end');
+              editor.dispatchEvent(new Event('input',{bubbles:true}));
+            }
+          };
+          rowBtns.append(fixBtn);
+        }
+        row.append(pair,rowBtns);
+        dList.append(row);
+      }
+      dialectPanel.append(dList);
+    }else{
+      const okNote=document.createElement('p');
+      okNote.className='review-dialect-ok';
+      okNote.textContent=`Alle erkannten Schreibweisen entsprechen bereits ${reviewDialectPref==='en-US'?'American English (US)':'British English (UK)'}.`;
+      dialectPanel.append(okNote);
+    }
+    reviewDock.append(head,dialectPanel);
+    return;
+  }
+
+  // Compact top utility strip: count summary + Wörterbuch (quiet inline button)
   const dictCount=(window.manuscriptReview?.getDictionary?.()||[]).length;
-  const dictBtn=document.createElement('button');dictBtn.type='button';
+  const utilRow=document.createElement('div');utilRow.className='review-util-row';
+  const countSummary=document.createElement('span');countSummary.className='review-util-count';
+  countSummary.textContent=activeMeta?`${activeMeta.label}: ${filtered.length}`:`${issues.length} Hinweise`;
+  const dictBtn=document.createElement('button');dictBtn.type='button';dictBtn.className='review-util-btn';
   dictBtn.textContent=`Wörterbuch (${dictCount})`;
   dictBtn.title='Projektübergreifendes Wörterbuch verwalten';
   dictBtn.onclick=openDictionaryManagerModal;
-  dialectBar.append(dialectSel,applyDialectBtn,dictBtn);
+  utilRow.append(countSummary,dictBtn);
 
-  reviewDock.append(head,dialectBar,...variantCards);
+  reviewDock.append(head,utilRow,...variantCards);
   if(running&&!issues.length){
     const info=document.createElement('p');info.className='muted';info.textContent='Schreibprüfung analysiert Rechtschreibung, Grammatik, Stil, Klarheit und Konsistenz …';
     reviewDock.append(info);
@@ -2603,6 +2883,11 @@ function renderReviewDock(pack,ensureIssue=null){
   }
   if(!visible.length&&issues.length&&reviewFilter){
     const info=document.createElement('p');info.className='muted';info.textContent='Keine Fundstellen in dieser Kategorie.';
+    reviewDock.append(info);
+    return;
+  }
+  if(!visible.length&&!issues.length&&!running&&!variantCards.length){
+    const info=document.createElement('p');info.className='muted';info.textContent='Keine Rechtschreib- oder Stil-Auffälligkeiten gefunden.';
     reviewDock.append(info);
     return;
   }
@@ -2636,10 +2921,13 @@ function renderReviewDock(pack,ensureIssue=null){
     if(isSentenceOnly){
       const rewrite=document.createElement('button');rewrite.type='button';rewrite.className='primary';rewrite.textContent='Satz überarbeiten';
       rewrite.onclick=()=>{
+        focusedIssueKey=key;
+        reviewDock.querySelectorAll('.card.now').forEach(c=>c.classList.remove('now'));
+        card.classList.add('now');
+        window.manuscriptJumpToRange(issue.start,issue.end,issue.type,originalRaw);
         if(window.manuscriptRewriteRange){
-          window.manuscriptRewriteRange({start:issue.start,end:issue.end,text:source.slice(issue.start,issue.end)});
+          window.manuscriptRewriteRange({start:issue.start,end:issue.end,text:source.slice(issue.start,issue.end),anchorCard:card,reason:issue.message||''});
         }else{
-          window.manuscriptJumpToRange(issue.start,issue.end,issue.type,originalRaw);
           document.getElementById('open-style')?.click();
         }
       };
@@ -2678,7 +2966,13 @@ function renderReviewDock(pack,ensureIssue=null){
       };
       tools.append(addDict);
     }
-    card.append(headerRow,text,why,tools);reviewDock.append(card);
+    card.append(headerRow,text,why,tools);
+    const preserved=preservedInlineRewrites.find(p=>p.issueKey===card.dataset.issueKey);
+    if(preserved){
+      card.classList.add('now');
+      card.append(preserved.box);
+    }
+    reviewDock.append(card);
   }
   if(filtered.length>visible.length){
     const more=document.createElement('p');more.textContent='Weitere '+(filtered.length-visible.length)+' Vorschläge stehen als Markierung im Text.';
@@ -2695,6 +2989,8 @@ document.addEventListener('manuscript-review-filter',event=>{
   reviewFilter=event.detail?.type||'';
   reviewClosed=false;
   if(lastReviewPack)renderReviewDock(lastReviewPack);
+  const sideBody=reviewDock.closest('.side-body');
+  if(sideBody)sideBody.scrollTop=0;
 });
 document.addEventListener('manuscript-review-focus',event=>{
   const issue=event.detail?.issue;

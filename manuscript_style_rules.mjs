@@ -369,13 +369,48 @@ export function splitSentenceGrammatically(sentence) {
   return '';
 }
 
+const ABBREV_END_RE = /(?:\b(?:Fig|Figs|Tab|Eq|Eqs|Sec|Ref|No|Vol|vs|Dr|Prof|al|ca|bzw|Abb|Abschn|Gl|Nr|S|St|Mr|Ms|Mrs|Inc|Ltd|etc)|(?:e\.g|i\.e|z\.B|u\.a|d\.h))\.$/i;
+
+function iterSentences(text, minLen = 18) {
+  const out = [];
+  const src = String(text || '');
+  let start = 0;
+  for (let i = 0; i < src.length; i++) {
+    const ch = src[i];
+    if (ch === '\n') {
+      if (src[i + 1] === '\n') {
+        const seg = src.slice(start, i);
+        if (seg.trim().length >= minLen) out.push({ raw: seg, index: start });
+        start = i + 2;
+        i++;
+      }
+      continue;
+    }
+    if (ch === '.' || ch === '!' || ch === '?') {
+      const prev = src[i - 1] || '';
+      const next = src[i + 1] || '';
+      // Never split inside decimal numbers (e.g. 3.1), ellipses (...), or mid-word dots
+      if (ch === '.' && /\d/.test(prev) && /\d/.test(next)) continue;
+      if (ch === '.' && (prev === '.' || next === '.')) continue;
+      if (next && !/[\s)\]"'»“]/.test(next)) continue;
+      const candidate = src.slice(start, i + 1);
+      if (ch === '.' && ABBREV_END_RE.test(candidate.trimEnd())) continue;
+      if (candidate.trim().length >= minLen) {
+        out.push({ raw: candidate, index: start });
+      }
+      start = i + 1;
+    }
+  }
+  return out;
+}
+
 export function findLongSentences(prose, maxWords = 38) {
   const alerts = [];
   const text = String(prose || '');
-  const sentenceRe = /[^.!?\n]{24,}[.!?]/g;
-  for (const hit of text.matchAll(sentenceRe)) {
-    const raw = hit[0];
+  for (const hit of iterSentences(text, 24)) {
+    const raw = hit.raw;
     const clean = raw.trim();
+    if (!/[.!?]$/.test(clean)) continue;
     const words = clean.split(/\s+/).filter(Boolean);
     if (words.length <= maxWords) continue;
     const trimmedStart = raw.length - raw.trimStart().length;
@@ -401,11 +436,10 @@ export function findLongSentences(prose, maxWords = 38) {
 export function findHardSentences(prose) {
   const alerts = [];
   const text = String(prose || '');
-  const sentenceRe = /[^.!?\n]{18,}[.!?]/g;
-  for (const hit of text.matchAll(sentenceRe)) {
-    const raw = hit[0];
+  for (const hit of iterSentences(text, 18)) {
+    const raw = hit.raw;
     const clean = raw.trim();
-    if (!clean || /^\\/.test(clean)) continue;
+    if (!clean || !/[.!?]$/.test(clean) || /^\\/.test(clean)) continue;
     const words = clean.split(/\s+/).filter((w) => /[A-Za-zÄÖÜäöüß]/.test(w));
     if (words.length < 6) continue;
     const trimmedStart = raw.length - raw.trimStart().length;
@@ -618,6 +652,7 @@ export function findConsistencyIssuesInSource(original = '', targetDialect = '')
           start: m.index,
           end: m.index + m[0].length,
           type: 'consistency',
+          categoryGroup: 'dialect',
           message: `Sprachvariante (${targetStyle}): „${m[0]}“${rep ? ` → „${rep}“` : ''} angleichen.`,
           replacements: rep && rep !== m[0] ? [rep] : [],
         });
@@ -633,6 +668,7 @@ export function findConsistencyIssuesInSource(original = '', targetDialect = '')
           start: m.index,
           end: m.index + m[0].length,
           type: 'consistency',
+          categoryGroup: 'dialect',
           message: `Konsistenz (UK/US-Schreibweise): Mischform „${label}“ erkannt – einheitlich auf ${targetStyle} angleichen.`,
           replacements: rep && rep !== m[0] ? [rep] : [],
         });

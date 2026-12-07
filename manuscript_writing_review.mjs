@@ -42,6 +42,7 @@ export function installWritingReview({editor,toggle,canvas,popup,project=()=>'',
     const tok=normalizeWordToken(source.slice(issue.start,issue.end)).toLowerCase();
     return Boolean(tok&&userDict.has(tok));
   };
+  const isDialectIssue=(issue)=>Boolean(issue&&(issue.categoryGroup==='dialect'||/Sprachvariante|UK\/US-Schreibweise/i.test(String(issue.message||''))));
   const signature=(source,issue)=>JSON.stringify([issue.type,issue.message,source.slice(Math.max(0,issue.start-30),issue.end+30)]);
   function dismissed(){try{return new Set(JSON.parse(localStorage.getItem(dismissKey())||'[]'));}catch{return new Set();}}
   const selections=new Map();
@@ -83,7 +84,7 @@ export function installWritingReview({editor,toggle,canvas,popup,project=()=>'',
     const pen=canvas.getContext('2d');
     pen.scale(scale,scale);
     boxes=[];
-    if(rich()?.active){rich().decorate(enabled&&editor.value===checkedSource?issues:[]);return;}
+    if(rich()?.active){rich().decorate(enabled&&editor.value===checkedSource?issues.filter(i=>!isDialectIssue(i)):[]);return;}
     if(!enabled || !issues.length || editor.value!==checkedSource)return;
     const style=getComputedStyle(editor);
     Object.assign(mirror.style,{width:width+'px',font:style.font,lineHeight:style.lineHeight,
@@ -91,6 +92,7 @@ export function installWritingReview({editor,toggle,canvas,popup,project=()=>'',
     if(text.data!==checkedSource)text.data=checkedSource;
     const origin=mirror.getBoundingClientRect(), range=document.createRange();
     for(const issue of issues) {
+      if(isDialectIssue(issue))continue;
       range.setStart(text,issue.start);range.setEnd(text,issue.end);
       const scheme=appearance[issue.type];
       pen.strokeStyle=scheme.color;pen.setLineDash(scheme.dash);
@@ -153,13 +155,17 @@ export function installWritingReview({editor,toggle,canvas,popup,project=()=>'',
     issues=data.issues.filter(issue=>appearance[issue.type] && !hidden.has(signature(checkedSource,issue)) && !isInDictionary(checkedSource,issue) && issue.start>=0 &&
       issue.end<=checkedSource.length && issue.start<issue.end);
     const totals={spelling:0,grammar:0,style:0,clarity:0,consistency:0};
-    for(const issue of issues)if(totals[issue.type]!=null)totals[issue.type]++;
-    if(activeFilter && !totals[activeFilter])activeFilter='';
+    let dialectCount=0;
+    for(const issue of issues){
+      if(isDialectIssue(issue)){dialectCount++;continue;}
+      if(totals[issue.type]!=null)totals[issue.type]++;
+    }
+    if(activeFilter && activeFilter!=='dialect' && !totals[activeFilter])activeFilter='';
     toggle.textContent='Schreibprüfung';
     toggle.title='Rot: '+totals.spelling+' Rechtschreibung · Blau: '+totals.grammar+
       ' Grammatik · Ocker: '+totals.style+' Stil · Violett: '+totals.clarity+
       ' Klarheit · Petrol: '+totals.consistency+' Konsistenz. Markierung anklicken.';
-    counters.replaceChildren(...Object.entries(appearance).map(([type,scheme])=>{
+    const catButtons=Object.entries(appearance).map(([type,scheme])=>{
       const button=document.createElement('button');
       button.type='button';button.dataset.reviewType=type;
       button.style.color=scheme.color;
@@ -170,7 +176,18 @@ export function installWritingReview({editor,toggle,canvas,popup,project=()=>'',
       button.disabled=!totals[type];
       button.addEventListener('click',()=>setCategoryFilter(type));
       return button;
-    }));
+    });
+    const dialectBtn=document.createElement('button');
+    dialectBtn.type='button';
+    dialectBtn.dataset.reviewType='dialect';
+    dialectBtn.className='review-dialect-tab-btn';
+    dialectBtn.textContent=dialectCount?`UK / US ${dialectCount}`:'UK / US';
+    dialectBtn.title='British / American English prüfen und im gesamten Manuskript angleichen';
+    dialectBtn.setAttribute('aria-label',dialectCount?`British und American English (${dialectCount} Abweichungen)`:'British und American English');
+    dialectBtn.setAttribute('aria-pressed',String(activeFilter==='dialect'));
+    dialectBtn.addEventListener('click',()=>setCategoryFilter('dialect'));
+    catButtons.push(dialectBtn);
+    counters.replaceChildren(...catButtons);
     counters.hidden=false;
     requestRedraw();
     document.dispatchEvent(new CustomEvent('manuscript-review',{detail:{issues:issues.map(issue=>({...issue})),source:checkedSource,filter:activeFilter}}));

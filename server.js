@@ -15,6 +15,18 @@ import {
   getTurnitinSimilarityStatus,
 } from './server/plagiarism.js';
 import {
+  listUploads,
+  saveUpload,
+  updateUpload,
+  deleteUpload,
+  getUploadFile,
+  getUploadFullText,
+  copyUploadToFigures,
+  buildUploadTableLatex,
+  importUploadToBib,
+  buildActiveUploadsContext,
+} from './server/uploads.js';
+import {
   ROOT,
   DETECTED_COMPILER,
   projectKey,
@@ -352,14 +364,42 @@ app.use(
   })
 );
 
+function getUiAssetVersion() {
+  const files = [
+    'latex_split.html',
+    'manuscript_shell.css',
+    'manuscript_shell.mjs',
+    'manuscript_shared.mjs',
+    'manuscript_workspace.mjs',
+    'manuscript_review_mode.mjs',
+    'manuscript_editorial_suite.mjs',
+    'manuscript_writing_review.mjs',
+    'manuscript_style_rules.mjs',
+  ];
+  let maxMtime = 0;
+  for (const name of files) {
+    try {
+      const m = fs.statSync(path.join(ROOT, name)).mtimeMs;
+      if (m > maxMtime) maxMtime = m;
+    } catch {}
+  }
+  return String(Math.floor(maxMtime || Date.now()));
+}
+
 // Editor frontend entry points
 app.get('/', (_req, res) => {
-  res.setHeader('Cache-Control', 'no-store');
-  res.sendFile(path.join(ROOT, 'latex_split.html'));
+  const ver = getUiAssetVersion();
+  const rawHtml = fs.readFileSync(path.join(ROOT, 'latex_split.html'), 'utf8');
+  const html = rawHtml
+    .replace('<script type="module">', `<script>window.__ASSET_V__=${JSON.stringify(ver)};</script>\n<script type="module">`)
+    .replace(/(['"])(\/writing\/[a-zA-Z0-9_.-]+\.mjs)\1/g, `$1$2?v=${ver}$1`);
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+  res.setHeader('Pragma', 'no-cache');
+  res.type('html').send(html);
 });
 
 app.get('/word', (_req, res) => {
-  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
   res.type('html').send(buildWordHtml());
 });
 
@@ -375,7 +415,8 @@ app.get('/writing/:file', (req, res) => {
   } else {
     res.setHeader('Content-Type', 'text/javascript; charset=utf-8');
   }
-  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+  res.setHeader('Pragma', 'no-cache');
   return res.sendFile(target);
 });
 
@@ -1084,9 +1125,20 @@ app.post('/authoring/generate', async (req, res) => {
       }
       body.extraProjects = extraProjects;
     }
+    const activeUploads = buildActiveUploadsContext(sourcePath);
+    if (activeUploads.text) {
+      body.includeAttachments = true;
+      const existingAtt = typeof body.attachmentsText === 'string' && body.attachmentsText.trim()
+        ? body.attachmentsText.trim() + '\n\n'
+        : '';
+      body.attachmentsText = existingAtt + activeUploads.text;
+    }
     const result = await generateAuthoring(body);
     if (!result || typeof result !== 'object') {
       return res.status(502).json({ message: 'Das KI-Modell hat eine leere Antwort zurückgegeben. Bitte ein anderes Modell im oberen Modellwähler probieren.' });
+    }
+    if (activeUploads.names.length) {
+      result.usedUploads = activeUploads.names;
     }
     res.json(result);
   } catch (error) {
@@ -1099,9 +1151,13 @@ app.post('/api/authoring/fact-check', async (req, res) => {
     const sourcePath = getProjectForRequest(req);
     const sourceText = typeof req.body?.sourceText === 'string' ? req.body.sourceText : readSourceText(sourcePath);
     const { bibText } = readProjectSupportFiles(sourcePath);
+    const activeUploads = buildActiveUploadsContext(sourcePath, 6000);
+    const enrichedBib = activeUploads.text
+      ? `${bibText || ''}\n\n% --- Aktivierte Projekt-Uploads (KI-Kontext) ---\n${activeUploads.text}`
+      : bibText;
     const result = await verifyPassageFactCheck({
       passage: req.body?.passage || req.body?.text || '',
-      bibText,
+      bibText: enrichedBib,
       sourceText,
       model: req.body?.model || '',
       engine: req.body?.engine || '',
@@ -2893,6 +2949,111 @@ app.post('/api/review/rebuttal-tone', async (req, res) => {
     res.json({ ok: true, ...local, suggestion: aiSuggestion || local.suggestion, usedAi: Boolean(aiSuggestion) });
   } catch (error) {
     res.status(400).json({ ok: false, message: error.message || 'Rebuttal-Tonprüfung fehlgeschlagen.' });
+  }
+});
+
+// ---------------- Project Material Uploads Hub API ----------------
+app.get('/api/uploads', (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  try {
+    const sourcePath = getProjectForRequest(req);
+    res.json({ ok: true, items: listUploads(sourcePath) });
+  } catch (error) {
+    res.status(400).json({ ok: false, message: error.message || 'Dateiliste konnte nicht geladen werden.' });
+  }
+});
+
+app.post('/api/uploads', requireAuthIfEnabled, async (req, res) => {
+  try {
+    const sourcePath = getProjectForRequest(req);
+    const item = await saveUpload(sourcePath, {
+      filename: req.body?.filename,
+      base64: req.body?.base64,
+      aiContext: Boolean(req.body?.aiContext),
+    });
+    res.json({ ok: true, item, items: listUploads(sourcePath) });
+  } catch (error) {
+    res.status(400).json({ ok: false, message: error.message || 'Datei konnte nicht hochgeladen werden.' });
+  }
+});
+
+app.patch('/api/uploads/:id', requireAuthIfEnabled, (req, res) => {
+  try {
+    const sourcePath = getProjectForRequest(req);
+    const item = updateUpload(sourcePath, req.params.id, {
+      aiContext: typeof req.body?.aiContext === 'boolean' ? req.body.aiContext : undefined,
+    });
+    res.json({ ok: true, item, items: listUploads(sourcePath) });
+  } catch (error) {
+    res.status(400).json({ ok: false, message: error.message || 'Einstellung konnte nicht gespeichert werden.' });
+  }
+});
+
+app.delete('/api/uploads/:id', requireAuthIfEnabled, (req, res) => {
+  try {
+    const sourcePath = getProjectForRequest(req);
+    deleteUpload(sourcePath, req.params.id);
+    res.json({ ok: true, items: listUploads(sourcePath) });
+  } catch (error) {
+    res.status(400).json({ ok: false, message: error.message || 'Datei konnte nicht gelöscht werden.' });
+  }
+});
+
+app.get('/api/uploads/:id/preview', (req, res) => {
+  try {
+    const sourcePath = getProjectForRequest(req);
+    const info = getUploadFile(sourcePath, req.params.id);
+    if (info.kind !== 'image') {
+      return res.status(400).json({ ok: false, message: 'Vorschau nur für Bilddateien verfügbar.' });
+    }
+    res.setHeader('Content-Type', info.mime);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+    res.setHeader('Cache-Control', 'private, max-age=300');
+    res.sendFile(info.filePath);
+  } catch (error) {
+    res.status(404).json({ ok: false, message: error.message || 'Vorschau nicht verfügbar.' });
+  }
+});
+
+app.get('/api/uploads/:id/text', (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  try {
+    const sourcePath = getProjectForRequest(req);
+    const data = getUploadFullText(sourcePath, req.params.id);
+    res.json({ ok: true, ...data });
+  } catch (error) {
+    res.status(404).json({ ok: false, message: error.message || 'Text konnte nicht gelesen werden.' });
+  }
+});
+
+app.post('/api/uploads/:id/to-figure', requireAuthIfEnabled, (req, res) => {
+  try {
+    const sourcePath = getProjectForRequest(req);
+    const out = copyUploadToFigures(sourcePath, req.params.id);
+    res.json(out);
+  } catch (error) {
+    res.status(400).json({ ok: false, message: error.message || 'Abbildung konnte nicht übernommen werden.' });
+  }
+});
+
+app.post('/api/uploads/:id/to-table', requireAuthIfEnabled, (req, res) => {
+  try {
+    const sourcePath = getProjectForRequest(req);
+    const out = buildUploadTableLatex(sourcePath, req.params.id);
+    res.json(out);
+  } catch (error) {
+    res.status(400).json({ ok: false, message: error.message || 'Tabelle konnte nicht erstellt werden.' });
+  }
+});
+
+app.post('/api/uploads/:id/to-bib', requireAuthIfEnabled, (req, res) => {
+  try {
+    const sourcePath = getProjectForRequest(req);
+    const out = importUploadToBib(sourcePath, req.params.id);
+    res.json(out);
+  } catch (error) {
+    res.status(400).json({ ok: false, message: error.message || 'BibTeX-Import fehlgeschlagen.' });
   }
 });
 

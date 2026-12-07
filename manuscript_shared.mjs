@@ -1526,7 +1526,7 @@ export function installShared({editor,save,hint,selectLine,onSelect,onCitation,p
       span.append(document.createTextNode('\u200b'));p.append(span);return p;
     }
     let cursor=block.start;
-    block.runs.forEach(run=>{
+    block.runs.forEach((run,runIdx)=>{
       const [kind,raw,display]=run;
       const tokenStart=cursor;cursor+=raw.length;
       if(!raw&&!display)return;
@@ -1543,10 +1543,16 @@ export function installShared({editor,save,hint,selectLine,onSelect,onCitation,p
         const refPrefix=refMatch[1]||'';
         const refKey=refMatch[2]||'';
         let label=String(display||refKey).replace(/^\[|\]$/g,'');
-        if(refPrefix==='eq'&&!label.startsWith('('))label=`(${label})`;
-        else if(/^fig:/i.test(refKey)&&!/^(?:Abb|Fig)/i.test(label))label=`Abb. ${label}`;
-        else if(/^tab:/i.test(refKey)&&!/^Tab/i.test(label))label=`Tab. ${label}`;
-        else if(/^sec:/i.test(refKey)&&!/^(?:Abschn|Sec)/i.test(label))label=`Abschn. ${label}`;
+        const prevText=block.runs.slice(Math.max(0,runIdx-3),runIdx).map(r=>String(r?.[2]??r?.[1]??'')).join('');
+        const hasPrecedingNoun=/(?:Fig\.?|Figures?|Abb\.?|Abbildungen?|Tab\.?|Tables?|Tabellen?|Sec\.?|Sections?|Abschn\.?|Abschnitten?|Eq\.?|Equations?|Gleichungen?|App\.?|Appendix|Anhang|Suppl\.?|S)\s*[~ ]?\s*$/i.test(prevText);
+        const isGermanDoc=/\\usepackage(?:\[[^\]]*\b(?:ngerman|german)\b[^\]]*\])?\{babel\}|\\selectlanguage\{(?:ngerman|german)\}/i.test(String(editor?.value||''));
+        if(refPrefix==='eq'){
+          if(!label.startsWith('('))label=`(${label})`;
+        }else if((refPrefix==='auto'||refPrefix==='c'||refPrefix==='C')&&!hasPrecedingNoun){
+          if(/^fig:/i.test(refKey)&&!/^(?:Abb|Fig)/i.test(label))label=`${isGermanDoc?'Abb.':'Fig.'} ${label}`;
+          else if(/^tab:/i.test(refKey)&&!/^Tab/i.test(label))label=`${isGermanDoc?'Tab.':'Table'} ${label}`;
+          else if(/^sec:/i.test(refKey)&&!/^(?:Abschn|Sec)/i.test(label))label=`${isGermanDoc?'Abschn.':'Section'} ${label}`;
+        }
         span.append(document.createTextNode(label));
         span.classList.add('word-ref-chip');
         span.title=`Querverweis: ${refKey}`;

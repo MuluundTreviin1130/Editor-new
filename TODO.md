@@ -26,6 +26,11 @@ Die Liste hält Entscheidungen und offene Aufgaben für die Zusammenarbeit in Gi
 - [ ] „Über Hochschule anmelden“ anbieten. Die Hochschule auswählen und zur offiziellen Anmeldung des Verlags oder der Bibliothek weiterleiten, etwa über Shibboleth, OpenAthens oder den von der Bibliothek vorgesehenen Proxy. Zugangsdaten ausschließlich auf der offiziellen Anmeldeseite eingeben. Für diesen Ablauf sollen Forschende keinen API-Schlüssel suchen müssen.
 - [ ] Je Anbieter getrennt prüfen, ob der Hochschulzugang den Volltext im Browser öffnet und ob eine lizenzierte Schnittstelle die Suche im Editor erlaubt. Bei reinem Browserzugang den offiziellen Link und, falls unterstützt, den Import über DOI, RIS oder BibTeX anbieten. Falls für die integrierte Suche ein institutioneller API-Zugang nötig ist, soll ihn die Bibliothek oder Administration einmalig einrichten.
 
+### Aufbau der Literatursuche
+
+- [ ] Die Literatursuche mit Reitern am oberen Rand gliedern. Vorschlag: **Suche & Treffer** als Standardansicht, **Erweiterte Suche** für komplexe Abfragen und **Datenbanken & Zugang** für Quellenauswahl, Hochschulanmeldung und Zugriffsstatus. Suchfeld und wichtigste Filter in der Standardansicht belassen.
+- [ ] Suchbegriff, angewendete Filter und Treffer beim Reiterwechsel erhalten. Aus einem Treffer weiterhin direkt die Quelle öffnen, zitieren oder zur Leseliste hinzufügen können.
+
 ### Leseliste
 
 - [x] Erste gerätebezogene Leseliste je Projekt. Quellen aus der Suche und dem Quellenfenster speichern und vorhandene PDFs lesen. Notizen, PDF-Markierungen, Seitenfortschritt und Schlagwörter lokal sichern. Zur markierten Passage einen Chat-Entwurf öffnen oder die Quelle an der Cursorstelle zitieren.

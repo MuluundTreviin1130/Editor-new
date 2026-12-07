@@ -4947,3 +4947,29 @@ dialog.ws-uploads-modal::backdrop{
 
 
 
+
+#side .ai-tab-list{
+  display:flex;
+  gap:4px;
+  border-bottom:1px solid var(--line);
+}
+#side .ai-tab-list button{
+  flex:1;
+  border:0;
+  border-bottom:2px solid transparent;
+  border-radius:0;
+  background:transparent;
+}
+#side .ai-tab-list button[aria-selected="true"]{
+  border-bottom-color:var(--accent);
+  font-weight:600;
+}
+#side .ai-tab-panel{
+  display:flex;
+  flex:1;
+  flex-direction:column;
+  gap:8px;
+  min-height:0;
+  overflow:auto;
+}
+#side .ai-tab-panel[hidden]{display:none}

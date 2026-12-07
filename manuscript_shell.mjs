@@ -2143,7 +2143,7 @@ export function installShell(ctx){
     const drawerTitle=el('strong',{class:'side-drawer-title',text:'Kommentare'});
     const subTabsRow=el('div',{class:'side-subtabs',role:'tablist','aria-label':'Änderungen, Aufgaben und Team',hidden:true});
     const body=el('div',{class:'side-body'});
-    const names={outline:'Gliederung',notes:'Kommentare',tasks:'Aufgaben',talk:'Team',changes:'Änderungen',review:'Prüfung',chat:'KI-Chat'};
+    const names={outline:'Gliederung',notes:'Kommentare',tasks:'Aufgaben',talk:'Team',changes:'Änderungen',review:'Prüfung',chat:'KI'};
     const collabKeys=['changes','tasks','talk'];
     const tabButtons={},badges={},bodies={};
     for(const [key,label] of Object.entries(names)){
@@ -2328,7 +2328,7 @@ export function installShell(ctx){
     qrButtons.notes=makeQrBtn('qr-notes-btn','Kommentare','<path d="M2.5 3.5h11v7.5H7l-3 2.5V11H2.5z"/>','Kommentare',()=>toggleDrawerKey('notes'),{badgeKey:'notes'});
     qrButtons.changes=makeQrBtn('qr-changes-btn','Änderungen','<path d="M3 5.5h8.5M9 3l2.5 2.5L9 8M13 10.5H4.5M7 8l-2.5 2.5L7 13"/>','Änderungen, Aufgaben & Team',()=>toggleDrawerKey('changes'),{badgeKey:'changes'});
     qrButtons.review=makeQrBtn('qr-review-btn','Prüfung','<path d="M3 8.5l3.2 3.2L13 4.8"/>','Schreibprüfung',()=>toggleDrawerKey('review'),{badgeKey:'review'});
-    qrButtons.chat=makeQrBtn('qr-chat-btn','KI-Chat','<path d="M8 2.2l1.4 3.9 3.9 1.4-3.9 1.4L8 12.8l-1.4-3.9-3.9-1.4 3.9-1.4z"/>','KI-Chat',()=>toggleDrawerKey('chat'));
+    qrButtons.chat=makeQrBtn('qr-chat-btn','KI','<path d="M8 2.2l1.4 3.9 3.9 1.4-3.9 1.4L8 12.8l-1.4-3.9-3.9-1.4 3.9-1.4z"/>','KI-Assistent und Chat',()=>toggleDrawerKey('chat'));
 
     const qrFocusToggle=makeQrBtn('qr-focus-mode-btn','Fokus','<circle cx="8" cy="8" r="5.2"/><circle cx="8" cy="8" r="2"/>','Fokus-Ansicht umschalten (Alt+Umschalt+L)',()=>toggleReadingMode(),{class:'qr-util'});
     const qrParaDimBtn=makeQrBtn('rm-focus-btn','Absatz','<path d="M3 4h10" opacity=".4"/><path d="M2.5 8h11" stroke-width="1.9"/><path d="M3 12h10" opacity=".4"/>','Absatz-Fokus ein-/ausschalten',()=>{
@@ -2527,7 +2527,34 @@ export function installShell(ctx){
       proactiveList
     );
     const chatLogEl=$('#ai-chat-log');
-    if(chatLogEl)chatLogEl.before(proactiveStrip);
+    const chatPanel=el('div',{id:'ai-tab-panel-chat',class:'ai-tab-panel',role:'tabpanel','aria-labelledby':'ai-tab-chat'});
+    const assistantPanel=el('div',{id:'ai-tab-panel-assistant',class:'ai-tab-panel',role:'tabpanel','aria-labelledby':'ai-tab-assistant'},proactiveStrip);
+    const panels={assistant:assistantPanel,chat:chatPanel};
+    const selectAiTab=(key,{focus=false}={})=>{
+      for(const [name,tab] of Object.entries(aiTabs)){
+        const active=name===key;
+        tab.setAttribute('aria-selected',String(active));
+        tab.tabIndex=active?0:-1;
+        panels[name].hidden=!active;
+      }
+      if(focus)aiTabs[key].focus();
+    };
+    const aiTabs=Object.fromEntries([['assistant','KI-Assistent'],['chat','Chat']].map(([key,label])=>[
+      key,button(label,()=>selectAiTab(key),{id:'ai-tab-'+key,role:'tab','aria-controls':'ai-tab-panel-'+key}),
+    ]));
+    const tabList=el('div',{class:'ai-tab-list',role:'tablist','aria-label':'KI in der Seitenleiste'},...Object.values(aiTabs));
+    tabList.addEventListener('keydown',event=>{
+      const current=Object.keys(aiTabs).find(key=>aiTabs[key]===event.target);
+      if(!current||!['ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;
+      event.preventDefault();
+      const next=event.key==='Home'?'assistant':event.key==='End'?'chat':current==='chat'?'assistant':'chat';
+      selectAiTab(next,{focus:true});
+    });
+    if(chatLogEl){
+      chatLogEl.before(tabList,assistantPanel,chatPanel);
+      while(chatPanel.nextSibling)chatPanel.append(chatPanel.nextSibling);
+    }
+    selectAiTab('chat');
 
     const renderProactiveInsights=(items,note='')=>{
       const visible=(Array.isArray(items)?items:[]).filter(it=>it&&!dismissedProactive.has(it.id));
@@ -2555,6 +2582,7 @@ export function installShell(ctx){
             button('Im Chat vertiefen',()=>{
               const box=$('#ai-chat-text');
               if(box){
+                selectAiTab('chat');
                 box.value=item.actionPrompt||`Hilf mir bei diesem Punkt: ${item.title}. ${item.body}`;
                 $('#ai-chat-send')?.click();
               }
@@ -2613,6 +2641,7 @@ export function installShell(ctx){
     });
     document.addEventListener('shell-side',async event=>{
       if(event.detail!=='chat')return;
+      selectAiTab('chat');
       await refreshModelsEverywhere();
       loadProactiveInsights(false);
     });

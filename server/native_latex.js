@@ -1701,6 +1701,30 @@ function stageBuildDirectory(buildDir, sourcePath, assetInfo) {
   }
 }
 
+function stageBibliographyCompatibility(buildDir, templateId, assetInfo) {
+  const file = {
+    'nature-portfolio': 'sn-nature.bst',
+    'wiley-njd-v5': 'wileyNJD-AMA.bst',
+  }[templateId];
+  const original = assetInfo?.resolvedFiles[file];
+  if (!original) return;
+  const staged = path.join(buildDir, file);
+  if (!fs.existsSync(staged) || fs.realpathSync(staged) !== fs.realpathSync(original)) return;
+
+  const source = fs.readFileSync(staged, 'utf8');
+  // Keep the publisher files and project overrides intact. Repair only the
+  // temporary style used by this preview when optional BibTeX fields are absent.
+  const compatible = templateId === 'nature-portfolio'
+    ? source.replace(/FUNCTION \{inproceedings\}[\s\S]*?(?=FUNCTION \{conference\})/, (entry) =>
+        entry.replace('format.in.ed.booktitle "booktitle" output.check',
+          'editor empty$ \'format.booktitle \'format.in.ed.booktitle if$ "booktitle" output.check'))
+    : source.replace(/^([ \t]*)(address|organization|howpublished)( (?:add\.[a-z]+\$? )+output(?:\.nonnull)?)\r?$/gm,
+        (_line, indent, field, operations) => `${indent}${field} empty$ 'skip$ { ${field}${operations} } if$`);
+  if (compatible === source) return;
+  fs.unlinkSync(staged);
+  fs.writeFileSync(staged, compatible, 'utf8');
+}
+
 function runExec(cmd, args, cwd, env, timeoutMs = 60000) {
   return new Promise((resolve) => {
     execFile(cmd, args, { cwd, env, timeout: timeoutMs, maxBuffer: 8 * 1024 * 1024 }, (err, stdout, stderr) => {
@@ -1842,6 +1866,7 @@ export async function compileNativeTemplatePdf({
 
   // Stage isolated build directory with project assets + publisher package files
   stageBuildDirectory(buildDir, sourcePath, assetInfo);
+  stageBibliographyCompatibility(buildDir, template?.id, assetInfo);
 
   // Generate adapted native LaTeX source (or keep as-is when compiling current manuscript directly)
   let finalTex = '';

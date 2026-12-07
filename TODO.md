@@ -8,19 +8,23 @@ Die Liste hält Entscheidungen und offene Aufgaben für die Zusammenarbeit in Gi
 - [ ] Zusätzlich ein realistisches Bestandsmanuskript und je eine typische Vorlage pro Verlag mit dessen vorgesehenem TeX-Engine prüfen. Automatisierte Ergebnisse sollen Vorlage, Engine, erste konkrete Fehlermeldung und den Status des PDF-Downloads zeigen.
 - [ ] Fehlende TeX-Pakete und Schriftdateien in der Laufzeitumgebung reproduzierbar installieren. Bei importierten Vorlagen fehlende Dateien vor dem Build melden und den Import vervollständigen lassen.
 - [ ] Für die ältere Society-of-Rheology-Vorlage den originalen Bibliografiestil `sornum4-2.bst` beschaffen oder die aktuelle offizielle Vorlage des Journal of Rheology prüfen. Erst nach einem Test mit Literaturverzeichnis als funktionsfähig markieren.
-- [ ] Bibliografiefehler bei erfolgreicher PDF-Erzeugung im Editor sichtbar machen. Mit dem Beispielmanuskript die betroffenen Konferenzberichte in Nature und die optionalen Felder in Wiley prüfen. Fehlende Angaben gezielt ergänzen, sobald sie aus der Quelle belegt sind.
+- [ ] BibTeX-Fehler bei erfolgreicher PDF-Erzeugung im Editor anzeigen. Die Korrekturen für fehlende Herausgeber in Nature und optionale Felder in Wiley mit weiteren Literaturbeständen prüfen.
 
 ## 2. Leseliste und Recherche
 
-- [ ] Projektbezogene Leseliste mit „Vorgemerkt“, „In Arbeit“ und „Gelesen“, Tags, Priorität und Notizen. Quellen aus der Suche, aus der Bibliografie und per DOI oder BibTeX hinzufügen. Mit einer Quelle verknüpfte Notizen beim Zitieren wiederfinden.
-- [ ] DOI und weitere stabile IDs zur Deduplizierung nutzen. Lesestatus unabhängig davon speichern, ob eine Quelle bereits im Manuskript zitiert wurde. Angeschlossene Literaturverwaltungen für den Import wiederverwenden.
+- [ ] In Literaturdatenbank und Literatursuche „Zur Leseliste“ direkt am Treffer anbieten. DOI und andere stabile IDs zur Deduplizierung nutzen und den vorhandenen Eintrag anzeigen, wenn die Quelle bereits gespeichert ist. Zugängliche PDFs direkt übernehmen. Bei Paywall oder Link ohne PDF den Eintrag mit Link speichern und einen späteren Upload ermöglichen.
+- [ ] Eine ruhige PDF-Leseansicht mit Inhaltsverzeichnis, Seitenwechsel, Suche, Zoom und Lesefortschritt anbieten. Lesestatus „Vorgemerkt“, „In Arbeit“ oder „Gelesen“ und Priorität pro Projekt speichern.
+- [ ] Textstellen im PDF markieren und Notizen sowie Schlagwörter an Markierung oder Quelle hängen. Markierungen mit Seitenzahl und Textzitat speichern. Für Freigaben „Privat“ oder „Im Projekt sichtbar“ anbieten und die vorhandenen Projektberechtigungen übernehmen. PDF-Zugriff und Freigabe von Notizen getrennt behandeln.
+- [ ] In der Leseansicht eine markierte Passage erklären lassen oder Fragen zum Paper stellen. Im Chat die verwendete Passage samt Seite zeigen. Eine Quelle oder einzelne Textstelle direkt zitieren und bei Bedarf denselben BibTeX-Eintrag der Projektbibliografie hinzufügen.
 - [ ] Einen Einstieg „Ähnliche Arbeiten“ anbieten. Zitationsbeziehungen im Stil von ResearchRabbit erkunden, belegte Antworten wie bei Consensus mit Fundstellen verknüpfen und Literatur beim Schreiben ähnlich wie bei Jenni AI verfügbar machen. Die Beziehung zwischen zwei Quellen soll sich erklären lassen.
 
 ## 3. KI in der rechten Seitenleiste
 
-- [ ] Zwei kompakte Reiter einführen. **KI-Assistent** zeigt kontextbezogene Aktionen zur markierten Passage und zum Projekt. **Chat** enthält freie Eingabe, Gesprächsverlauf und Quellenbelege.
+- [x] Zwei kompakte Reiter einführen. **KI-Assistent** bündelt die proaktiven Hinweise und die Manuskriptanalyse. **Chat** enthält freie Eingabe, Gesprächsverlauf und Quellenbelege.
+- [ ] Im Assistenten kontextbezogene Aktionen für die aktuell markierte Passage anbieten.
 - [ ] Anbieterwahl und erweiterte Optionen im Menü unterbringen. Den verwendeten Kontext sichtbar machen und Vorschläge erst nach einer Aktion des Nutzers in den Text übernehmen.
-- [ ] Beim Wechsel zwischen Reitern Eingaben und Verlauf erhalten. Tastaturbedienung und schmale Fenster prüfen.
+- [x] Beim Wechsel zwischen Reitern Eingaben und Verlauf erhalten und den Wechsel über die Tastatur unterstützen.
+- [x] Reiterwechsel, Tastaturbedienung und Erhalt des Entwurfs bei 768 und 1440 Pixeln Fensterbreite prüfen.
 
 ## 4. Einstieg für Bachelor- und Masterarbeiten
 

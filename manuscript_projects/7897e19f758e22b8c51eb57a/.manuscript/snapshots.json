@@ -1,0 +1,22 @@
+[
+  {
+    "id": "snap-mxdkjl7y-4801",
+    "createdAt": "2026-12-07T17:53:13.774Z",
+    "reason": "auto",
+    "label": "Updated",
+    "words": 6,
+    "chars": 94,
+    "hash": "8eaf7e7e3c8e",
+    "text": "\\documentclass{article}\n\\begin{document}\n\\section{Intro}\nText v1.\n\\end{document}\n\n% more text\n"
+  },
+  {
+    "id": "snap-mxdkjl7x-c7c6",
+    "createdAt": "2026-12-07T17:53:13.774Z",
+    "reason": "auto",
+    "label": "Initial",
+    "words": 6,
+    "chars": 81,
+    "hash": "008df3d8d764",
+    "text": "\\documentclass{article}\n\\begin{document}\n\\section{Intro}\nText v1.\n\\end{document}\n"
+  }
+]

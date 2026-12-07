@@ -5,6 +5,7 @@ import { execFile, execFileSync } from 'node:child_process';
 import JSZip from 'jszip';
 import { assertPathWithin, sanitizeSlug } from './security.js';
 import { compileBuiltInPdf, hasBuiltinPdfEngine } from './pdf_compiler.js';
+import { compileNativeTemplatePdf, detectNativeTexTools } from './native_latex.js';
 
 export const ROOT = process.cwd();
 export const PROJECTS_ROOT = path.join(ROOT, 'manuscript_projects');
@@ -21,25 +22,10 @@ const buildLogs = new Map();
 const buildRunning = new Set();
 const projectNames = new Map();
 
-function commandExists(cmd) {
-  try {
-    execFileSync(process.platform === 'win32' ? 'where' : 'which', [cmd], {
-      stdio: 'ignore',
-      timeout: 2000,
-    });
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-export const NATIVE_TEX_COMPILER = commandExists('tectonic')
-  ? 'tectonic'
-  : commandExists('pdflatex')
-    ? 'pdflatex'
-    : '';
+export const NATIVE_TEX_TOOLS = detectNativeTexTools();
+export const NATIVE_TEX_COMPILER = NATIVE_TEX_TOOLS.primary;
 export const DETECTED_COMPILER = NATIVE_TEX_COMPILER || (hasBuiltinPdfEngine() ? 'built-in-pdf' : '');
-export const HAS_BIBTEX = commandExists('bibtex');
+export const HAS_BIBTEX = NATIVE_TEX_TOOLS.bibtex;
 
 export function projectKey(sourcePath) {
   const normalized = path.resolve(sourcePath);
@@ -350,47 +336,42 @@ function execCompiler(cmd, args, cwd, timeoutMs = 45000) {
 }
 
 export async function compileProjectPdf(sourcePath, options = {}) {
-  if (!DETECTED_COMPILER) {
-    return getBuildStatus(sourcePath);
-  }
   const key = projectKey(sourcePath);
   if (buildRunning.has(key) && !options.outPdfPath) {
     return { ...getBuildStatus(sourcePath), building: true, queued: true };
   }
   if (!options.outPdfPath) buildRunning.add(key);
-  const cwd = path.dirname(sourcePath);
-  const file = path.basename(sourcePath);
-  const jobName = path.basename(sourcePath, path.extname(sourcePath));
+
   const logs = [];
   let ok = false;
   let builtMeta = null;
+  let nativeRes = null;
+
+  const isPublisherTemplate = Boolean(
+    options.template &&
+      !String(options.template).startsWith('current:') &&
+      !options.templateObj?.current,
+  );
+  const strictNative = Boolean(options.strictNative || isPublisherTemplate);
+  const text = typeof options.sourceText === 'string' ? options.sourceText : readSourceText(sourcePath);
+  const outPdf = options.outPdfPath || path.join(PROJECTS_ROOT, key, 'compiled', 'preview.pdf');
 
   try {
-    // Only use native TeX when no publisher preview template override is requested
-    if (!options.template && !options.outPdfPath && NATIVE_TEX_COMPILER === 'tectonic') {
-      const r = await execCompiler('tectonic', ['--keep-logs', file], cwd);
-      logs.push(r.output);
-      ok = r.ok;
-    } else if (!options.template && !options.outPdfPath && NATIVE_TEX_COMPILER === 'pdflatex') {
-      const args = ['-interaction=nonstopmode', '-halt-on-error', file];
-      const pass1 = await execCompiler('pdflatex', args, cwd);
-      logs.push(pass1.output);
-      if (pass1.ok && HAS_BIBTEX && fs.existsSync(path.join(cwd, `${jobName}.aux`))) {
-        const bib = await execCompiler('bibtex', [jobName], cwd);
-        logs.push(bib.output);
-      }
-      if (pass1.ok) {
-        const pass2 = await execCompiler('pdflatex', args, cwd);
-        logs.push(pass2.output);
-        ok = pass2.ok;
-      }
-    }
-
-    // Fail-safe built-in Chromium A4 PDF engine: renders authentic publisher template layouts
-    // with true paginated A4 sheets, running headers/footers, and 1- or 2-column typography.
-    if (!ok && hasBuiltinPdfEngine()) {
-      const text = typeof options.sourceText === 'string' ? options.sourceText : readSourceText(sourcePath);
-      const outPdf = options.outPdfPath || path.join(PROJECTS_ROOT, key, 'compiled', 'preview.pdf');
+    const tools = detectNativeTexTools();
+    if (tools.available || strictNative) {
+      nativeRes = await compileNativeTemplatePdf({
+        sourcePath,
+        sourceText: text,
+        template: options.templateObj || (isPublisherTemplate ? { id: options.template, label: options.template } : null),
+        outPdfPath: outPdf,
+        columns: options.columns,
+        journalOption: options.journalOption || '',
+        skipAdaptation: !isPublisherTemplate,
+      });
+      if (nativeRes.log) logs.push(nativeRes.log);
+      ok = Boolean(nativeRes.ok);
+    } else if (!strictNative && hasBuiltinPdfEngine()) {
+      // Non-publisher fallback only when no native TeX Live binary is installed at all
       builtMeta = await compileBuiltInPdf(sourcePath, text, outPdf, {
         template: options.template || '',
         columns: options.columns,
@@ -408,28 +389,50 @@ export async function compileProjectPdf(sourcePath, options = {}) {
     if (!options.outPdfPath) buildRunning.delete(key);
   }
 
-  const combinedLog = logs.filter(Boolean).join('\n\n').slice(-40000);
-  if (!options.outPdfPath) buildLogs.set(key, combinedLog);
+  const combinedLog = logs.filter(Boolean).join('\n\n').slice(-60000);
+  if (combinedLog) {
+    buildLogs.set(key, combinedLog);
+  }
   const status = getBuildStatus(sourcePath);
   if (!ok) {
-    const bang = combinedLog.split(/\r?\n/).find((l) => l.trim().startsWith('!')) || '';
+    const bang =
+      nativeRes?.errorSummary ||
+      combinedLog.split(/\r?\n/).find((l) => l.trim().startsWith('!')) ||
+      '';
     return {
       ...status,
       ok: false,
       queued: true,
-      message: bang ? `PDF-Erstellung fehlgeschlagen · ${bang.trim()}` : 'PDF-Erstellung fehlgeschlagen',
+      engine: nativeRes?.engine || NATIVE_TEX_COMPILER || '',
+      loadedClassPath: nativeRes?.loadedClassPath || '',
+      loadedBstPath: nativeRes?.loadedBstPath || '',
+      texPath: nativeRes?.texPath || '',
+      logPath: nativeRes?.logPath || '',
+      journalOption: nativeRes?.journalOption || options.journalOption || '',
+      missingFiles: nativeRes?.missingFiles || [],
+      errorSummary: bang || 'Native LaTeX-Kompilierung fehlgeschlagen.',
+      message: bang
+        ? `PDF-Erstellung fehlgeschlagen · ${bang.trim()}`
+        : 'PDF-Erstellung fehlgeschlagen',
       log: combinedLog,
     };
   }
-  const tplInfo = builtMeta?.templateLabel ? ` (${builtMeta.templateLabel})` : '';
+  const tplLabel = nativeRes?.templateLabel || builtMeta?.templateLabel || '';
+  const tplInfo = tplLabel ? ` (${tplLabel})` : '';
   return {
     ...status,
     ok: true,
     queued: true,
-    columns: builtMeta?.columns,
-    template: builtMeta?.template,
-    templateLabel: builtMeta?.templateLabel,
-    publisher: builtMeta?.publisher,
+    engine: nativeRes?.engine || DETECTED_COMPILER || '',
+    loadedClassPath: nativeRes?.loadedClassPath || '',
+    loadedBstPath: nativeRes?.loadedBstPath || '',
+    texPath: nativeRes?.texPath || '',
+    logPath: nativeRes?.logPath || '',
+    journalOption: nativeRes?.journalOption || options.journalOption || '',
+    columns: nativeRes?.columns || builtMeta?.columns || options.columns,
+    template: nativeRes?.template || builtMeta?.template || options.template || '',
+    templateLabel: tplLabel,
+    publisher: nativeRes?.publisher || builtMeta?.publisher || '',
     message: `PDF aktuell${tplInfo}`,
     log: combinedLog,
   };

@@ -30,13 +30,23 @@ export const button=(text,onclick,props={})=>el('button',{type:'button',text,onc
 export async function post(path,body={},action='svc'){
   const response=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json','X-Editor-Action':action},body:JSON.stringify(body)});
   const data=await response.json().catch(()=>({}));
-  if(!response.ok)throw Error(data.message||'Die Aktion ist nicht gelungen.');
+  if(!response.ok){
+    const err=new Error(data.message||'Die Aktion ist nicht gelungen.');
+    err.data=data;
+    err.status=response.status;
+    throw err;
+  }
   return data;
 }
 export async function get(path){
   const response=await fetch(path,{cache:'no-store'});
   const data=await response.json().catch(()=>({}));
-  if(!response.ok)throw Error(data.message||'Die Abfrage ist nicht gelungen.');
+  if(!response.ok){
+    const err=new Error(data.message||'Die Abfrage ist nicht gelungen.');
+    err.data=data;
+    err.status=response.status;
+    throw err;
+  }
   return data;
 }
 
@@ -683,6 +693,34 @@ export function installShell(ctx){
     Layout:[
       group('Vorlage & Seite',
         take('#word-page-layout'),
+        el('select',{
+          id:'mdpi-journal-select',
+          'aria-label':'MDPI-Journal',
+          title:'MDPI-Journal-Option für Definitions/mdpi.cls wählen',
+          hidden:true,
+          onchange:ev=>{
+            const j=String(ev.target?.value||'').trim();
+            window.manuscriptMdpiJournal=j;
+            if((activeTemplateId||$('#word-page-layout')?.value||'')==='mdpi'){
+              compileAndShowRealPdf({template:'mdpi',journalOption:j});
+            }
+          },
+        },...[
+          ['journal','MDPI: Journal (Standard)'],
+          ['energies','MDPI: Energies'],
+          ['sustainability','MDPI: Sustainability'],
+          ['applsci','MDPI: Applied Sciences'],
+          ['smartcities','MDPI: Smart Cities'],
+          ['cleanstechnol','MDPI: Clean Technologies'],
+          ['buildings','MDPI: Buildings'],
+          ['climate','MDPI: Climate'],
+          ['environments','MDPI: Environments'],
+          ['sensors','MDPI: Sensors'],
+          ['electronics','MDPI: Electronics'],
+          ['materials','MDPI: Materials'],
+          ['processes','MDPI: Processes'],
+          ['algorithms','MDPI: Algorithms'],
+        ].map(([val,txt])=>el('option',{value:val,text:txt}))),
         button('Verlagsvorlagen',()=>dialogs.applyTemplate(),{title:'Alle wissenschaftlichen Verlagsvorlagen durchsuchen, übernehmen oder als neues Word-Dokument starten'}),
         button('Vorlage importieren',()=>dialogs.importTemplate(),{title:'Eigene LaTeX-Vorlage einer Zeitschrift (.zip, .tex oder .cls) einlesen'}),
         button('Zurücksetzen',()=>dialogs.resetTemplate(),{id:'template-reset',title:'Stand vor der Umstellung wiederherstellen',hidden:true})),
@@ -1451,6 +1489,7 @@ export function installShell(ctx){
   let activeTemplateId='';
   let activeTemplateLabel='';
   let activeTemplateToken='';
+  let activeTemplateCompiledState=null;
   let activeColumnsOverride=0;
   let initialPdfLoaded=false;
 
@@ -1622,25 +1661,57 @@ export function installShell(ctx){
         },{id:'pdf-refresh-btn',title:'A4-PDF mit aktuellem Manuskriptstand neu kompilieren'}),
         button('⬇ PDF',async()=>{
           try{
-            hint('A4-PDF wird erstellt …');
             const cols=currentPdfColumns();
-            const tpl=activeTemplateId||$('#word-page-layout')?.value||'';
+            const rawTpl=activeTemplateId||$('#word-page-layout')?.value||'';
+            const tpl=rawTpl.startsWith('current:')?'':rawTpl;
+            const journalOpt=tpl==='mdpi'?(window.manuscriptMdpiJournal||$('#mdpi-journal-select')?.value||'journal'):'';
             let href='';
             if(tpl){
-              const prev=await post('/project/template-preview',{text:editor.value,template:tpl,columns:cols},'compile-download');
-              activeTemplateToken=prev.token||'';
-              href=ctx.scoped('/project/template.pdf?v='+encodeURIComponent(prev.token)+'&download=1');
+              const canReuse=Boolean(
+                activeTemplateToken &&
+                activeTemplateCompiledState &&
+                activeTemplateCompiledState.token===activeTemplateToken &&
+                activeTemplateCompiledState.template===tpl &&
+                activeTemplateCompiledState.journalOption===journalOpt &&
+                activeTemplateCompiledState.text===editor.value
+              );
+              let tokenToDownload=canReuse?activeTemplateToken:'';
+              if(!tokenToDownload){
+                hint('A4-PDF wird nativ kompiliert …');
+                window.manuscriptSetPdfCompilingState?.(true,'Natives LaTeX-PDF wird kompiliert …');
+                const prev=await post('/project/template-preview',{text:editor.value,template:tpl,columns:cols,journalOption:journalOpt||undefined,persistPreview:true},'compile-download');
+                window.manuscriptHideBuildError?.();
+                tokenToDownload=prev.token||'';
+                activeTemplateToken=tokenToDownload;
+                activeTemplateCompiledState={token:tokenToDownload,template:tpl,journalOption:prev.journalOption||journalOpt,text:editor.value};
+                window.manuscriptActiveTemplatePreviewToken=activeTemplateToken;
+                if(prev.title)activeTemplateLabel=prev.title;
+                if(prev.columns)syncColumnsUi(prev.columns);
+                if(tokenToDownload){
+                  ctx.showPdf(tokenToDownload,ctx.scoped('/project/template.pdf?v='+encodeURIComponent(tokenToDownload)),true).catch(()=>{});
+                }
+              }
+              href=ctx.scoped('/project/template.pdf?v='+encodeURIComponent(tokenToDownload)+'&download=1');
             }else{
-              await post('/update',{text:editor.value,columns:cols},'compile-download');
-              href=ctx.scoped('/preview.pdf?download=1&v='+Date.now());
+              hint('A4-PDF wird nativ kompiliert …');
+              window.manuscriptSetPdfCompilingState?.(true,'Natives LaTeX-PDF wird kompiliert …');
+              const compiled=await post('/update',{text:editor.value,columns:cols},'compile-download');
+              window.manuscriptHideBuildError?.();
+              const revKey=String(compiled?.revision||Date.now());
+              ctx.showPdf(revKey,ctx.scoped('/preview.pdf?v='+encodeURIComponent(revKey)),true).catch(()=>{});
+              href=ctx.scoped('/preview.pdf?download=1&v='+encodeURIComponent(revKey));
             }
             const a=document.createElement('a');
             a.href=href;
             a.download='';
             document.body.append(a);a.click();a.remove();
-            hint('A4-PDF wurde erstellt und heruntergeladen.');
-          }catch(error){hint(error.message);}
-        },{id:'pdf-download-btn',title:'Aktuelles Manuskript in der gewählten Vorlage als A4-PDF herunterladen'}));
+            hint('Natives LaTeX-PDF wurde heruntergeladen.');
+          }catch(error){
+            window.manuscriptSetPdfCompilingState?.(false);
+            hint(error.message||'PDF-Export fehlgeschlagen.');
+            window.manuscriptShowBuildError?.({...(error.data||{}),message:error.message,template:activeTemplateId||$('#word-page-layout')?.value||''});
+          }
+        },{id:'pdf-download-btn',title:'Aktuelles Manuskript in der gewählten Vorlage als natives LaTeX-PDF herunterladen'}));
     }
     if(!floatsPanel){
       floatsPanel=el('div',{id:'pdf-floats-panel',class:'pdf-floats-panel',hidden:true});
@@ -1832,24 +1903,35 @@ export function installShell(ctx){
     const rawTpl=(opts.template!==undefined?opts.template:(activeTemplateId||$('#word-page-layout')?.value||''))||'';
     const tpl=rawTpl.startsWith('current:')?'':rawTpl;
     if(tpl)window.manuscriptActiveTemplateId=tpl;
+    const mdpiSel=$('#mdpi-journal-select');
+    if(mdpiSel)mdpiSel.hidden=(tpl!=='mdpi');
+    const journalOpt=opts.journalOption!==undefined?opts.journalOption:(tpl==='mdpi'?(window.manuscriptMdpiJournal||mdpiSel?.value||'journal'):'');
     const cols=opts.columns||(activeColumnsOverride||detectColumns(editor.value));
     syncColumnsUi(cols);
-    hint('A4-PDF wird erstellt …');
+    window.manuscriptSetPdfCompilingState?.(true,tpl?`Natives LaTeX-PDF wird erstellt (${activeTemplateLabel||tpl}) …`:'Natives LaTeX-PDF wird erstellt …');
+    hint('Natives LaTeX-PDF wird erstellt …');
     try{
       if(tpl){
-        const preview=await post('/project/template-preview',{text:editor.value,template:tpl,columns:cols,persistPreview:true},'compile-template-pdf');
+        const preview=await post('/project/template-preview',{text:editor.value,template:tpl,columns:cols,journalOption:journalOpt||undefined,persistPreview:true},'compile-template-pdf');
         if(seq!==pdfCompileSeq)return;
+        window.manuscriptHideBuildError?.();
         activeTemplateToken=preview.token||'';
+        activeTemplateCompiledState={token:activeTemplateToken,template:tpl,journalOption:preview.journalOption||journalOpt,text:editor.value};
         window.manuscriptActiveTemplatePreviewToken=activeTemplateToken;
         if(preview.title)activeTemplateLabel=preview.title;
         if(preview.columns)syncColumnsUi(preview.columns);
         await ctx.showPdf(preview.token,ctx.scoped('/project/template.pdf?v='+encodeURIComponent(preview.token)),true);
         if(seq!==pdfCompileSeq)return;
-        hint('PDF aktuell · '+(preview.title||tpl)+' ('+(preview.columns||cols)+'-spaltig)');
+        const engNote=preview.engine?` · ${preview.engine}`:'';
+        const jNote=preview.journalOption?` · ${preview.journalOption}`:'';
+        hint('PDF aktuell · '+(preview.title||tpl)+' ('+(preview.columns||cols)+'-spaltig'+engNote+jNote+')');
       }else{
+        activeTemplateToken='';
+        activeTemplateCompiledState=null;
         window.manuscriptActiveTemplatePreviewToken='';
         const compiled=await post('/update',{text:editor.value,columns:cols},'compile-pdf');
         if(seq!==pdfCompileSeq)return;
+        window.manuscriptHideBuildError?.();
         if(compiled.templateLabel)activeTemplateLabel=compiled.templateLabel;
         if(compiled.columns)syncColumnsUi(compiled.columns);
         const revKey=String(compiled?.revision||Date.now());
@@ -1859,10 +1941,18 @@ export function installShell(ctx){
       }
       initialPdfLoaded=true;
     }catch(error){
-      if(seq===pdfCompileSeq)hint(error.message||'PDF-Erstellung fehlgeschlagen.');
+      if(seq===pdfCompileSeq){
+        window.manuscriptSetPdfCompilingState?.(false);
+        activeTemplateToken='';
+        activeTemplateCompiledState=null;
+        window.manuscriptActiveTemplatePreviewToken='';
+        hint(error.message||'PDF-Erstellung fehlgeschlagen.');
+        window.manuscriptShowBuildError?.({...(error.data||{}),message:error.message,template:tpl});
+      }
     }finally{
       if(seq===pdfCompileSeq){
         window.manuscriptPdfCompiling=false;
+        window.manuscriptSetPdfCompilingState?.(false);
         if(refreshBtn){refreshBtn.disabled=false;refreshBtn.textContent='Aktualisieren';}
         if(updateBtn)updateBtn.disabled=false;
       }
@@ -1969,17 +2059,34 @@ export function installShell(ctx){
     window.manuscriptActiveTemplateId=activeTemplateId;
     activeTemplateLabel=detail.title||'';
     activeTemplateToken=detail.token||'';
+    const mdpiSel=$('#mdpi-journal-select');
+    if(mdpiSel){
+      mdpiSel.hidden=(activeTemplateId!=='mdpi');
+      if(detail.journalOption&&[...mdpiSel.options].some(o=>o.value===detail.journalOption)){
+        mdpiSel.value=detail.journalOption;
+        window.manuscriptMdpiJournal=detail.journalOption;
+      }
+    }
     activeColumnsOverride=detail.columns?Number(detail.columns):0;
     window.manuscriptPdfColumnsOverride=activeColumnsOverride;
     livePreviewMode=false;
     window.manuscriptLivePreviewActive=false;
     const nextCols=activeColumnsOverride||detectColumns(editor.value);
+    const jOpt=activeTemplateId==='mdpi'?(detail.journalOption||window.manuscriptMdpiJournal||mdpiSel?.value||'journal'):'';
+    activeTemplateCompiledState=activeTemplateToken?{token:activeTemplateToken,template:activeTemplateId,journalOption:jOpt,text:editor.value}:null;
     syncColumnsUi(nextCols);
     if(detail.token){
-      ctx.showPdf(detail.token,ctx.scoped('/project/template.pdf?v='+encodeURIComponent(detail.token)),true).catch(()=>{});
+      ctx.showPdf(detail.token,ctx.scoped('/project/template.pdf?v='+encodeURIComponent(detail.token)),true).catch(err=>{
+        hint(err?.message||'PDF-Vorschau konnte nicht geladen werden.');
+      });
     }else if(!detail.applied){
       compileAndShowRealPdf({template:activeTemplateId,columns:nextCols});
     }
+  });
+  document.addEventListener('manuscript-template-error',()=>{
+    activeTemplateToken='';
+    activeTemplateCompiledState=null;
+    window.manuscriptActiveTemplatePreviewToken='';
   });
   document.addEventListener('manuscript-open-side-tab',ev=>{
     const tab=ev?.detail;

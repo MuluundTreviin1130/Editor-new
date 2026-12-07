@@ -912,32 +912,50 @@ let pdfWorkerReadyPromise=null;
 let inFlightPdfUrl='';
 let inFlightPdfPromise=null;
 
+const DIRECT_PDF_WORKER_URL=new URL('/assets/build/pdf.worker.min.mjs',location.href).href;
+GlobalWorkerOptions.workerSrc=DIRECT_PDF_WORKER_URL;
+
+async function preloadInThreadPdfWorker(){
+  if(globalThis.pdfjsWorker?.WorkerMessageHandler)return true;
+  try{
+    const mod=await import('/assets/build/pdf.worker.min.mjs');
+    if(mod?.WorkerMessageHandler){
+      globalThis.pdfjsWorker=mod;
+      return true;
+    }
+  }catch(err){
+    console.warn('[PDF] In-thread worker import failed:', err);
+  }
+  return false;
+}
+
 function ensurePdfWorkerReady(){
   if(pdfWorkerReadyPromise)return pdfWorkerReadyPromise;
   pdfWorkerReadyPromise=(async()=>{
-    try{
-      const workerUrl=new URL('/assets/build/pdf.worker.min.mjs',location.href).href;
-      const resp=await directFetch(workerUrl,{credentials:'same-origin'});
-      if(resp.ok){
-        const code=await resp.text();
-        if(code && code.length>1000){
-          const blobUrl=URL.createObjectURL(new Blob([code],{type:'text/javascript'}));
-          GlobalWorkerOptions.workerSrc=blobUrl;
-          return true;
-        }
-      }
-    }catch{}
-    try{
-      const mod=await import('/assets/build/pdf.worker.min.mjs');
-      if(mod?.WorkerMessageHandler){
-        globalThis.pdfjsWorker=mod;
-        return true;
-      }
-    }catch{}
-    return false;
+    // Always use same-origin URL (never blob:) so strict CSP worker-src 'self' / script-src 'self' allows it.
+    GlobalWorkerOptions.workerSrc=DIRECT_PDF_WORKER_URL;
+    return true;
   })();
   return pdfWorkerReadyPromise;
 }
+
+window.manuscriptSetPdfCompilingState=(active,label)=>{
+  const existing=pages.querySelector('#pdf-compile-banner');
+  if(!active){
+    existing?.remove();
+    return;
+  }
+  const target=pages.querySelector('#pdf-sheets')||pages;
+  let banner=existing;
+  if(!banner){
+    banner=document.createElement('div');
+    banner.id='pdf-compile-banner';
+    banner.className='pdf-loading-note';
+    banner.style.cssText='margin:10px auto;padding:10px 14px;font-weight:600;color:#145c4e;border-color:#8ec5b7;background:#eef8f5;';
+  }
+  banner.textContent=label||'Natives LaTeX-PDF wird kompiliert …';
+  if(banner.parentElement!==target)target.prepend(banner);
+};
 
 async function renderHtmlPreviewFallback(isStillCurrent){
   try{
@@ -997,25 +1015,35 @@ async function showPdf(id, url, force=false) {
       if(initialTarget!==pages)initialTarget.replaceChildren(loading);
     }
 
-    const [workerOk, resp]=await Promise.all([
+    const [, resp]=await Promise.all([
       ensurePdfWorkerReady(),
       directFetch(resolvedUrl,{credentials:'same-origin',cache:'no-store'}),
     ]);
     if(!isStillCurrent())return false;
     if(!resp.ok){
+      const errData=await resp.clone().json().catch(()=>({}));
+      if(isTemplateUrl){
+        const targetNow=pages.querySelector('#pdf-sheets')||pages;
+        const errBox=document.createElement('div');
+        errBox.className='pdf-loading-note';
+        errBox.textContent='Verlagsvorlage konnte nicht nativ kompiliert werden: '+(errData.message||'HTTP '+resp.status);
+        if(targetNow!==pages)targetNow.replaceChildren(errBox);
+        window.manuscriptShowBuildError?.({...errData,message:errData.message||('PDF konnte nicht geladen werden (HTTP '+resp.status+').')});
+        throw Error(errData.message||'PDF konnte nicht geladen werden (HTTP '+resp.status+').');
+      }
       if(!isZotero && await renderHtmlPreviewFallback(isStillCurrent))return true;
-      throw Error('PDF konnte nicht geladen werden (HTTP '+resp.status+').');
+      throw Error(errData.message||'PDF konnte nicht geladen werden (HTTP '+resp.status+').');
     }
     const pdfBuf=await resp.arrayBuffer();
     if(!isStillCurrent())return false;
     const pdfBytes=new Uint8Array(pdfBuf);
     if(pdfBytes.length<8){
-      if(!isZotero && await renderHtmlPreviewFallback(isStillCurrent))return true;
+      if(!isTemplateUrl && !isZotero && await renderHtmlPreviewFallback(isStillCurrent))return true;
       throw Error('Leere PDF-Antwort erhalten.');
     }
 
     let doc=null;
-    const pdfOpts={
+    const buildPdfOpts=()=>({
       data:pdfBytes.slice(),
       cMapUrl:new URL('/assets/cmaps/',location.href).href,
       cMapPacked:true,
@@ -1024,25 +1052,43 @@ async function showPdf(id, url, force=false) {
       isEvalSupported:false,
       disableRange:true,
       disableStream:true,
-    };
+    });
     try{
-      if(!workerOk)throw Error('PDF-Worker nicht verfügbar.');
-      doc=await getDocument(pdfOpts).promise;
-    }catch(pdfErr){
-      console.warn('[PDF] PDF.js render failed, switching to HTML A4 preview fallback:', pdfErr);
-      if(!isStillCurrent())return false;
-      if(!isZotero && await renderHtmlPreviewFallback(isStillCurrent)){
+      GlobalWorkerOptions.workerSrc=DIRECT_PDF_WORKER_URL;
+      doc=await getDocument(buildPdfOpts()).promise;
+    }catch(firstErr){
+      console.warn('[PDF] Primary PDF.js worker failed, retrying in-thread worker:', firstErr);
+      try{
+        const inThreadOk=await preloadInThreadPdfWorker();
+        if(!inThreadOk)throw firstErr;
+        doc=await getDocument(buildPdfOpts()).promise;
+      }catch(pdfErr){
+        console.warn('[PDF] PDF.js render failed:', pdfErr);
+        if(!isStillCurrent())return false;
+        const targetNow=pages.querySelector('#pdf-sheets')||pages;
+        const embedWrap=document.createElement('div');
+        embedWrap.className='sheet pdf-native-embed';
+        embedWrap.style.cssText='width:100%;height:calc(100vh - 150px);min-height:540px;display:flex;flex-direction:column;';
+        const obj=document.createElement('object');
+        obj.type='application/pdf';
+        obj.data=resolvedUrl;
+        obj.style.cssText='width:100%;flex:1;border:0;display:block;';
+        const fallbackMsg=document.createElement('div');
+        fallbackMsg.className='pdf-loading-note';
+        fallbackMsg.textContent='Natives PDF konnte im Canvas-Viewer nicht gerendert werden. Nutze „⬇ PDF“ zum Öffnen.';
+        obj.append(fallbackMsg);
+        embedWrap.append(obj);
+        if(targetNow!==pages)targetNow.replaceChildren(embedWrap);
+        if(isTemplateUrl){
+          activeTemplatePreviewToken=String(id||'');
+          window.manuscriptActiveTemplatePreviewToken=activeTemplatePreviewToken;
+        }
         pdfRevision=String(id||'').replace(/^pdf-/,'');
         return true;
       }
-      const targetNow=pages.querySelector('#pdf-sheets')||pages;
-      const errBox=document.createElement('div');
-      errBox.className='pdf-loading-note';
-      errBox.textContent='PDF konnte im Browser nicht direkt gerendert werden. Klicke auf „Aktualisieren“ oder „⬇ PDF“.';
-      if(targetNow!==pages)targetNow.replaceChildren(errBox);
-      throw pdfErr;
     }
     if(!isStillCurrent()){await doc.destroy();return false;}
+    pages.querySelector('#pdf-compile-banner')?.remove();
     const first=await doc.getPage(1), size=first.getViewport({scale:1}), old=activePdf, scroll=pages.scrollTop;
     if(old && !force && pdfInteractionActive()){await doc.destroy();return false}
     textSizes.disconnect();
@@ -1321,6 +1367,34 @@ function explainBuild(status){
   document.querySelector('#build-help').hidden=false;
   applyBuildRepair(status);
 }
+window.manuscriptShowBuildError=(detail={})=>{
+  const help=document.querySelector('#build-help');
+  if(!help)return;
+  const titleEl=help.querySelector('strong');
+  if(titleEl)titleEl.textContent='LaTeX-Kompilierung fehlgeschlagen';
+  const summary=detail.errorSummary||detail.message||'Die ausgewählte Verlagsvorlage konnte nicht nativ kompiliert werden.';
+  document.querySelector('#build-help-text').textContent=summary;
+  const items=[];
+  if(detail.title||detail.template)items.push('Vorlage: '+(detail.title||detail.template)+(detail.engine?' ('+detail.engine+')':''));
+  if(detail.loadedClassPath)items.push('Geladene Dokumentklasse: '+detail.loadedClassPath);
+  if(Array.isArray(detail.missingFiles)&&detail.missingFiles.length)items.push('Fehlende Vorlagendateien: '+detail.missingFiles.join(', '));
+  items.push('Kein Ersatzlayout und kein altes PDF ausgeliefert. Details siehe Compiler-Protokoll unten.');
+  document.querySelector('#build-help-list').replaceChildren(...items.map(text=>{
+    const li=document.createElement('li');li.textContent=text;return li;
+  }));
+  const logBox=document.querySelector('#build-help-log');
+  logBox.textContent=detail.log||detail.message||'Kein Protokoll verfügbar.';
+  const ai=document.querySelector('#build-help-ai');
+  if(ai){
+    ai.hidden=!document.querySelector('#ai-model option:not([disabled])');
+    ai.dataset.log=(detail.log||summary).slice(0,2400);
+  }
+  help.hidden=false;
+};
+window.manuscriptHideBuildError=()=>{
+  const help=document.querySelector('#build-help');
+  if(help)help.hidden=true;
+};
 async function applyBuildRepair(status){
   const repairs=status.repairs||[];
   let next=editor.value;
@@ -2157,6 +2231,7 @@ const update=async()=>{
   window.manuscriptPdfCompiling=true;
   button.disabled=true;
   if(refreshBtn){refreshBtn.disabled=true;refreshBtn.textContent='Kompiliere …';}
+  window.manuscriptSetPdfCompilingState?.(true,activeTpl?`Natives LaTeX-PDF wird erstellt (${activeTpl}) …`:'Natives LaTeX-PDF wird erstellt …');
   hint('A4-PDF wird erstellt …');
   try{
     if(dirty){
@@ -2176,16 +2251,22 @@ const update=async()=>{
       return;
     }
     const colsOverride=window.manuscriptPdfColumnsOverride||undefined;
-    const preview=await request('/project/template-preview','word-template-preview',{text:editor.value,template:activeTpl,columns:colsOverride,persistPreview:true});
+    const journalOpt=activeTpl==='mdpi'?(window.manuscriptMdpiJournal||document.getElementById('mdpi-journal-select')?.value||''):'';
+    const preview=await request('/project/template-preview','word-template-preview',{text:editor.value,template:activeTpl,columns:colsOverride,journalOption:journalOpt||undefined,persistPreview:true});
+    window.manuscriptHideBuildError?.();
     activeTemplatePreviewToken=String(preview.token||'');
     window.manuscriptActiveTemplatePreviewToken=activeTemplatePreviewToken;
     await showPdf(preview.token, scoped('/project/template.pdf?v='+encodeURIComponent(preview.token)), true);
-    hint('PDF als '+preview.title+' ('+(preview.columns||1)+'-spaltig) aktualisiert.');
+    hint('PDF als '+preview.title+' ('+(preview.columns||1)+'-spaltig'+(preview.engine?', '+preview.engine:'')+') aktualisiert.');
     document.dispatchEvent(new CustomEvent('manuscript-pdf-updated',{detail:preview}));
   }catch(error){
+    activeTemplatePreviewToken='';
+    window.manuscriptActiveTemplatePreviewToken='';
     hint(error.message||'PDF-Erstellung fehlgeschlagen.');
+    window.manuscriptShowBuildError?.({...(error.data||{}),message:error.message,template:activeTpl});
   }finally{
     window.manuscriptPdfCompiling=false;
+    window.manuscriptSetPdfCompilingState?.(false);
     button.disabled=false;
     if(refreshBtn){refreshBtn.disabled=false;refreshBtn.textContent='Aktualisieren';}
   }

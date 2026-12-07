@@ -51,6 +51,8 @@ import {
   createNewProject,
   uploadProjectBundle,
   exportProjectZip,
+  PROJECTS_ROOT,
+  setBuildLog,
 } from './server/projects.js';
 import {
   browserBlocks,
@@ -86,10 +88,12 @@ import {
   setFloatSpan,
   updateFloatSize,
   createTemplatePreview,
+  updateTemplatePreviewResult,
   getTemplatePreview,
   importTemplateBundle,
   createProjectFromTemplate,
 } from './server/templates.js';
+import { listValidMdpiJournals } from './server/native_latex.js';
 import {
   getBillingState,
   setBillingPlan,
@@ -576,14 +580,22 @@ app.post('/update', requireAuthIfEnabled, async (req, res) => {
     const sourceText = typeof req.body?.text === 'string' ? req.body.text : readSourceText(sourcePath);
     const template = typeof req.body?.template === 'string' ? req.body.template.trim() : '';
     const columns = req.body?.columns ? Number(req.body.columns) : undefined;
-    if (DETECTED_COMPILER) {
+    const journalOption = String(req.body?.journalOption || req.body?.journal || '').trim();
+    const templateObj = template ? findTemplateById(sourcePath, template) : null;
+    if (DETECTED_COMPILER || template) {
       const compiled = await compileProjectPdf(sourcePath, {
         sourceText,
         template,
+        templateObj,
         columns,
+        journalOption,
+        strictNative: Boolean(template && !template.startsWith('current:') && !templateObj?.current),
         citations: citationForms(sourcePath),
         references: listReferences(sourcePath),
       });
+      if (!compiled.ok) {
+        return res.status(422).json({ ...compiled, citation_keys: citationKeys(sourcePath) });
+      }
       return res.json({ ...compiled, citation_keys: citationKeys(sourcePath) });
     }
     const status = getBuildStatus(sourcePath);
@@ -765,36 +777,66 @@ app.post('/project/template-preview', async (req, res) => {
     const text = typeof req.body?.text === 'string' ? req.body.text : readSourceText(sourcePath);
     const templateId = String(req.body?.template || '').trim();
     const columnsOverride = req.body?.columns ? Number(req.body.columns) : undefined;
-    const entry = createTemplatePreview(sourcePath, text, templateId, columnsOverride);
-    if (DETECTED_COMPILER) {
-      await compileProjectPdf(sourcePath, {
-        sourceText: text,
+    const journalOption = String(req.body?.journalOption || req.body?.journal || '').trim();
+    const entry = createTemplatePreview(sourcePath, text, templateId, columnsOverride, journalOption);
+    const isStrictPublisher = Boolean(entry.template && !String(entry.template).startsWith('current:') && !entry.templateObj?.current);
+
+    const compiled = await compileProjectPdf(sourcePath, {
+      sourceText: text,
+      template: entry.template,
+      templateObj: entry.templateObj,
+      columns: entry.columns,
+      journalOption: entry.journalOption,
+      outPdfPath: entry.pdfPath,
+      strictNative: isStrictPublisher,
+      citations: citationForms(sourcePath),
+      references: listReferences(sourcePath),
+    });
+
+    updateTemplatePreviewResult(entry.token, compiled);
+
+    if (!compiled.ok || !entry.pdfPath || !fs.existsSync(entry.pdfPath)) {
+      if (compiled.log) setBuildLog(sourcePath, compiled.log);
+      return res.status(422).json({
+        ok: false,
+        token: entry.token,
+        title: entry.title,
         template: entry.template,
-        columns: entry.columns,
-        outPdfPath: entry.pdfPath,
-        citations: citationForms(sourcePath),
-        references: listReferences(sourcePath),
+        publisher: entry.publisher,
+        engine: compiled.engine || '',
+        loadedClassPath: compiled.loadedClassPath || '',
+        journalOption: compiled.journalOption || entry.journalOption || '',
+        missingFiles: compiled.missingFiles || [],
+        errorSummary: compiled.errorSummary || compiled.message || 'Native LaTeX-Kompilierung fehlgeschlagen.',
+        message: compiled.message || compiled.errorSummary || 'Native LaTeX-Kompilierung fehlgeschlagen.',
+        log: compiled.log || '',
       });
-      if (req.body?.persistPreview && entry.pdfPath && fs.existsSync(entry.pdfPath)) {
-        try {
-          const compiledDir = path.join(PROJECTS_ROOT, projectKey(sourcePath), 'compiled');
-          fs.mkdirSync(compiledDir, { recursive: true });
-          fs.copyFileSync(entry.pdfPath, path.join(compiledDir, 'preview.pdf'));
-        } catch {
-          // best-effort sync to preview.pdf
-        }
+    }
+
+    if (req.body?.persistPreview && entry.pdfPath && fs.existsSync(entry.pdfPath)) {
+      try {
+        const compiledDir = path.join(PROJECTS_ROOT, projectKey(sourcePath), 'compiled');
+        fs.mkdirSync(compiledDir, { recursive: true });
+        fs.copyFileSync(entry.pdfPath, path.join(compiledDir, 'preview.pdf'));
+      } catch {
+        // best-effort sync to preview.pdf
       }
     }
-    res.json({
+
+    return res.json({
       ok: true,
       token: entry.token,
       title: entry.title,
       template: entry.template,
-      columns: entry.columns,
+      columns: compiled.columns || entry.columns,
       publisher: entry.publisher,
+      engine: compiled.engine || '',
+      loadedClassPath: compiled.loadedClassPath || '',
+      loadedBstPath: compiled.loadedBstPath || '',
+      journalOption: compiled.journalOption || entry.journalOption || '',
     });
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    return res.status(500).json({ ok: false, message: error.message });
   }
 });
 
@@ -802,8 +844,16 @@ app.get('/project/template.pdf', (req, res) => {
   const token = String(req.query?.v || '').trim();
   const entry = getTemplatePreview(token);
   const sourcePath = getProjectForRequest(req);
-  const pdf = (entry?.pdfPath && fs.existsSync(entry.pdfPath)) ? entry.pdfPath : findPreviewPdf(sourcePath);
-  if (!pdf || !fs.existsSync(pdf)) return res.status(404).json({ message: 'Keine Layoutvorschau gefunden.' });
+  if (!token || !entry) {
+    return res.status(404).json({ ok: false, message: 'Keine gültige Layoutvorschau für dieses Token gefunden.' });
+  }
+  if (!entry.ok || !entry.pdfPath || !fs.existsSync(entry.pdfPath)) {
+    return res.status(422).json({
+      ok: false,
+      message: entry.errorSummary || 'Die ausgewählte Verlagsvorlage konnte nicht nativ kompiliert werden.',
+      log: entry.log || '',
+    });
+  }
   res.setHeader('Content-Type', 'application/pdf');
   res.setHeader('Cache-Control', 'no-store');
   if (req.query?.download === '1') {
@@ -811,7 +861,32 @@ app.get('/project/template.pdf', (req, res) => {
     const suffix = entry?.template ? `_${entry.template.replace(/[^A-Za-z0-9._-]+/g, '_')}` : '';
     res.setHeader('Content-Disposition', `attachment; filename="${base}${suffix}.pdf"`);
   }
-  return res.sendFile(pdf);
+  return res.sendFile(entry.pdfPath);
+});
+
+app.get('/project/template-log', (req, res) => {
+  const token = String(req.query?.v || '').trim();
+  const entry = getTemplatePreview(token);
+  if (!entry) return res.status(404).json({ ok: false, message: 'Kein Kompilierprotokoll gefunden.' });
+  return res.json({
+    ok: entry.ok,
+    token: entry.token,
+    template: entry.template,
+    title: entry.title,
+    engine: entry.engine,
+    loadedClassPath: entry.loadedClassPath,
+    loadedBstPath: entry.loadedBstPath,
+    journalOption: entry.journalOption,
+    errorSummary: entry.errorSummary,
+    log: entry.log,
+  });
+});
+
+app.get('/templates/mdpi-journals', (_req, res) => {
+  const map = listValidMdpiJournals();
+  const popular = ['journal', 'energies', 'sustainability', 'applsci', 'smartcities', 'cleanstechnol', 'sensors', 'electronics', 'materials', 'algorithms', 'processes', 'climate', 'buildings', 'environments'];
+  const items = [...map.values()].sort((a, b) => a.id.localeCompare(b.id));
+  res.json({ ok: true, popular: popular.filter((id) => map.has(id)), journals: items });
 });
 
 app.post('/project/export', (_req, res) => {

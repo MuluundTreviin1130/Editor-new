@@ -1,12 +1,26 @@
 FROM node:22-slim
 
-ARG INSTALL_TEXLIVE=false
+ARG INSTALL_TEXLIVE=true
 
 WORKDIR /app
 
 RUN if [ "$INSTALL_TEXLIVE" = "true" ]; then \
       apt-get update && apt-get install -y --no-install-recommends \
-        texlive-latex-base texlive-latex-recommended texlive-latex-extra texlive-bibtex-extra \
+        texlive-latex-base \
+        texlive-latex-recommended \
+        texlive-latex-extra \
+        texlive-publishers \
+        texlive-science \
+        texlive-fonts-recommended \
+        texlive-fonts-extra \
+        texlive-bibtex-extra \
+        texlive-plain-generic \
+        texlive-font-utils \
+        texlive-xetex \
+        texlive-luatex \
+        biber \
+        latexmk \
+        ghostscript \
       && rm -rf /var/lib/apt/lists/*; \
     fi
 

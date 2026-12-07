@@ -1734,29 +1734,61 @@ export function createProjectFromTemplate(sourcePath, templateId, title = '') {
   };
 }
 
-export function createTemplatePreview(sourcePath, text, templateId, columnsOverride) {
-  const tpl = findTemplateById(sourcePath, templateId) || listTemplates(sourcePath).templates[0] || { id: 'current', label: 'Aktuelle Vorlage', columns: 1 };
+export function createTemplatePreview(sourcePath, text, templateId, columnsOverride, journalOption = '') {
+  const tpl = findTemplateById(sourcePath, templateId) || listTemplates(sourcePath).templates[0] || { id: 'current', label: 'Aktuelle Vorlage', columns: 1, current: true };
   const cols = Number(columnsOverride) === 2
     ? 2
     : Number(columnsOverride) === 1
       ? 1
       : (tpl.columns || detectDocumentColumns(text));
-  const token = crypto.createHash('sha256').update(`${projectKey(sourcePath)}:${tpl.id}:${cols}:${Date.now()}:${Math.random()}`).digest('hex').slice(0, 16);
+  const cleanJournal = String(journalOption || '').trim();
+  const token = crypto.createHash('sha256').update(`${projectKey(sourcePath)}:${tpl.id}:${cols}:${cleanJournal}:${Date.now()}:${Math.random()}`).digest('hex').slice(0, 16);
   const pdfPath = path.join(PROJECTS_ROOT, projectKey(sourcePath), 'layout-preview', token, 'preview.pdf');
   const entry = {
     token,
     template: tpl.id,
+    templateObj: tpl,
     title: tpl.label,
     columns: cols,
     publisher: tpl.publisher || '',
+    journalOption: cleanJournal,
     text,
     pdfPath,
+    ok: false,
+    engine: '',
+    loadedClassPath: '',
+    loadedBstPath: '',
+    texPath: '',
+    logPath: '',
+    log: '',
+    errorSummary: '',
+    missingFiles: [],
   };
   templatePreviewState.set(token, entry);
-  // Keep memory bounded to last 20 template previews
-  if (templatePreviewState.size > 20) {
+  // Keep memory bounded to last 30 template previews
+  if (templatePreviewState.size > 30) {
     const oldest = templatePreviewState.keys().next().value;
     if (oldest) templatePreviewState.delete(oldest);
+  }
+  return entry;
+}
+
+export function updateTemplatePreviewResult(token, result = {}) {
+  const entry = templatePreviewState.get(String(token || ''));
+  if (!entry) return null;
+  entry.ok = Boolean(result.ok);
+  entry.engine = result.engine || entry.engine;
+  entry.loadedClassPath = result.loadedClassPath || '';
+  entry.loadedBstPath = result.loadedBstPath || '';
+  entry.texPath = result.texPath || '';
+  entry.logPath = result.logPath || '';
+  entry.log = result.log || '';
+  entry.errorSummary = result.errorSummary || result.message || '';
+  entry.missingFiles = Array.isArray(result.missingFiles) ? result.missingFiles : [];
+  if (result.journalOption) entry.journalOption = result.journalOption;
+  if (result.columns) entry.columns = result.columns;
+  if (!entry.ok) {
+    entry.pdfPath = '';
   }
   return entry;
 }
@@ -1765,4 +1797,5 @@ export function getTemplatePreview(token) {
   if (!token) return null;
   return templatePreviewState.get(String(token)) || null;
 }
+
 

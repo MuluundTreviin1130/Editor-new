@@ -9,7 +9,12 @@ export async function request(url, action, payload, signal) {
   } : {signal};
   const response = await fetch(url, options);
   const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw Error(data.message || 'Der lokale Editor-Dienst hat nicht geantwortet.');
+  if (!response.ok) {
+    const err = new Error(data.message || 'Der lokale Editor-Dienst hat nicht geantwortet.');
+    err.data = data;
+    err.status = response.status;
+    throw err;
+  }
   return data;
 }
 

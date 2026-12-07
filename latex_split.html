@@ -2316,6 +2316,7 @@ const references=installReferences({
   openPdf:url=>getDocument({url:scoped(url),cMapUrl:'/assets/cmaps/',cMapPacked:true,
     standardFontDataUrl:'/assets/standard_fonts/',wasmUrl:'/assets/wasm/',isEvalSupported:false}),
 });
+window.manuscriptOpenReferences=references.open;
 shared=installShared({editor,save,hint,selectLine,onSelect:showThesaurus,onCitation:references.open});
 installWordTools(shared,hint,()=>editor.value,references.openDocument);
 const splitBar=document.querySelector('#pane-split'), workspace=document.querySelector('main');

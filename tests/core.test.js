@@ -2427,7 +2427,9 @@ In conclusion, the optimization reduces emissions significantly.
   assert.ok(qa.abbreviations.undefinedAbbrs.some((u) => u.abbr === 'BESS'));
   assert.ok(qa.abbreviations.latexNomenclature.includes('Nomenclature') || qa.abbreviations.latexNomenclature.includes('BESS'));
   assert.ok(qa.claims.length >= 1);
+  assert.ok(qa.evidence.some(item => item.evidence === 'citation' && item.missingKeys.includes('unknown2025')));
   assert.ok(qa.redThread.items.length >= 1);
+  assert.ok(qa.redThread.items.some(item => !item.complete));
 });
 
 test('dual-lens IdeaLens + ProseLens AI detector preserves legacy keys and adds IdeaLens discourse outline', () => {

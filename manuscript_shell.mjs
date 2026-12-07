@@ -11,6 +11,7 @@ import {initI18n,openLanguagePicker} from './i18n.mjs';
 import {initFirebaseTeamSync} from './firebase_sync.mjs';
 import {initReviewMode} from './review_mode.mjs';
 import {installEditorialSuite} from './editorial_suite.mjs';
+import {createReadingList} from './reading_list.mjs';
 
 export const $=selector=>document.querySelector(selector);
 export function el(tag,props={},...kids){
@@ -675,6 +676,7 @@ export function installShell(ctx){
       group('Zitieren',take('#open-zotero','Zitat aus Zotero'),citeLabel,take('#open-references','Zitierte Quellen'),take('#refresh-bibliography','Literaturverzeichnis aktualisieren')),
       group('Verweise',button('Querverweis',()=>dialogs.crossReference(),{title:'Verweis auf Abbildung, Tabelle, Formel oder Abschnitt'}),wordOnly(take('#eq-numbers','Formelnummern'))),
       group('Recherche',
+        button('Leseliste',()=>readingList.open(),{id:'ribbon-reading-list'}),
         button('Literatur suchen',()=>openLiterature(),{title:'KI-gestützte Literatursuche in OpenAlex, Crossref, Semantic Scholar, DBLP, DOAB eBooks, IEEE Xplore, ScienceDirect, Springer, arXiv, Open Library & Scopus'}),
         button('Quelle suchen',()=>searchSources(),{title:'Markierten Satz mit aktivem KI-Modell & OpenAlex/Crossref (oder Perplexity) auf Fachquellen prüfen'}),
         button('Web-Recherche',()=>openWebResearch(),{id:'web-research-btn',title:'Internet-Recherche & Google KI-Modus ohne API-Schlüssel (DuckDuckGo, Wikipedia, Google KI-Modus u. a.)'})),
@@ -2482,6 +2484,8 @@ export function installShell(ctx){
     const dismissedProactive=new Set();
     let proactiveCollapsed=false;
     let proactiveLoading=false;
+    let proactiveRefreshPending=false;
+    let proactiveRefreshTimer;
     let proactiveItems=[];
     const proactiveCountEl=el('span',{class:'ai-proactive-count',text:''});
     const proactiveToggleBtn=button('▾',()=>{
@@ -2522,6 +2526,8 @@ export function installShell(ctx){
     const aiTabs=Object.fromEntries([['assistant','KI-Assistent'],['chat','Chat']].map(([key,label])=>[
       key,button(label,()=>selectAiTab(key),{id:'ai-tab-'+key,role:'tab','aria-controls':'ai-tab-panel-'+key}),
     ]));
+    const assistantBadge=el('span',{class:'ai-proactive-count','aria-hidden':'true'});
+    aiTabs.assistant.append(assistantBadge);
     const tabList=el('div',{class:'ai-tab-list',role:'tablist','aria-label':'KI in der Seitenleiste'},...Object.values(aiTabs));
     tabList.addEventListener('keydown',event=>{
       const current=Object.keys(aiTabs).find(key=>aiTabs[key]===event.target);
@@ -2538,16 +2544,18 @@ export function installShell(ctx){
 
     const renderProactiveInsights=(items,note='')=>{
       const visible=(Array.isArray(items)?items:[]).filter(it=>it&&!dismissedProactive.has(it.id));
-      proactiveCountEl.textContent=visible.length?String(visible.length):'';
+      const count=visible.length?String(visible.length):'';
+      proactiveCountEl.textContent=count;
+      assistantBadge.textContent=count;
       proactiveList.replaceChildren();
       if(note){
         proactiveList.append(el('p',{class:'ai-proactive-note',text:note}));
       }
       if(!visible.length){
-        proactiveList.append(el('p',{class:'ai-proactive-empty',text:'Alles im Blick. Starte „KI-Analyse“ für inhaltliche Rückmeldungen zum gesamten Manuskript.'}));
+        proactiveList.append(el('p',{class:'ai-proactive-empty',text:'Die lokale Prüfung hat noch keine Hinweise. „KI-Analyse“ prüft das Manuskript mit dem verbundenen Modell.'}));
         return;
       }
-      for(const item of visible.slice(0,5)){
+      for(const item of visible){
         const card=el('article',{class:'ai-proactive-card','data-insight-id':item.id||''},
           el('div',{class:'ai-proactive-card-top'},
             el('span',{class:'ai-proactive-cat',text:item.category||'Hinweis'}),
@@ -2559,6 +2567,7 @@ export function installShell(ctx){
           el('div',{class:'ai-proactive-card-title',text:item.title||''}),
           el('p',{class:'ai-proactive-card-body',text:item.body||''}),
           el('div',{class:'ai-proactive-card-actions'},
+            item.qaTab?button('Befunde ansehen',()=>openScientificQaSuite(item.qaTab),{class:'ai-proactive-act'}):null,
             button('Im Chat vertiefen',()=>{
               const box=$('#ai-chat-text');
               if(box){
@@ -2583,7 +2592,10 @@ export function installShell(ctx){
     };
 
     const loadProactiveInsights=async(useAi=false)=>{
-      if(proactiveLoading)return;
+      if(proactiveLoading){
+        if(!useAi)proactiveRefreshPending=true;
+        return;
+      }
       proactiveLoading=true;
       if(useAi){
         proactiveAiBtn.disabled=true;
@@ -2596,12 +2608,14 @@ export function installShell(ctx){
         }
       }
       try{
+        const sourceText=editor?.value||'';
         const data=await post('/api/assistant/proactive',{
-          sourceText:editor?.value||'',
+          sourceText,
           reviewSummary:window.__latestReviewSummary||null,
           model:window.manuscriptAiModel?.get?.()||$('#ai-model')?.value||'',
           useAi:Boolean(useAi),
         },'assistant-proactive');
+        if(sourceText!==editor?.value){proactiveRefreshPending=true;return;}
         proactiveItems=Array.isArray(data?.insights)?data.insights:[];
         const aiNote=useAi&&data?.aiError?`KI-Analyse nicht aktiv (${modelNotice(data.aiError)}) — lokale Hinweise angezeigt.`:'';
         renderProactiveInsights(proactiveItems,aiNote);
@@ -2611,9 +2625,17 @@ export function installShell(ctx){
         proactiveLoading=false;
         proactiveAiBtn.disabled=false;
         proactiveAiBtn.textContent='KI-Analyse';
+        if(proactiveRefreshPending){
+          proactiveRefreshPending=false;
+          if(side.current==='chat')void loadProactiveInsights(false);
+        }
       }
     };
     window.manuscriptRefreshProactive=loadProactiveInsights;
+    editor?.addEventListener('input',()=>{
+      clearTimeout(proactiveRefreshTimer);
+      if(side.current==='chat')proactiveRefreshTimer=setTimeout(()=>loadProactiveInsights(false),1000);
+    });
 
     $('#ai-model')?.addEventListener('change',()=>{sessionStorage.setItem('shell-model-picked','1');});
     $('#ai-chat-text')?.addEventListener('keydown',event=>{
@@ -2760,7 +2782,7 @@ export function installShell(ctx){
     let curTab=initialTab;
     const strictness='strict';
     let qaData=null;
-    const status=el('p',{class:'muted',text:'Analysiere methodische Strenge, Zitate, Querverweise, SI-Labels, Abkürzungen, Belege, Zahlen und Roten Faden …'});
+    const status=el('p',{class:'muted',text:'Analysiere Methodik, Zitate, Querverweise, SI-Labels, Abkürzungen, Belege, Zahlen und Roten Faden …'});
     const cleanText=v=>String(v||'').replace(/\bnullnull\b/gi,'').replace(/^(?:null|undefined)$/i,'').trim();
     const cleanDisplay=v=>typeof window.manuscriptLatexToWordDisplay==='function'?window.manuscriptLatexToWordDisplay(cleanText(v)):cleanText(v);
 
@@ -2836,11 +2858,11 @@ export function installShell(ctx){
 
     const paint=()=>{
       const defs=[
-        ['rigor',`Wissenschaftliche Strenge (${qaData?.summary?.rigorIssues||0})`],
+        ['rigor',`Methodik & Aussagekraft (${qaData?.summary?.rigorIssues||0})`],
         ['consistency',`Konsistenz & Abkürzungen (${(qaData?.summary?.missingBib||0)+(qaData?.summary?.brokenRefs||0)+(qaData?.summary?.undefinedAbbrs||0)})`],
         ['claims',`Beleg-Audit (${qaData?.summary?.unsupportedClaims||0})`],
         ['numbers',`Zahlen-Konsistenz (${qaData?.summary?.numberConflicts||0})`],
-        ['redthread',`Roter Faden (${qaData?.summary?.redThreadCoverage||0}%)`],
+        ['redthread',`Roter Faden (${qaData?.redThread?.items?.length||0})`],
         ['deep',`KI-Tiefenprüfung`],
       ];
       tabsBar.replaceChildren(...defs.map(([id,label])=>button(label,()=>{curTab=id;paint();},{class:curTab===id?'is-active':''})));
@@ -2850,13 +2872,14 @@ export function installShell(ctx){
       if(curTab==='rigor'){
         const rigor=qaData.rigorFindings||[];
         if(!rigor.length){
-          body.append(el('p',{class:'ws-state-ok',text:'Keine kritischen methodischen oder statistischen Strenge-Mängel gefunden.'}));
+          body.append(el('p',{class:'ws-state-ok',text:'Keine kritischen methodischen oder statistischen Auffälligkeiten gefunden.'}));
         }else{
           body.append(
             el('p',{class:'muted',text:`${rigor.length} konkrete Prüfpunkte (${qaData.summary?.rigorMajor||0} kritisch) – direkt anspringbar im Manuskript.`}),
             ...rigor.map(r=>el('div',{class:`ws-pf-item ${r.severity==='major'?'ws-pf-error':'ws-pf-warn'}`},
               el('div',{},
-                el('strong',{text:`[${cleanText(r.category)}] ${cleanDisplay(r.title)}`}),
+                el('strong',{text:cleanDisplay(r.title)}),
+                el('div',{class:'muted',text:cleanDisplay(r.category)}),
                 el('div',{class:'muted',text:cleanDisplay(r.message)})
               ),
               button('Im Text zeigen',()=>jumpTo(r.start||0,r.end||(r.start||0)+30,'consistency',cleanText(r.quote||r.title)),{class:'ws-btn-sm'})
@@ -2926,20 +2949,25 @@ export function installShell(ctx){
         if(!cards.length)cards.push(el('p',{class:'ws-state-ok',text:'Keine fehlenden Zitierschlüssel, Querverweise oder unklaren Abkürzungen gefunden.'}));
         body.append(...cards);
       }else if(curTab==='claims'){
-        const claims=qaData.claims||[];
-        if(!claims.length){
-          body.append(el('p',{class:'ws-state-ok',text:'Alle erkannten empirischen und kausalen Aussagen sind bereits mit einem Zitat oder Querverweis belegt.'}));
-        }else{
-          body.append(el('p',{class:'muted',text:'Diese Sätze treffen starke empirische, vergleichende oder kausale Aussagen ohne Literaturverweis. Klicke auf „Quelle in Literatur suchen“, um passende Paper zu finden.'}),
-            ...claims.map(c=>el('div',{class:'ws-qa-card'},
-              el('div',{class:'ws-qa-excerpt',text:cleanDisplay(c.excerpt)}),
-              el('p',{class:'muted',text:cleanDisplay(c.reason)}),
-              el('div',{class:'tools'},
-                button('Im Text zeigen',()=>jumpTo(c.start,c.end,'consistency',c.excerpt),{class:'ws-btn-sm'}),
-                button('Quelle in Literatur suchen',()=>{dlg.close();window.manuscriptOpenLiteratureWithQuery?.(c.query);},{class:'primary ws-btn-sm'})
-              )
-            ))
-          );
+        const evidence=qaData.evidence||qaData.claims||[];
+        const unresolved=evidence.filter(item=>item.evidence==='missing'||item.missingKeys?.length);
+        const items=[...unresolved,...evidence.filter(item=>!unresolved.includes(item))];
+        body.append(el('p',{class:'muted',text:items.length
+          ? `${unresolved.length} Aussagen ohne auflösbaren Verweis. Vorhandene Zitate zeigen, welche Quelle geprüft werden kann.`
+          : 'Für die lokalen Suchmuster wurden keine passenden Aussagen erkannt. Mit der KI-Tiefenprüfung kannst du Belege auch inhaltlich prüfen.'}));
+        for(const c of items){
+          const label=c.missingKeys?.length?'Zitierschlüssel fehlt':c.evidence==='citation'?'Quelle zugeordnet':c.evidence==='reference'?'Interner Verweis':'Direkter Beleg fehlt';
+          body.append(el('article',{class:'ws-qa-card'},
+            el('strong',{text:label}),
+            el('div',{class:'ws-qa-excerpt',text:cleanDisplay(c.excerpt)}),
+            el('p',{class:'muted',text:cleanDisplay(c.reason)}),
+            c.citeKeys?.length?el('p',{class:'muted',text:c.citeKeys.join(', ')}):null,
+            el('div',{class:'tools'},
+              button('Im Text zeigen',()=>jumpTo(c.start,c.end,'consistency',c.excerpt),{class:'ws-btn-sm'}),
+              c.citeKeys?.length?button('Zugeordnete Quellen öffnen',()=>{dlg.close();window.manuscriptOpenReferences?.(c.citeKeys);},{class:'ws-btn-sm'}):null,
+              button('Literatur suchen',()=>{dlg.close();openLiterature(c.query);},{class:'ws-btn-sm'})
+            )
+          ));
         }
       }else if(curTab==='numbers'){
         const {numbers}=qaData;
@@ -2948,7 +2976,9 @@ export function installShell(ctx){
           body.append(el('h4',{text:`Mögliche Abweichungen zwischen Abschnitten (${numbers.conflicts.length})`}),
             ...numbers.conflicts.map(cf=>el('div',{class:'ws-pf-item ws-pf-warn'},
               el('div',{},el('strong',{text:cleanDisplay(cf.message)}),el('div',{class:'muted',text:`${cf.first.section}: „…${cleanDisplay(cf.first.context)}…“ | ${cf.second.section}: „…${cleanDisplay(cf.second.context)}…“`})),
-              button('Im Text zeigen',()=>jumpTo(cf.first.start,cf.first.start+24,'consistency',cf.first.display),{class:'ws-btn-sm'})
+              el('div',{class:'tools'},
+                button('Erste Fundstelle',()=>jumpTo(cf.first.start,cf.first.start+24,'consistency',cf.first.display),{class:'ws-btn-sm'}),
+                button('Zweite Fundstelle',()=>jumpTo(cf.second.start,cf.second.start+24,'consistency',cf.second.display),{class:'ws-btn-sm'}))
             ))
           );
         }else{
@@ -2962,20 +2992,25 @@ export function installShell(ctx){
         );
       }else if(curTab==='redthread'){
         const rt=qaData.redThread;
-        body.append(el('p',{class:'muted',text:`Abdeckungsgrad (Forschungsfrage/Ziel → Methode → Ergebnis → Fazit): ${rt.coveragePercent}%`}));
-        if(!rt.items.length){
-          body.append(el('p',{class:'muted',text:'Noch keine expliziten Forschungsfragen (RQ1, „we investigate…“, „wir untersuchen…“, Fragezeichen) in Abstract oder Einleitung erkannt.'}));
-        }else{
-          const tbl=el('table',{class:'ws-cost-table'},
-            el('thead',{},el('tr',{},el('th',{text:'Forschungsfrage / Ziel'}),el('th',{text:'Methode'}),el('th',{text:'Ergebnis'}),el('th',{text:'Fazit'}))),
-            el('tbody',{},...rt.items.map(it=>el('tr',{},
-              el('td',{},el('strong',{text:it.id+': '}),cleanDisplay(it.text)),
-              el('td',{text:it.methods.covered?'✓ Abgedeckt':'✕ Fehlt',class:it.methods.covered?'ws-state-ok':'ws-state-warn'}),
-              el('td',{text:it.results.covered?'✓ Abgedeckt':'✕ Fehlt',class:it.results.covered?'ws-state-ok':'ws-state-warn'}),
-              el('td',{text:it.conclusion.covered?'✓ Abgedeckt':'✕ Fehlt',class:it.conclusion.covered?'ws-state-ok':'ws-state-warn'})
-            )))
-          );
-          body.append(tbl);
+        body.append(el('p',{class:'muted',text:'Die Stichwortsuche liefert mögliche Fundstellen. Prüfe für jedes Ziel, welche Methode es untersucht, welches Ergebnis es beantwortet und was daraus folgt.'}));
+        if(!rt.items.length)body.append(el('p',{text:'Formuliere in Abstract oder Einleitung eine explizite Forschungsfrage oder ein überprüfbares Ziel.'}));
+        const stages=[
+          ['methods','Methode','Erkläre, mit welchen Daten und welchem Verfahren du die Frage beantwortest.'],
+          ['results','Ergebnis','Benenne das Ergebnis, das die Forschungsfrage beantwortet.'],
+          ['conclusion','Fazit','Verknüpfe die Schlussfolgerung mit dem Ergebnis und nenne ihre Grenzen.'],
+        ];
+        for(const item of rt.items){
+          body.append(el('article',{class:'ws-qa-card'},
+            el('h4',{text:cleanDisplay(item.text)}),
+            ...stages.map(([key,label,advice])=>{
+              const finding=item[key];
+              return el('div',{class:'ws-pf-item'},
+                el('div',{},el('strong',{text:label+(finding.covered?' · Mögliche Fundstelle':' · Verbindung prüfen')}),
+                  el('div',{class:'muted',text:finding.excerpt?cleanDisplay(finding.excerpt):advice})),
+                finding.section?button('Abschnitt öffnen',()=>jumpTo(finding.start,finding.start+1,'consistency',finding.excerpt),{class:'ws-btn-sm'}):null
+              );
+            })
+          ));
         }
       }else if(curTab==='deep'){
         const activeModelLabel=window.manuscriptAiModel?.getLabel?.()||'Zentrales KI-Modell';
@@ -2991,10 +3026,10 @@ export function installShell(ctx){
             },'qa-deep-review');
             const items=Array.isArray(res.findings)?res.findings:[];
             outBox.replaceChildren();
-            const cleanNotes=cleanText(res.notes);
+            const cleanNotes=cleanDisplay(res.notes);
             if(cleanNotes){
               outBox.append(el('div',{class:'ws-qa-card'},
-                el('strong',{text:`KI-Prüfbefunde${res.model?` (${res.model})`:''}`}),
+                el('strong',{text:res.model?`Modell: ${res.model}`:'Status der KI-Prüfung'}),
                 el('p',{style:'white-space:pre-wrap;margin-top:6px',text:cleanNotes})
               ));
             }
@@ -3005,11 +3040,12 @@ export function installShell(ctx){
                 const quoteStr=cleanDisplay(f.quote);
                 if(!titleStr&&!detailStr)continue;
                 outBox.append(el('div',{class:'ws-qa-card'},
-                  el('strong',{text:`[${cleanText(f.category)||'Hinweis'}] ${titleStr}`}),
+                  el('strong',{text:titleStr}),
+                  el('div',{class:'muted',text:cleanDisplay(f.category)||'Hinweis'}),
                   quoteStr?el('div',{class:'ws-qa-excerpt',style:'margin:6px 0;font-size:12px',text:`„${quoteStr}“` }):null,
                   detailStr?el('p',{text:detailStr}):null,
                   cleanText(f.recommendation)?el('p',{class:'muted',text:'Empfehlung: '+cleanText(f.recommendation)}):null,
-                  (f.start||quoteStr)?el('div',{class:'tools',style:'margin-top:6px'},
+                  (Number.isInteger(f.start)&&f.start>=0&&f.end>f.start)?el('div',{class:'tools',style:'margin-top:6px'},
                     button('Im Text zeigen',()=>jumpTo(Number(f.start)||0,Number(f.end)||((Number(f.start)||0)+35),'consistency',cleanText(f.quote||f.title)),{class:'ws-btn-sm'})
                   ):null
                 ));
@@ -3171,6 +3207,9 @@ export function installShell(ctx){
         el('span',{class:'muted',text:[hit.authors,hit.year,hit.journal||hit.publisher].filter(Boolean).join(' · ')})),
       el('div',{class:'lit-pdf-actions'},
         citeBtn,
+        button('Zur Leseliste',()=>{
+          try{readingList.add({...hit,pdfUrl});}catch(error){hint(error.message);}
+        }),
         el('a',{class:'lit-link',href:pdfUrl,target:'_blank',rel:'noopener noreferrer',text:'PDF im Tab öffnen ↗'}),
         hit.url&&hit.url!==pdfUrl?el('a',{class:'lit-link',href:hit.url,target:'_blank',rel:'noopener noreferrer',text:'Verlagsseite ↗'}):null,
         button('Schließen',()=>dlg.close())));
@@ -3182,6 +3221,53 @@ export function installShell(ctx){
     document.body.append(dlg);
     dlg.showModal();
   }
+
+  const addHitToBib=async(hit)=>{
+    const saved=await post('/references/add',{
+      type:hit.type,
+      title:hit.title,
+      authors:hit.authors,
+      year:hit.year,
+      journal:hit.journal,
+      publisher:hit.publisher,
+      source:hit.source,
+      doi:hit.doi,
+      url:hit.url,
+    },'add-to-bib');
+    if(saved?.key){
+      if(!globalThis.manuscriptCitations)globalThis.manuscriptCitations={};
+      globalThis.manuscriptCitations[saved.key]={title:hit.title,creator:hit.authors,date:hit.year,venue:hit.journal||hit.publisher||hit.source};
+    }
+    return saved;
+  };
+
+  const readingList=createReadingList({
+    el,button,hint,projectId:ctx.projectId,openSearch:()=>openLiterature(),
+    getAnchor:()=>wordMode()?shared.currentSelection?.():{source:editor.value,end:editor.selectionEnd},
+    onCite:async(item,page,anchor)=>{
+      if(!anchor||anchor.source!==editor.value||!Number.isInteger(anchor.end)){
+        throw Error('Setze im Manuskript zuerst den Cursor an die gewünschte Zitierstelle.');
+      }
+      const key=item.bibkey||(await addHitToBib(item))?.key;
+      if(!key||!/^[^\s{},\\]+$/.test(key))throw Error('Kein gültiger Zitierschlüssel für diese Quelle.');
+      if(anchor.source!==editor.value)throw Error('Der Text hat sich geändert. Öffne die Leseliste erneut an der gewünschten Stelle.');
+      const note=page?`[S. ${page}]`:'';
+      const text=` \\cite${note}{${key}}`;
+      const inserted=await setSource(editor.value.slice(0,anchor.end)+text+editor.value.slice(anchor.end),anchor.end+text.length);
+      if(!inserted)throw Error('Das Zitat konnte hier nicht eingefügt werden.');
+      hint('Zitat an der Cursorstelle eingefügt.');
+    },
+    onAsk:(item,mark)=>{
+      side.show('chat');
+      const box=$('#ai-chat-text');
+      if(!box)return;
+      const context=$('#ai-context-mode');
+      if(context){context.value='chat_only';context.dispatchEvent(new Event('change'));}
+      box.value=mark?`Zu „${item.title}“ (S. ${mark.page}): „${mark.quote}“\n\nMeine Frage: `:`Zur Quelle „${item.title}“${item.doi?' (DOI: '+item.doi+')':''}: `;
+      box.focus();
+    },
+  });
+  window.manuscriptAddToReadingList=source=>readingList.add(source);
 
   function openLiterature(prefillQuery=''){
     document.getElementById('literature-dialog')?.remove();
@@ -3491,25 +3577,6 @@ export function installShell(ctx){
       return true;
     };
 
-    const addHitToBib=async(hit)=>{
-      const saved=await post('/references/add',{
-        type:hit.type,
-        title:hit.title,
-        authors:hit.authors,
-        year:hit.year,
-        journal:hit.journal,
-        publisher:hit.publisher,
-        source:hit.source,
-        doi:hit.doi,
-        url:hit.url,
-      },'add-to-bib');
-      if(saved?.key){
-        if(!globalThis.manuscriptCitations)globalThis.manuscriptCitations={};
-        globalThis.manuscriptCitations[saved.key]={title:hit.title,creator:hit.authors,date:hit.year,venue:hit.journal||hit.publisher||hit.source};
-      }
-      return saved;
-    };
-
     const citeHitDirectly=async(hit)=>{
       try{
         const saved=await addHitToBib(hit);
@@ -3709,7 +3776,9 @@ export function installShell(ctx){
           }catch(error){zoteroBtn.disabled=false;hint(error.message);}
         });
 
-        tools.append(citeBtn,bibBtn,zoteroBtn);
+        tools.append(citeBtn,bibBtn,zoteroBtn,button('Zur Leseliste',()=>{
+          try{readingList.add(hit);}catch(error){hint(error.message);}
+        }));
 
         if(hit.pdfUrl){
           tools.append(button('PDF ansehen',()=>openLiteraturePdfViewer(hit,hit.pdfUrl,()=>citeHitDirectly(hit)),{class:'lit-pdf-btn',title:'Verfügbares Open-Access-PDF direkt im Editor öffnen'}));

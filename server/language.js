@@ -2319,6 +2319,7 @@ export async function runPaperCritiqueAi({
   language = 'de',
   model = '',
   budgetOverride = 0,
+  reviewFocus = '',
 }) {
   const text = String(manuscriptText || '').trim();
   if (text.length < 80) throw new Error('Das Manuskript ist für ein KI-Gesamtgutachten noch zu kurz.');
@@ -2349,6 +2350,7 @@ export async function runPaperCritiqueAi({
   }
 
   const prompt = [
+    reviewFocus ? `Review focus: ${reviewFocus}` : '',
     journalName ? `Target Journal / Template: ${journalName}` : '',
     `Known Bibliography Keys (${bibKeys.length}): ${bibKeys.slice(0, 80).join(', ')}`,
     fullCtx.skippedSections.length ? `Skipped sections (budget limit): ${fullCtx.skippedSections.join(', ')}` : '',
@@ -2394,6 +2396,7 @@ export async function runPaperCritiqueAi({
             title: { type: Type.STRING },
             detail: { type: Type.STRING },
             quote: { type: Type.STRING },
+            recommendation: { type: Type.STRING },
           },
           required: ['dimension', 'severity', 'title', 'detail'],
         },
@@ -2456,6 +2459,7 @@ CRITICAL QUALITY RULES:
           title: cleanField(f.title || f.issue || 'Hinweis') || 'Hinweis',
           detail: cleanField(f.detail || f.explanation || f.recommendation || ''),
           quote: cleanField(f.quote || f.excerpt || ''),
+          recommendation: cleanField(f.recommendation || f.action || ''),
         }))
         .filter((f) => f.title || f.detail)
     : [];
@@ -3223,6 +3227,7 @@ export async function generateProactiveAssistantInsights({
   sourceText = '',
   bibText = '',
   reviewSummary = null,
+  audit = null,
   activeUploads = [],
   model = '',
   useAi = false,
@@ -3318,6 +3323,27 @@ export async function generateProactiveAssistantInsights({
     });
   }
 
+  const qaSignals = [
+    ['consistency', 'Konsistenz', audit?.consistencyIssues, 'Zitate, Verweise oder Abkürzungen prüfen'],
+    ['claims', 'Belege', audit?.claims, 'Aussagen ohne direkten Beleg prüfen'],
+    ['numbers', 'Kennzahlen', audit?.numbers?.conflicts, 'Kennzahlen zwischen Abschnitten abgleichen'],
+    ['rigor', 'Methodik', audit?.rigorFindings, 'Methodik und Aussagekraft schärfen'],
+    ['redthread', 'Roter Faden', audit?.redThread?.items?.filter(item => !item.complete), 'Forschungsfragen mit Ergebnissen verbinden'],
+  ].filter(([, , items]) => items?.length);
+  for (const [tab, category, items, title] of qaSignals) {
+    const first = items[0];
+    const detail = first.excerpt || first.message || first.text || first.title || '';
+    insights.push({
+      id: 'qa-' + tab,
+      category,
+      title: `${title} (${items.length})`,
+      body: detail,
+      actionPrompt: `${title}. Erste Fundstelle: ${detail}. Schlage einen konkreten nächsten Schritt vor.`,
+      qaTab: tab,
+      source: 'local',
+    });
+  }
+
   let usedModel = '';
   let aiError = '';
   if (useAi) {
@@ -3333,12 +3359,13 @@ export async function generateProactiveAssistantInsights({
         `Abschnitte: ${sectionCount}, Zitate im Text: ${citeKeys.size}, Fehlende .bib-Keys: ${missingBib.length}, Unreferenzierte Abbildungen: ${unrefFigs.length}.`,
         reviewSummary ? `Schreibprüfung: Grammatik=${reviewSummary.grammar || 0}, Stil=${reviewSummary.style || 0}, Klarheit=${reviewSummary.clarity || 0}, Konsistenz=${reviewSummary.consistency || 0}, UK/US=${reviewSummary.dialect || 0}.` : '',
         activeUploads.length ? `Aktive hochgeladene Projekt-Dateien: ${activeUploads.join(', ')}.` : '',
+        ...qaSignals.map(([tab, category, items]) => `${category} (${tab}): ${items.length} Hinweise. ${items[0].excerpt || items[0].message || items[0].text || ''}`),
       ].filter(Boolean).join('\n');
 
       const res = await runModel(model, {
         system: [
           'Du bist ein proaktiver wissenschaftlicher Co-Autor und Editor für das gesamte Manuskript.',
-          'Kombiniere alle verfügbaren Signale (Text, Struktur, Schreibprüfung, Zitate, Abbildungen, hochgeladene Projekt-Dateien, Reviewer-#2-Perspektive) und liefere 3 bis 4 präzise, sofort umsetzbare proaktive Kommentare auf Deutsch.',
+          'Kombiniere alle verfügbaren Signale (Text, Struktur, Schreibprüfung, Zitate, Abbildungen, hochgeladene Projekt-Dateien, Reviewer-#2-Perspektive) und liefere bis zu 6 präzise, sofort umsetzbare Kommentare für tatsächlich relevante Bereiche. Verknüpfe Methodik, Belege, Zahlen, Struktur, Schreibstil und Material. Nenne die Fundstelle oder die konkrete Aussage und gib eine nächste Aktion an.',
           'Gib AUSSCHLIESSLICH gültiges JSON im Format {"comments":[{"category":"Stil|Methodik|Quellen|Struktur|Material|Einreichung","title":"Kurzer Titel (max 8 Wörter)","body":"Konkreter, textbezogener Hinweis (1-2 Sätze)","actionPrompt":"Konkrete Folgefrage für den Chat"}]} zurück.',
         ].join('\n'),
         prompt: `Projekt-Signale:\n${featureBrief}\n\nManuskript-Kontext:\n${(ctx?.contextText || src).slice(0, 18000)}`,
@@ -3350,7 +3377,7 @@ export async function generateProactiveAssistantInsights({
       usedModel = res.model || model || '';
       const parsedJson = extractJson(res.text);
       const aiList = Array.isArray(parsedJson?.comments) ? parsedJson.comments : [];
-      const aiCards = aiList.slice(0, 4).map((c, idx) => ({
+      const aiCards = aiList.slice(0, 6).map((c, idx) => ({
         id: `ai-pro-${idx + 1}-${Date.now()}`,
         category: sanitizeModelOutputText(c?.category || 'Empfehlung') || 'Empfehlung',
         title: sanitizeModelOutputText(c?.title || 'Hinweis zum Manuskript'),
@@ -3359,7 +3386,7 @@ export async function generateProactiveAssistantInsights({
         source: 'ai',
       })).filter((c) => c.title && c.body);
       if (aiCards.length) {
-        return { ok: true, insights: [...aiCards, ...insights.slice(0, 2)], usedAi: true, model: usedModel };
+        return { ok: true, insights: [...aiCards, ...insights], usedAi: true, model: usedModel };
       }
     } catch (err) {
       aiError = err?.message || 'KI-Analyse nicht verfügbar.';
@@ -3368,7 +3395,7 @@ export async function generateProactiveAssistantInsights({
 
   return {
     ok: true,
-    insights: insights.slice(0, 4),
+    insights,
     usedAi: false,
     model: usedModel,
     aiError,

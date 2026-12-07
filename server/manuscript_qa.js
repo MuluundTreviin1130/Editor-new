@@ -35,6 +35,7 @@ export function latexToPlainProse(raw = '') {
     .replace(/\\(?:section|subsection|subsubsection|paragraph|caption|title)\*?(?:\[[^\]]*\])?\{([^{}]*)\}/g, '$1')
     .replace(/\\(?:begin|end)\{[^}]*\}(?:\[[^\]]*\])?/g, ' ')
     .replace(/\\[a-zA-Z]+\*?(?:\[[^\]]*\])?/g, ' ')
+    .replace(/\\([%&#_$])/g, '$1')
     .replace(/[{}~]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
@@ -312,29 +313,36 @@ export function auditAbbreviations(latex = '', strictness = 'strict') {
   };
 }
 
-export function auditClaimsWithoutEvidence(latex = '', strictness = 'strict') {
+export function auditClaimsWithoutEvidence(latex = '', strictness = 'strict', { bibText = '', includeCited = false } = {}) {
+  const knownKeys = new Set(extractBibKeys(bibText));
   const { body, offset } = extractDocumentBody(latex);
   const cleanBody = body
     .replace(/\\begin\{abstract\}[\s\S]*?\\end\{abstract\}/gi, (m) => ' '.repeat(m.length))
     .replace(/\\begin\{(?:table|figure|equation|align|tabular|verbatim)\*?\}[\s\S]*?\\end\{(?:table|figure|equation|align|tabular|verbatim)\*?\}/gi, (m) => ' '.repeat(m.length))
-    .replace(/(?<!\\)%[^\n]*/g, (m) => ' '.repeat(m.length));
+    .replace(/(?<!\\)%[^\n]*/g, (m) => ' '.repeat(m.length))
+    .replace(/(?<=[^\n}])\n(?=[^\n\\])/g, ' ');
 
   const baseTrigger = /\b(?:studies\s+(?:show|prove|demonstrate|indicate|confirm|reveal|suggest)|research\s+(?:shows|proves|demonstrates|indicates|suggests)|literature\s+(?:shows|reports|suggests|confirms)|previous\s+(?:work|studies|research)|prior\s+(?:studies|work)|it\s+is\s+(?:well\s+known|widely\s+(?:accepted|recognized|reported))|significantly\s+(?:higher|lower|reduces?|increases?|improves?|outperforms?)|outperforms?\s+(?:existing|conventional|baseline|traditional)|proven\s+to|has\s+been\s+shown\s+to|have\s+been\s+shown\s+to|(?:accounts?\s+for|exceeds?|reaches?)\s+\d+(?:\.\d+)?\s*(?:\\?%)|studien\s+(?:zeigen|belegen|beweisen)|in\s+der\s+literatur|bisherige\s+(?:arbeiten|studien)|es\s+ist\s+bekannt|signifikant\s+(?:höher|niedriger|besser|reduziert|erhöht)|übertrifft\s+(?:bestehende|konventionelle)|verursacht\s+(?:rund|etwa|ca\.?)?\s*\d+(?:\.\d+)?\s*(?:\\?%))/i;
   const strictTrigger = /\b(?:causes?\s+(?:a|an|the|significant|substantial)|leads?\s+to\s+(?:a|an|higher|lower|major|significant)|confirms?\s+that|demonstrates?\s+that|proves?\s+that|clearly\s+(?:shows?|demonstrates?|indicates?)|strongly\s+(?:suggests?|indicates?|correlates?)|superior\s+to|state-of-the-art|novel\s+(?:approach|method|framework)|most\s+effective|best\s+performing|führt\s+zu\s+(?:einer|einem|deutlichen|signifikanten)|beweist\s*,?\s*dass|bestätigt\s*,?\s*dass|zeigt\s+eindeutig|überlegen|neuartig)/i;
 
   const claims = [];
-  const sentenceRe = /[^.!?\n]{28,360}[.!?]/g;
+  const sentenceRe = /[^!?\n]+?(?:[!?]|\.(?=\s|$)|(?=\n|$))/g;
   let m;
-  const maxClaims = strictness === 'top_journal' ? 40 : strictness === 'strict' ? 32 : 25;
+  const maxClaims = strictness === 'top_journal' ? 50 : 40;
   while ((m = sentenceRe.exec(cleanBody)) !== null) {
     const raw = m[0];
     if (/\\(?:section|subsection|title|author|caption|label|documentclass|usepackage)\b/.test(raw)) continue;
-    if (/\\(?:[a-zA-Z]*cite[a-zA-Z]*|ref|eqref|autoref|cref)\{/.test(raw)) continue; // Already backed by citation or ref
+    const citation = /\\(?:[a-zA-Z]*cite[a-zA-Z]*)\*?(?:\[[^\]]*\])*\{([^}]+)\}/g;
+    const citeKeys = [...new Set([...raw.matchAll(citation)].flatMap(hit => hit[1].split(',').map(key => key.trim()).filter(Boolean)))];
+    const hasReference = /\\(?:ref|eqref|autoref|cref)\*?\{/.test(raw);
+    if (!includeCited && (citeKeys.length || hasReference)) continue;
     const hitBase = baseTrigger.test(raw);
     const hitStrict = strictness !== 'standard' && strictTrigger.test(raw);
-    if (!hitBase && !hitStrict) continue;
+    const quantified = /\b(?:report(?:s|ed)?|estim(?:ate|ates|ated)|found|observ(?:e|es|ed)|achiev(?:e|es|ed)|increase[ds]?|reduc(?:e|es|ed|tion)|decreas(?:e|es|ed)|chang(?:e|es|ed)|higher|lower|compared|berichtet|geschätzt|beobachtet|erreicht|steigt|stieg|sinkt|sank|höher|niedriger|geringer)\b/i.test(raw)
+      && /\d+(?:[.,]\d+)?\s*(?:\\?%|\b(?:GW|MWp?|kW|MWh|kWh|mg|pp)\b)/i.test(raw);
+    if (!hitBase && !hitStrict && !quantified) continue;
     const plain = latexToPlainProse(raw);
-    if (plain.length < 28) continue;
+    if (plain.length < 24) continue;
     const keywords = plain
       .replace(/[^A-Za-zÄÖÜäöüß0-9\s-]/g, ' ')
       .split(/\s+/)
@@ -347,9 +355,14 @@ export function auditClaimsWithoutEvidence(latex = '', strictness = 'strict') {
       excerpt: plain.length > 210 ? plain.slice(0, 207) + '…' : plain,
       query: keywords || plain.slice(0, 60),
       severity: hitBase ? 'major' : 'strict',
-      reason: hitBase
-        ? 'Starke empirische oder vergleichende Aussage ohne Literaturzitat (\\cite) oder Ergebnis-Querverweis (\\ref).'
-        : 'Kausale oder wertende Behauptung ohne direkten Beleg (\\cite / \\ref) – strenger Gutachtermaßstab.',
+      citeKeys,
+      missingKeys: citeKeys.filter(key => !knownKeys.has(key)),
+      evidence: citeKeys.length ? 'citation' : hasReference ? 'reference' : 'missing',
+      reason: citeKeys.length
+        ? 'Literaturverweis vorhanden. Prüfe, ob die Quelle genau diese Aussage stützt.'
+        : hasReference
+          ? 'Interner Verweis vorhanden. Prüfe, ob das Ergebnis die Aussage trägt.'
+          : 'Zu dieser empirischen, vergleichenden oder kausalen Aussage fehlt ein direkter Verweis.',
     });
     if (claims.length >= maxClaims) break;
   }
@@ -634,16 +647,23 @@ export function buildRedThreadMatrix(latex = '') {
         .filter((w) => w.length >= 5 && !/^(?:research|question|study|paper|investigate|examine|evaluate|analyze|analyse|address|propose|assess|whether|between|through|using|these|their|which|about|forschungsfrage|arbeit|studie|untersuchen|analysieren|bewerten|entwickeln|diese|dieser|dieses)$/i.test(w));
       const uniqueKw = [...new Set(keywords)].slice(0, 8);
       const scorePool = (pool) => {
-        if (!pool.length) return { covered: false, hits: 0, section: null };
-        const combined = pool.map((p) => p.text.toLowerCase()).join(' ');
-        const matched = uniqueKw.filter((kw) => combined.includes(kw));
-        return {
-          covered: uniqueKw.length ? matched.length >= Math.min(2, uniqueKw.length) : combined.length > 60,
-          hits: matched.length,
-          matchedKeywords: matched.slice(0, 4),
-          section: pool[0].title,
-          start: pool[0].start,
-        };
+        let best = { covered: false, hits: 0, section: null };
+        for (const section of pool) {
+          for (const sentence of section.text.split(/(?<=[.!?])\s+/)) {
+            const words = new Set(sentence.toLowerCase().match(/[\p{L}\p{N}-]+/gu) || []);
+            const matched = uniqueKw.filter(kw => words.has(kw));
+            if (matched.length <= best.hits) continue;
+            best = {
+              covered: matched.length >= 2,
+              hits: matched.length,
+              matchedKeywords: matched.slice(0, 4),
+              section: section.title,
+              start: section.start,
+              excerpt: sentence.slice(0, 220),
+            };
+          }
+        }
+        return best;
       };
       const methodsCov = scorePool(methodsSec);
       const resultsCov = scorePool(resultsSec);
@@ -683,7 +703,8 @@ export function runManuscriptQualityAudit({ latex = '', bibText = '', siLatex = 
   const level = ['standard', 'strict', 'top_journal'].includes(strictness) ? strictness : 'strict';
   const citations = auditCitationsAndRefs(latex, bibText, siLatex);
   const abbreviations = auditAbbreviations(latex, level);
-  const claims = auditClaimsWithoutEvidence(latex, level);
+  const evidence = auditClaimsWithoutEvidence(latex, level, { bibText, includeCited: true });
+  const claims = evidence.filter(claim => claim.evidence === 'missing');
   const rigorFindings = auditScientificRigor(latex, level);
   const numbers = auditNumericConsistency(latex);
   const redThread = buildRedThreadMatrix(latex);
@@ -725,6 +746,7 @@ export function runManuscriptQualityAudit({ latex = '', bibText = '', siLatex = 
     citations,
     abbreviations,
     claims,
+    evidence,
     rigorFindings,
     numbers,
     redThread,

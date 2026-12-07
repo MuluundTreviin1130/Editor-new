@@ -10,7 +10,16 @@ Die Liste hält Entscheidungen und offene Aufgaben für die Zusammenarbeit in Gi
 - [ ] Für die ältere Society-of-Rheology-Vorlage den originalen Bibliografiestil `sornum4-2.bst` beschaffen oder die aktuelle offizielle Vorlage des Journal of Rheology prüfen. Erst nach einem Test mit Literaturverzeichnis als funktionsfähig markieren.
 - [ ] BibTeX-Fehler bei erfolgreicher PDF-Erzeugung im Editor anzeigen. Die Korrekturen für fehlende Herausgeber in Nature und optionale Felder in Wiley mit weiteren Literaturbeständen prüfen.
 
+### Importierte Vorlagen – Vorschlag
+
+- [ ] Vorlagenpakete mit einer Vorschau importieren. Für LaTeX aus dem ZIP die Hauptdatei, Engine, Klasse, Stil- und Bibliografiedateien sowie Schriften und Assets erkennen. Ausgewählte Einstellungen und relative Pfade im Projekt speichern. Vor dem Anwenden ein Testdokument kompilieren und fehlende Dateien mit Pfad melden.
+- [ ] Den Inhalt genau einmal aufbereiten und über getrennte Exportwege ausgeben. LaTeX aus der nativen Vorlage kompilieren. Für Word eine DOCX-/DOTX-Vorlage öffnen und Manuskriptfelder auf deren Formatvorlagen für Titel, Überschriften, Fließtext, Beschriftungen und Zitate abbilden. Kopf-/Fußzeilen, Seitenränder und Abschnittswechsel aus der Vorlage übernehmen.
+- [ ] Bei PDF-Import zuerst unterscheiden, ob die Datei ausfüllbare Formularfelder enthält. Solche Felder zuordnen und befüllen. Statische PDF-Seiten als visuellen Vergleich oder Hintergrund für feste Layouts anbieten. Für frei umbrechenden Text eine geeignete Word- oder LaTeX-Vorlage als Layoutquelle nutzen.
+- [ ] Einen Preview-Test für jede Vorlage mit Titel, Tabelle, Abbildung, Gleichung und Literaturverzeichnis anbieten. Native Engine, geladene Klasse und Stil, Seitenzahl sowie fehlende Ressourcen pro Lauf anzeigen. Bei Konvertierungen den ersten sichtbaren Unterschied in einem Vergleich anzeigen.
+
 ## 2. Leseliste und Recherche
+
+- [x] Erste gerätebezogene Leseliste je Projekt. Quellen aus der Suche und dem Quellenfenster speichern und vorhandene PDFs lesen. Notizen, PDF-Markierungen, Seitenfortschritt und Schlagwörter lokal sichern. Zur markierten Passage einen Chat-Entwurf öffnen oder die Quelle an der Cursorstelle zitieren.
 
 - [ ] In Literaturdatenbank und Literatursuche „Zur Leseliste“ direkt am Treffer anbieten. DOI und andere stabile IDs zur Deduplizierung nutzen und den vorhandenen Eintrag anzeigen, wenn die Quelle bereits gespeichert ist. Zugängliche PDFs direkt übernehmen. Bei Paywall oder Link ohne PDF den Eintrag mit Link speichern und einen späteren Upload ermöglichen.
 - [ ] Eine ruhige PDF-Leseansicht mit Inhaltsverzeichnis, Seitenwechsel, Suche, Zoom und Lesefortschritt anbieten. Lesestatus „Vorgemerkt“, „In Arbeit“ oder „Gelesen“ und Priorität pro Projekt speichern.

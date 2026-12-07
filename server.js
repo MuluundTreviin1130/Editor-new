@@ -280,6 +280,7 @@ const WRITING_FILES = {
   'word_tools.mjs': path.join(ROOT, 'manuscript_word_tools.mjs'),
   'comments.mjs': path.join(ROOT, 'manuscript_comments.mjs'),
   'references.mjs': path.join(ROOT, 'manuscript_references.mjs'),
+  'reading_list.mjs': path.join(ROOT, 'manuscript_reading_list.mjs'),
   'shell.mjs': path.join(ROOT, 'manuscript_shell.mjs'),
   'shell_dialogs.mjs': path.join(ROOT, 'manuscript_shell_dialogs.mjs'),
   'workspace.mjs': path.join(ROOT, 'manuscript_workspace.mjs'),
@@ -374,6 +375,8 @@ function getUiAssetVersion() {
     'latex_split.html',
     'manuscript_shell.css',
     'manuscript_shell.mjs',
+    'manuscript_reading_list.mjs',
+    'manuscript_references.mjs',
     'manuscript_shared.mjs',
     'manuscript_workspace.mjs',
     'manuscript_review_mode.mjs',
@@ -1338,11 +1341,12 @@ app.post('/api/assistant/proactive', async (req, res) => {
   try {
     const sourcePath = getProjectForRequest(req);
     const sourceText = typeof req.body?.sourceText === 'string' ? req.body.sourceText : readSourceText(sourcePath);
-    const { bibText } = readProjectSupportFiles(sourcePath);
+    const { bibText, siLatex } = readProjectSupportFiles(sourcePath);
     const activeUploads = buildActiveUploadsContext(sourcePath, 6000);
     const result = await generateProactiveAssistantInsights({
       sourceText,
       bibText,
+      audit: runManuscriptQualityAudit({ latex: sourceText, bibText, siLatex }),
       reviewSummary: req.body?.reviewSummary || null,
       activeUploads: activeUploads.names || [],
       model: String(req.body?.model || '').trim(),
@@ -2705,24 +2709,10 @@ app.post('/api/qa/deep-review', async (req, res) => {
     const audit = runManuscriptQualityAudit({ latex, bibText, siLatex, project: sourcePath, strictness });
 
     const cleanQa = (v) => String(v || '').replace(/\bnullnull\b/gi, '').replace(/^(?:null|undefined)$/i, '').trim();
-    const locateQuote = (quote) => {
-      const q = cleanQa(quote);
-      if (!q || q.length < 6) return { start: 0, end: 0 };
-      const direct = latex.indexOf(q);
-      if (direct >= 0) return { start: direct, end: direct + q.length };
-      const words = q.replace(/[^\p{L}\p{N}\s-]/gu, ' ').split(/\s+/).filter((w) => w.length >= 4).slice(0, 4);
-      if (words.length >= 2) {
-        const re = new RegExp(words.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('[\\s\\S]{0,60}'), 'i');
-        const m = re.exec(latex);
-        if (m) return { start: m.index, end: m.index + m[0].length };
-      }
-      return { start: 0, end: 0 };
-    };
-
     const findings = [];
     for (const r of (audit.rigorFindings || []).slice(0, 6)) {
       findings.push({
-        category: cleanQa(r.category) || 'Wissenschaftliche Strenge',
+        category: cleanQa(r.category) || 'Methodik & Aussagekraft',
         title: cleanQa(r.title),
         detail: cleanQa(r.message),
         quote: cleanQa(r.quote || r.excerpt || ''),
@@ -2767,19 +2757,20 @@ app.post('/api/qa/deep-review', async (req, res) => {
         recommendation: 'Kennzahlen in Abstract, Ergebnissen und Fazit exakt abgleichen.',
       });
     }
-    if (audit.redThread.items.length && audit.redThread.coveragePercent < 100) {
+    const openQuestion = audit.redThread.items.find(item => !item.complete);
+    if (openQuestion) {
       findings.push({
         category: 'Roter Faden',
-        title: `Forschungsfragen nur zu ${audit.redThread.coveragePercent} % durchgängig beantwortet`,
-        detail: 'Nicht jede in Einleitung/Abstract genannte Forschungsfrage findet sich in Methode, Ergebnis und Fazit wieder.',
-        quote: cleanQa(audit.redThread.items[0]?.text || ''),
-        start: audit.redThread.items[0]?.start || 0,
-        end: (audit.redThread.items[0]?.start || 0) + 40,
-        recommendation: 'Im Reiter „Roter Faden“ offene Lücken schließen.',
+        title: 'Verbindung zur Forschungsfrage prüfen',
+        detail: cleanQa(openQuestion.text),
+        quote: cleanQa(openQuestion.text),
+        start: openQuestion.start,
+        end: openQuestion.start + 1,
+        recommendation: 'In Methode, Ergebnissen und Fazit jeweils deutlich machen, welchen Teil der Frage der Abschnitt beantwortet.',
       });
     }
 
-    let aiNotes = '';
+    let aiNotes = 'Verbinde ein KI-Modell, um die lokale Prüfung um ein KI-Gutachten zu ergänzen.';
     let usedModel = '';
     try {
       const caps = await getCapabilities();
@@ -2788,39 +2779,32 @@ app.post('/api/qa/deep-review', async (req, res) => {
         const critique = await runPaperCritiqueAi({
           manuscriptText: latex,
           bibKeys: extractBibKeys(bibText),
-          journalName: '',
           language: 'de',
           model: chosen,
-        }).catch(() => null);
-        if (critique && Array.isArray(critique.findings) && critique.findings.length) {
-          usedModel = critique.model || chosen;
-          for (const f of critique.findings.slice(0, 8)) {
-            const loc = locateQuote(f.quote);
-            findings.unshift({
-              category: cleanQa(f.dimension) || 'KI-Tiefenprüfung',
-              title: cleanQa(f.title) || 'Konkreter Prüfbefund',
-              detail: cleanQa(f.detail),
-              quote: cleanQa(f.quote),
-              start: loc.start,
-              end: loc.end,
-              recommendation: '',
-              source: 'ai',
-            });
-          }
-        } else {
-          const ai = await generateAuthoring({
-            feature: 'chat',
-            model: chosen,
-            projectId: projectKey(sourcePath),
-            projectName: getProjectName(sourcePath),
-            manuscriptText: latex,
-            text: 'Prüfe streng und konkret wie ein Peer-Reviewer. Nenne maximal 6 konkrete Schwachstellen mit kurzen wörtlichen Zitaten aus dem Manuskript als nummerierte Punkte auf Deutsch. WICHTIG: Kein pauschales Lob und KEIN abschließendes Gesamturteil oder Fazit am Ende.',
-          });
-          aiNotes = cleanQa(ai?.answer || '');
-          usedModel = ai?.model || chosen;
-        }
+          reviewFocus: 'Prüfe Ergebnisse gegen Abstract und Fazit. Suche nach Unterschieden in Zahlen, Einheit, Bezugsgröße oder Szenario. Prüfe, ob Forschungsfragen beantwortet, Methoden nachvollziehbar und Behauptungen belegt sind. Nenne für jeden Befund ein wörtliches Zitat und eine umsetzbare Überarbeitung. Die lokale Vorprüfung fand ' +
+            `${audit.summary.unsupportedClaims} Aussagen ohne direkten Verweis und ${audit.summary.numberConflicts} mögliche Zahlenabweichungen. Prüfe diese Kategorien unabhängig.`,
+        });
+        usedModel = critique.model || chosen;
+        const aiFindings = (critique.findings || []).slice(0, 10).map(f => {
+          const quote = cleanQa(f.quote);
+          const direct = quote ? latex.indexOf(quote) : -1;
+          return {
+            category: cleanQa(f.dimension) || 'KI-Tiefenprüfung',
+            title: cleanQa(f.title),
+            detail: cleanQa(f.detail),
+            quote,
+            start: direct,
+            end: direct < 0 ? -1 : direct + quote.length,
+            recommendation: cleanQa(f.recommendation),
+            source: 'ai',
+          };
+        });
+        findings.unshift(...aiFindings);
+        aiNotes = aiFindings.length ? '' : 'Das Modell hat keine konkreten Prüfbefunde zurückgegeben.';
       }
-    } catch {}
+    } catch (error) {
+      aiNotes = 'Die KI-Prüfung konnte nicht abgeschlossen werden: ' + cleanQa(error.message);
+    }
 
     res.json({
       ok: true,

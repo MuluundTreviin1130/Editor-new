@@ -16,6 +16,7 @@ RUN npm ci --omit=dev || npm install --omit=dev
 
 COPY . .
 COPY container-welcome.tex editing-qa-review/main.tex
+RUN cd latex-publisher-packages && sha256sum --strict --quiet -c SHA256SUMS
 
 ENV NODE_ENV=production
 ENV STANDALONE=1

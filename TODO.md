@@ -19,6 +19,15 @@ Die Liste hält Entscheidungen und offene Aufgaben für die Zusammenarbeit in Gi
 
 ## 2. Leseliste und Recherche
 
+### Suchqualität und Hochschulzugang
+
+- [ ] Die Trefferqualität mit typischen Recherchefragen aus mehreren Fächern prüfen. Exakte Titel und DOIs zuverlässig finden, Suchbegriffe um Fachsynonyme erweitern, Treffer nach Relevanz ordnen und Dubletten zusammenführen. An bekannten relevanten Arbeiten messen, welche Trefferquellen und Suchstrategien die besten Ergebnisse liefern.
+- [ ] Pro Suche anzeigen, welche Datenbanken tatsächlich abgefragt wurden und welche Treffer beigetragen haben. Offene Suche, erforderliche Anmeldung, fehlende Berechtigung und technische Fehler unterscheidbar machen. Bei jedem Treffer kenntlich machen, ob Metadaten, Abstract oder Volltext verfügbar sind. Die Herkunft auch bei zusammengeführten Treffern erhalten.
+- [ ] „Über Hochschule anmelden“ anbieten. Die Hochschule auswählen und zur offiziellen Anmeldung des Verlags oder der Bibliothek weiterleiten, etwa über Shibboleth, OpenAthens oder den von der Bibliothek vorgesehenen Proxy. Zugangsdaten ausschließlich auf der offiziellen Anmeldeseite eingeben. Für diesen Ablauf sollen Forschende keinen API-Schlüssel suchen müssen.
+- [ ] Je Anbieter getrennt prüfen, ob der Hochschulzugang den Volltext im Browser öffnet und ob eine lizenzierte Schnittstelle die Suche im Editor erlaubt. Bei reinem Browserzugang den offiziellen Link und, falls unterstützt, den Import über DOI, RIS oder BibTeX anbieten. Falls für die integrierte Suche ein institutioneller API-Zugang nötig ist, soll ihn die Bibliothek oder Administration einmalig einrichten.
+
+### Leseliste
+
 - [x] Erste gerätebezogene Leseliste je Projekt. Quellen aus der Suche und dem Quellenfenster speichern und vorhandene PDFs lesen. Notizen, PDF-Markierungen, Seitenfortschritt und Schlagwörter lokal sichern. Zur markierten Passage einen Chat-Entwurf öffnen oder die Quelle an der Cursorstelle zitieren.
 
 - [ ] In Literaturdatenbank und Literatursuche „Zur Leseliste“ direkt am Treffer anbieten. DOI und andere stabile IDs zur Deduplizierung nutzen und den vorhandenen Eintrag anzeigen, wenn die Quelle bereits gespeichert ist. Zugängliche PDFs direkt übernehmen. Bei Paywall oder Link ohne PDF den Eintrag mit Link speichern und einen späteren Upload ermöglichen.

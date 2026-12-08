@@ -41,12 +41,17 @@ Die Liste hält Entscheidungen und offene Aufgaben für die Zusammenarbeit in Gi
 - [ ] In der Leseansicht eine markierte Passage erklären lassen oder Fragen zum Paper stellen. Im Chat die verwendete Passage samt Seite zeigen. Eine Quelle oder einzelne Textstelle direkt zitieren und bei Bedarf denselben BibTeX-Eintrag der Projektbibliografie hinzufügen.
 - [ ] Einen Einstieg „Ähnliche Arbeiten“ anbieten. Zitationsbeziehungen im Stil von ResearchRabbit erkunden, belegte Antworten wie bei Consensus mit Fundstellen verknüpfen und Literatur beim Schreiben ähnlich wie bei Jenni AI verfügbar machen. Die Beziehung zwischen zwei Quellen soll sich erklären lassen.
 
+### Material für den ersten Entwurf ordnen
+
+- [ ] Eine Arbeitsfläche für frei sortierbare Karten mit eigenen Beobachtungen, Abbildungen und Fundstellen aus der Leseliste oder Zotero anbieten. Karten zu einem Argument gruppieren, ihre Reihenfolge ausprobieren und die Gruppe als Absatzentwurf in einen gewählten Manuskriptabschnitt übernehmen. Zitate, Seitenangaben und Abbildungsverweise dabei erhalten.
+
 ## 3. KI in der rechten Seitenleiste
 
 - [x] Zwei kompakte Reiter einführen. **KI-Assistent** bündelt die proaktiven Hinweise und die Manuskriptanalyse. **Chat** enthält freie Eingabe, Gesprächsverlauf und Quellenbelege.
 - [ ] Im Assistenten kontextbezogene Aktionen für die aktuell markierte Passage anbieten.
 - [x] Modell, Kontext und eine einzige Schaltfläche „Verbinden“ im Kopf des KI-Bereichs anzeigen. Die Team-Reiter gehören in den Bereich für Zusammenarbeit.
 - [ ] Erweiterte Optionen bei Bedarf anbieten. Vorschläge erst nach einer Aktion der Nutzerin oder des Nutzers in den Text übernehmen.
+- [ ] Im Dialog für Formulierungsvarianten Original und KI-Vorschlag nebeneinander zeigen. Vor dem Übernehmen die Wörter markieren, an denen sich die wissenschaftliche Aussage ändern könnte, und den Unterschied kurz benennen. Aus „hängt mit höherer Beitrittsabsicht zusammen“ kann etwa „erhöht die Teilnahme“ werden. Hier ändern sich sowohl die behauptete Ursache als auch das untersuchte Merkmal. Die vorgeschlagene Formulierung lässt sich anpassen, übernehmen oder verwerfen.
 - [x] Beim Wechsel zwischen Reitern Eingaben und Verlauf erhalten und den Wechsel über die Tastatur unterstützen.
 - [x] Reiterwechsel, Tastaturbedienung und Erhalt des Entwurfs bei 768 und 1440 Pixeln Fensterbreite prüfen.
 

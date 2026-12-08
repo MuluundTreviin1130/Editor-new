@@ -348,9 +348,10 @@ export function installDialogs(api){
       reader.onload=()=>resolve(String(reader.result||''));
       reader.readAsDataURL(file);
     });
+    const kind=el('select',{'aria-label':'Arbeitsart'},new Option('Ohne Projektprofil',''),...['Bachelorarbeit','Masterarbeit','Fachartikel','Literaturreview'].map(k=>new Option(k)));
     const newSection=el('div',{},
       el('h3',{text:'Neues leeres LaTeX-Manuskript'}),
-      field('Projektname',nameInput,true),
+      field('Projektname',nameInput,true),field('Projektprofil (optional)',kind),
       el('div',{class:'tools',style:'margin-top:6px'},button('Leeres Manuskript erstellen',async()=>{
         const name=nameInput.value.trim()||'Neues Manuskript';
         view.status.textContent='Projekt wird erstellt …';
@@ -358,7 +359,7 @@ export function installDialogs(api){
           if(api.isDirty())await api.saveAll();
           const created=await post('/project/new',{name},'new-project');
           view.close();
-          location.assign('/?ansicht=manuskript&doc='+encodeURIComponent(created.project)+(wordMode()?'&mode=word':''));
+          location.assign('/?ansicht=manuskript&doc='+encodeURIComponent(created.project)+(kind.value?'&profil='+encodeURIComponent(kind.value):'')+(wordMode()?'&mode=word':''));
         }catch(error){view.status.textContent=error.message;}
       },{class:mode==='new'?'primary':''})));
     const uploadSection=el('div',{style:'margin-top:12px'},

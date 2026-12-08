@@ -20,6 +20,7 @@ function cacheSet(map, key, val, limit = 24) {
 function getPlaywrightCandidates() {
   return [
     'playwright',
+    'playwright-core',
     '/usr/local/share/bun-global/node_modules/playwright/index.mjs',
     '/usr/local/lib/node_modules/playwright/index.mjs',
   ];
@@ -55,7 +56,7 @@ export function hasBuiltinPdfEngine() {
   for (const candidate of getPlaywrightCandidates()) {
     if (candidate.startsWith('/') && fs.existsSync(candidate)) return true;
   }
-  return fs.existsSync(path.join(process.cwd(), 'node_modules', 'playwright'));
+  return ['playwright','playwright-core'].some(name=>fs.existsSync(path.join(process.cwd(),'node_modules',name)));
 }
 
 async function loadPlaywright() {
@@ -86,7 +87,9 @@ async function getBrowser() {
     if (!pw) {
       throw new Error('Kein PDF-Renderer (Playwright/Chromium) gefunden.');
     }
+    const executablePath = [process.env.CHROMIUM_PATH, pw.chromium.executablePath(), '/usr/bin/chromium', '/usr/bin/google-chrome'].find(p=>p && fs.existsSync(p));
     const browser = await pw.chromium.launch({
+      executablePath,
       args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage'],
     });
     browser.on('disconnected', () => {

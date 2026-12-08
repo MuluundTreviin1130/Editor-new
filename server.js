@@ -1,3 +1,4 @@
+import { registerWorkspace } from './server/project_workspace.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import express from 'express';
@@ -280,6 +281,8 @@ const WRITING_FILES = {
   'word_tools.mjs': path.join(ROOT, 'manuscript_word_tools.mjs'),
   'comments.mjs': path.join(ROOT, 'manuscript_comments.mjs'),
   'references.mjs': path.join(ROOT, 'manuscript_references.mjs'),
+  'planning.mjs': path.join(ROOT,'manuscript_planning.mjs'),
+  'meaning.mjs': path.join(ROOT,'manuscript_meaning.mjs'),
   'reading_list.mjs': path.join(ROOT, 'manuscript_reading_list.mjs'),
   'shell.mjs': path.join(ROOT, 'manuscript_shell.mjs'),
   'shell_dialogs.mjs': path.join(ROOT, 'manuscript_shell_dialogs.mjs'),
@@ -324,6 +327,7 @@ function buildWordHtml() {
 
 const app = express();
 app.use(express.json({ limit: '35mb' }));
+registerWorkspace(app);
 
 // Health check for Docker / reverse proxies
 app.get('/health', (_req, res) => {

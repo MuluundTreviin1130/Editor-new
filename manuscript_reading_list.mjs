@@ -263,5 +263,5 @@ export function createReadingList({ el, button, projectId, openSearch, onCite, o
     paintReader();
   }
 
-  return { add, open };
+  return { add, open, items: read };
 }

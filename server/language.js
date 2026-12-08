@@ -1072,7 +1072,10 @@ export async function generateAuthoring({
         'Preserve EVERY factual claim, number, unit, symbol, and EVERY LaTeX command (\\cite{...}, \\ref{...}, \\eqref{...}, $...$, \\label{...}) verbatim.',
         'Do NOT add invented claims, citations, or commentary. Return ONLY the rewritten passage.',
       ].join(' ');
-      const raw = await runModel(model || provider.name, { system, prompt: cleanText, jsonMode: false });
+      const raw = await runModel(model || provider.name, { system, prompt: cleanText, jsonMode: false }).catch(error=>{
+        if (model && model !== 'auto') throw error;
+        return {text:''};
+      });
       const rewritten = String(raw.text || '').replace(/^```(?:latex|tex)?\s*|```$/g, '').trim();
       if (rewritten) {
         return {

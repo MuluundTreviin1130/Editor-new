@@ -11,6 +11,7 @@ import {initI18n,openLanguagePicker} from './i18n.mjs';
 import {initFirebaseTeamSync} from './firebase_sync.mjs';
 import {initReviewMode} from './review_mode.mjs';
 import {installEditorialSuite} from './editorial_suite.mjs';
+import {installPlanning} from './planning.mjs';
 import {createReadingList} from './reading_list.mjs';
 
 export const $=selector=>document.querySelector(selector);
@@ -521,7 +522,10 @@ export function installShell(ctx){
 
   // 5 calm, logical, zero-clutter ribbon tabs
   const tabs={
-    Format:[
+    Planen:[
+      group('Entwurf',button('Material ordnen',()=>planning.openBoard()),button('Projektprofil & Meilensteine',()=>planning.openProfile())),
+    ],
+    Schreiben:[
       twoRowGroup('Ablage',[
         wordIconBtn('<rect x="4" y="3" width="8" height="11" rx="1"/><path d="M6 3V2h4v1M6.5 7.5h3M6.5 10h3"/>','Einfügen (Strg+V)',doClipboardPaste,{id:'word-paste-btn',label:'Einfügen',class:'word-clip-btn'}),
         wordIconBtn('<circle cx="4.5" cy="11.5" r="2"/><circle cx="11.5" cy="11.5" r="2"/><path d="M5.8 9.8L11 3M10.2 9.8L5 3"/>','Ausschneiden (Strg+X)',()=>doClipboardCopy(true),{id:'word-cut-btn',ariaLabel:'Ausschneiden'}),
@@ -611,6 +615,10 @@ export function installShell(ctx){
           {label:'Akzentlinie links',wordOnly:true,action:()=>shared.setParagraphBorder?.('left')},
         ],{id:'word-border-dd',class:'word-icon-btn',html:'<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35"><rect x="2.5" y="2.5" width="11" height="11" stroke-dasharray="2 1.5"/><path d="M2.5 13.5h11"/></svg>',title:'Rahmenlinien',ariaLabel:'Rahmenlinien'})),
       ]),
+      group('Text & Sprache',
+        button('Text generieren (KI)',()=>openDraftGenerator(),{id:'insert-ai-draft',title:'Neuen Textabschnitt nach Vorgaben, Wortanzahl und Argumentationskette generieren'}),
+        dictationBtn,
+        take('#translate-tools')),
     ],
     'Einfügen':[
       group('Elemente',
@@ -667,12 +675,8 @@ export function installShell(ctx){
           {label:'Neuer Kommentar zur Markierung',action:()=>$('#note-selection')?.click()},
           {label:'Alle Kommentare öffnen',action:()=>side.show('notes')},
         ],{id:'insert-comment-dd',title:'Kommentare einfügen oder anzeigen'})),
-      group('Text & Sprache',
-        button('Text generieren (KI)',()=>openDraftGenerator(),{id:'insert-ai-draft',title:'Neuen Textabschnitt nach Vorgaben, Wortanzahl und Argumentationskette generieren'}),
-        dictationBtn,
-        take('#translate-tools')),
     ],
-    Quellen:[
+    Recherchieren:[
       group('Zitieren',take('#open-zotero','Zitat aus Zotero'),citeLabel,take('#open-references','Zitierte Quellen'),take('#refresh-bibliography','Literaturverzeichnis aktualisieren')),
       group('Verweise',button('Querverweis',()=>dialogs.crossReference(),{title:'Verweis auf Abbildung, Tabelle, Formel oder Abschnitt'}),wordOnly(take('#eq-numbers','Formelnummern'))),
       group('Recherche',
@@ -687,7 +691,8 @@ export function installShell(ctx){
         take('#word-thesaurus','Thesaurus','Wort markieren, dann Synonyme zeigen'),
         take('#wording','Stelle prüfen','Markierte Aussage gegen Quellen, Literaturdatenbanken und KI auf Korrektheit prüfen'),
         take('#open-style','Stil überarbeiten','Markierte Stelle in mehreren klaren, akademischen Stilvarianten umformulieren')),
-      group('Qualität & Originalität',
+      group('Wissenschaftliche Prüfung',
+        button('Reviewer #2 Stresstest',()=>window.manuscriptEditorial?.openReviewer2SimulatorModal?.(),{id:'ribbon-rev2-btn',title:'Strenger KI-Peer-Review-Stresstest vor Einreichung mit Sprung direkt zur Textstelle'}),
         button('Qualität & Konsistenz',()=>openScientificQaSuite('rigor'),{id:'ribbon-qa-btn',title:'Wissenschaftliche Qualitäts- & Konsistenzprüfung (Methodik, Zitate & SI, Abkürzungen, Beleg-Audit, Zahlen-Konsistenz & Tiefenprüfung)'}),
         button('IdeaLens KI-Detektor',()=>openAiDetector(),{id:'ai-detect-btn',title:'Dual-Lens IdeaLens (Ideen-Herkunft) + ProseLens (Sprachstil) Analyse mit Diskurs-Gliederung'}),
         button('Plagiatscheck',()=>window.manuscriptWorkspace?.openPlagiarismModal?.(),{id:'plagiarism-check-btn',title:'Plagiats- & Ähnlichkeitsprüfung (Open-Science & Selbstplagiat kostenlos + optional Turnitin / iThenticate Core API)'})),
@@ -726,7 +731,9 @@ export function installShell(ctx){
         button('Verlagsvorlagen',()=>dialogs.applyTemplate(),{title:'Alle wissenschaftlichen Verlagsvorlagen durchsuchen, übernehmen oder als neues Word-Dokument starten'}),
         button('Vorlage importieren',()=>dialogs.importTemplate(),{title:'Eigene LaTeX-Vorlage einer Zeitschrift (.zip, .tex oder .cls) einlesen'}),
         button('Zurücksetzen',()=>dialogs.resetTemplate(),{id:'template-reset',title:'Stand vor der Umstellung wiederherstellen',hidden:true})),
-      group('Ansicht',
+    ],
+    Ansicht:[
+      group('Darstellung',
         ...paneButtons,
         take('#word-outline-toggle','Gliederung','Navigation und Abschnittsgliederung ein- oder ausblenden'),
         button('Fokus-Ansicht',()=>toggleReadingMode(),{id:'reading-mode-btn',title:'Dunkle Fokus-Ansicht mit hellem Papierblatt (Alt+Umschalt+L)'})),
@@ -735,10 +742,9 @@ export function installShell(ctx){
         button('Build-Protokoll',()=>dialogs.buildLog(),{title:'Ausgabe des letzten LaTeX-Laufs'}),
         take('#jump')),
     ],
-    Review:[
+    'Feedback bearbeiten':[
       group('Peer-Review Studio',
-        button('Peer-Review öffnen',()=>window.manuscriptSetReviewMode?.(true),{id:'ribbon-review-studio-btn',title:'Eigenständiges Peer-Review- & Revisions-Studio (Punkt-für-Punkt, Diff & Response Letter)'}),
-        button('Reviewer #2 Stresstest',()=>window.manuscriptEditorial?.openReviewer2SimulatorModal?.(),{id:'ribbon-rev2-btn',title:'Strenger KI-Peer-Review-Stresstest vor Einreichung mit Sprung direkt zur Textstelle'})),
+        button('Peer-Review öffnen',()=>window.manuscriptSetReviewMode?.(true),{id:'ribbon-review-studio-btn',title:'Gutachterpunkte, Änderungen und Antwortbrief'})),
       group('Änderungen & Rückmeldungen',
         trackButton,
         button('Änderungen ansehen',()=>side.show('changes')),
@@ -761,18 +767,20 @@ export function installShell(ctx){
   };
 
   const legacyTabMap={
-    Start:'Format',
-    Formatierung:'Format',
-    Datei:'Format',
-    Referenzen:'Quellen',
+    Start:'Schreiben',
+    Formatierung:'Schreiben',
+    Datei:'Schreiben',
+    Referenzen:'Recherchieren',
     'Überprüfen':'Prüfen',
-    Ansicht:'Layout',
-    Begutachtung:'Review',
+    Quellen:'Recherchieren',
+    Review:'Feedback bearbeiten',
+    Format:'Schreiben',
+    Begutachtung:'Feedback bearbeiten',
   };
   const panels={};
-  const savedTab=localStorage.getItem('shell-tab')||'Format';
+  const savedTab=localStorage.getItem('shell-tab')||'Schreiben';
   let currentTab=legacyTabMap[savedTab]||savedTab;
-  if(!tabs[currentTab])currentTab='Format';
+  if(!tabs[currentTab])currentTab='Schreiben';
 
   // Hover-reveal + Pinnable Ribbon (collapsed by default for calm maximum writing space)
   const RIBBON_PIN_KEY='shell-ribbon-pinned';
@@ -888,7 +896,8 @@ export function installShell(ctx){
     tabRow.querySelectorAll('[role=tab]').forEach(node=>node.setAttribute('aria-selected',String(node.dataset.tab===resolved)));
     if(reveal&&!ribbonPinned)openRibbonHover();
   };
-  for(const [name,groups] of Object.entries(tabs)){
+  for(const name of ['Planen','Recherchieren','Schreiben','Einfügen','Layout','Ansicht','Prüfen','Feedback bearbeiten','Einreichen']){
+    const groups=tabs[name];
     const panel=el('div',{style:'display:contents'},...groups.filter(Boolean));
     panels[name]=panel;ribbon.append(panel);
     const tb=button(name,()=>openTab(name,{reveal:true}),{role:'tab',data:{tab:name}});
@@ -896,6 +905,13 @@ export function installShell(ctx){
       if(!ribbonPinned&&!document.body.classList.contains('reading-mode')){
         openTab(name,{reveal:true});
       }
+    });
+    tb.addEventListener('keydown',event=>{
+      const buttons=[...tabRow.querySelectorAll('[role=tab]')];
+      const i=buttons.indexOf(tb);
+      const next={ArrowRight:(i+1)%buttons.length,ArrowLeft:(i+buttons.length-1)%buttons.length,Home:0,End:buttons.length-1}[event.key];
+      if(next===undefined)return;
+      event.preventDefault();buttons[next].focus();openTab(buttons[next].dataset.tab);
     });
     tabRow.append(tb);
   }
@@ -3267,6 +3283,7 @@ export function installShell(ctx){
       box.focus();
     },
   });
+  const planning=installPlanning({el,button,hint,editor,shared,setSource,projectId:ctx.projectId,readingList,addHitToBib});
   window.manuscriptAddToReadingList=source=>readingList.add(source);
 
   function openLiterature(prefillQuery=''){

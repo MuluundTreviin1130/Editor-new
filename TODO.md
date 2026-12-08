@@ -43,7 +43,7 @@ Die Liste hält Entscheidungen und offene Aufgaben für die Zusammenarbeit in Gi
 
 ### Material für den ersten Entwurf ordnen
 
-- [ ] Eine Arbeitsfläche für frei sortierbare Karten mit eigenen Beobachtungen, Abbildungen und Fundstellen aus der Leseliste oder Zotero anbieten. Karten zu einem Argument gruppieren, ihre Reihenfolge ausprobieren und die Gruppe als Absatzentwurf in einen gewählten Manuskriptabschnitt übernehmen. Zitate, Seitenangaben und Abbildungsverweise dabei erhalten.
+- [x] Eine Arbeitsfläche für frei sortierbare Karten mit eigenen Beobachtungen, Abbildungen und Fundstellen aus der Leseliste oder Zotero anbieten. Karten zu einem Argument gruppieren, ihre Reihenfolge ausprobieren und die Gruppe als Absatzentwurf in einen gewählten Manuskriptabschnitt übernehmen. Zitate, Seitenangaben und Abbildungsverweise dabei erhalten.
 
 ## 3. KI in der rechten Seitenleiste
 
@@ -57,9 +57,9 @@ Die Liste hält Entscheidungen und offene Aufgaben für die Zusammenarbeit in Gi
 
 ## 4. Einstieg für Bachelor- und Masterarbeiten
 
-- [ ] Bei einem neuen Projekt freiwillig nach dem Ziel fragen. Auswahl zwischen Bachelorarbeit, Masterarbeit, Fachartikel und Literaturreview. Hochschule oder Fach, Sprache, Zitierstil, Methode und Abgabedatum optional erfassen.
+- [x] Bei einem neuen Projekt freiwillig nach dem Ziel fragen. Auswahl zwischen Bachelorarbeit, Masterarbeit, Fachartikel und Literaturreview. Hochschule oder Fach, Sprache, Zitierstil, Methode und Abgabedatum optional erfassen.
 - [ ] Aus der Auswahl eine editierbare Gliederung, einen Meilensteinplan und kurze Anleitungen zu Forschungsfrage, Methodik, Argumentation und Zitieren ableiten. Vorgaben der Hochschule sollen Vorrang haben.
-- [ ] Den Fortschritt je Kapitel und offene Quellenbelege anzeigen. Das Projektprofil nachträglich änderbar machen.
+- [x] Den Fortschritt je Kapitel und offene Quellenbelege anzeigen. Das Projektprofil nachträglich änderbar machen.
 
 ## 5. Literaturreviews und Bibliometrie
 

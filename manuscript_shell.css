@@ -5010,3 +5010,31 @@ dialog.ws-uploads-modal::backdrop{
   .reading-list-items{max-height:10vh}
 }
 #side .ai-tab-list .ai-proactive-count{margin-left:6px}
+
+/* Manuscript navigation shares the editor palette across all appearance settings. */
+body.shell #tab-row { overflow-x:auto; flex-wrap:nowrap; scrollbar-width:thin; }
+#tab-row [role=tab] { white-space:nowrap; flex-shrink:0; }
+#tab-row [data-tab="Prüfen"] { margin-inline-start:.55rem; border-inline-start:1px solid var(--line); }
+#tab-row [data-tab="Einreichen"] { color:var(--accent); font-weight:650; }
+#ribbon [hidden] { display:none !important; }
+body.shell #project-rail { background:linear-gradient(155deg,color-mix(in srgb,var(--accent) 8%,var(--paper)),var(--panel) 48%); padding:14px 10px 10px; gap:5px; scrollbar-width:thin; }
+body.shell #project-rail .rail-head strong { text-transform:none; letter-spacing:-.02em; font-size:16px; font-weight:680; color:var(--ink); }
+body.shell #project-list button[aria-current="true"],body.shell #project-list a[aria-current="page"] { background:var(--paper); color:var(--accent); box-shadow:inset 3px 0 var(--accent),0 1px 3px color-mix(in srgb,var(--ink) 12%,transparent); border-radius:6px; }
+body.shell #project-rail .ws-rail-section { padding:9px 2px 3px; margin-top:4px; }
+body.shell #project-rail .ws-rail-label { font-weight:650; letter-spacing:.02em; text-transform:none; font-size:.75rem; }
+body.shell #project-rail .ws-rail-item { min-height:32px; border-radius:6px; }
+body.shell #project-rail #project-add { border:1px solid var(--line); border-radius:6px; background:var(--paper); color:var(--accent); }
+body.shell #project-rail :focus-visible,#tab-row :focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
+dialog.planning-dialog { width:min(820px,94vw); max-height:88dvh; overflow:auto; background:var(--paper); color:var(--ink); border:1px solid var(--line); border-radius:12px; padding:0; }
+.planning-dialog>header { display:flex; position:static; align-items:center; justify-content:space-between; gap:1rem; padding:12px 18px; border-bottom:1px solid var(--line); background:var(--panel); }
+.planning-dialog>header h2 { font-size:1.15rem; margin:0; }
+.work-body { padding:16px; display:grid; gap:12px; }
+.work-field { display:grid; gap:4px; min-width:0; font-size:.86rem; }
+.work-field input,.work-field textarea,.work-field select,.meaning-comparison textarea { box-sizing:border-box; width:100%; }
+.work-grid,.meaning-columns { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr)); gap:12px; }
+.card-list { display:grid; gap:7px; }
+.material-card,.meaning-columns>div { padding:10px 12px; border:1px solid var(--line); border-radius:8px; background:var(--panel); }
+.material-card p,.meaning-columns p { margin:.3em 0; white-space:pre-wrap; overflow-wrap:anywhere; }
+.planning-dialog>p[role=status] { padding:0 16px; }
+.meaning-comparison mark { background:#fae3aa; color:#352800; }
+@media(max-width:700px){body.shell #tab-row [role=tab] { padding-inline:9px; } .planning-dialog .tools{flex-wrap:wrap;} }

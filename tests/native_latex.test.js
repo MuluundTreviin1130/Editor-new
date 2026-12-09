@@ -66,6 +66,20 @@ test('adaptManuscriptForTemplate adapts MES for IEEE Conference and ACM without 
   assert.ok(acmOut.tex.indexOf('\\begin{abstract}') < acmOut.tex.indexOf('\\maketitle'));
 });
 
+test('AASTeX preview labels missing author affiliations', () => {
+  const source = String.raw`\documentclass{article}
+\title{Test manuscript}
+\author{Independent Author}
+\begin{document}
+Sample text.
+\end{document}`;
+  for (const id of ['aastex-701', 'aastex-702']) {
+    const template = TEMPLATES.find((entry) => entry.id === id);
+    const { tex } = adaptManuscriptForTemplate(source, template);
+    assert.ok(tex.includes('\\author{Independent Author}\n\\affiliation{Affiliation not provided}'));
+  }
+});
+
 test('compileNativeTemplatePdf fails strictly on broken LaTeX and removes stale output PDFs', async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'native-fail-test-'));
   const fakePdf = path.join(tmpDir, 'preview.pdf');

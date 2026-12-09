@@ -8,7 +8,7 @@ import { compileBuiltInPdf, hasBuiltinPdfEngine } from './pdf_compiler.js';
 import { compileNativeTemplatePdf, detectNativeTexTools } from './native_latex.js';
 
 export const ROOT = process.cwd();
-export const PROJECTS_ROOT = path.join(ROOT, 'manuscript_projects');
+export const PROJECTS_ROOT = process.env.MANUSCRIPT_PROJECTS_DIR ? path.resolve(process.env.MANUSCRIPT_PROJECTS_DIR) : path.join(ROOT, 'manuscript_projects');
 export const DEFAULT_SOURCE = path.join(ROOT, 'editing-qa-review', 'main.tex');
 export const DEFAULT_PROJECT_ID = 'bf2d932438bc2f3d669482ff';
 export const FALLBACK_ASSET_PROJECT_ID = 'a6d0af4a85e13920fe506dcd';
@@ -103,7 +103,7 @@ function findLatestPreviewPdf(dir) {
   return latest;
 }
 
-function resolveProjectSource(key) {
+export function resolveProjectSource(key) {
   if (!key || key === DEFAULT_PROJECT_ID || key === FALLBACK_ASSET_PROJECT_ID) {
     if (fs.existsSync(DEFAULT_SOURCE)) return DEFAULT_SOURCE;
   }
@@ -178,12 +178,15 @@ export function setProjectName(sourcePath, name) {
 export function listProjects(currentSource) {
   const items = [];
   const seen = new Set();
+  const paths = new Set();
 
   const addProject = (srcPath, forcedId, group = 'Projekte', isDefault = false) => {
     if (!srcPath || !fs.existsSync(srcPath)) return;
     const key = forcedId || projectKey(srcPath);
-    if (seen.has(key)) return;
+    const canonical = fs.realpathSync(srcPath);
+    if (seen.has(key) || paths.has(canonical)) return;
     seen.add(key);
+    paths.add(canonical);
     const stat = fs.statSync(srcPath);
     items.push({
       key,
@@ -210,7 +213,7 @@ export function listProjects(currentSource) {
       const resolved = resolveProjectSource(key);
       if (resolved && fs.existsSync(resolved) && !resolved.includes(`${path.sep}layout-preview${path.sep}`)) {
         const isUploaded = resolved.includes(path.join(PROJECTS_ROOT, key, 'files'));
-        addProject(resolved, key, isUploaded ? 'Eigene Projekte' : 'Projekte', false);
+        addProject(resolved, projectKey(resolved), isUploaded ? 'Eigene Projekte' : 'Projekte', false);
       }
     }
   }
@@ -433,7 +436,8 @@ export async function compileProjectPdf(sourcePath, options = {}) {
     template: nativeRes?.template || builtMeta?.template || options.template || '',
     templateLabel: tplLabel,
     publisher: nativeRes?.publisher || builtMeta?.publisher || '',
-    message: `PDF aktuell${tplInfo}`,
+    bibliographyWarnings: nativeRes?.bibliographyWarnings || [],
+    message: 'PDF aktuell'+tplInfo+(nativeRes?.bibliographyWarnings?.length?' · Literaturverzeichnis prüfen: '+nativeRes.bibliographyWarnings[0]:''),
     log: combinedLog,
   };
 }

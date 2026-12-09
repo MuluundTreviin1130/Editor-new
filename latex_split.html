@@ -2316,6 +2316,7 @@ const references=installReferences({
   openPdf:url=>getDocument({url:scoped(url),cMapUrl:'/assets/cmaps/',cMapPacked:true,
     standardFontDataUrl:'/assets/standard_fonts/',wasmUrl:'/assets/wasm/',isEvalSupported:false}),
 });
+window.manuscriptOpenReferences=references.open;
 shared=installShared({editor,save,hint,selectLine,onSelect:showThesaurus,onCitation:references.open});
 installWordTools(shared,hint,()=>editor.value,references.openDocument);
 const splitBar=document.querySelector('#pane-split'), workspace=document.querySelector('main');
@@ -3247,17 +3248,18 @@ async function loadProjectRail(){
   const current=projectId||rows.find(item=>item.default)?.key;
   const groups=new Map();
   for(const row of rows){
-    if(!groups.has(row.group))groups.set(row.group,[]);
-    groups.get(row.group).push(row);
+    const group=row.key===current||row.active?'Geöffnet':'Weitere Manuskripte';
+    if(!groups.has(group))groups.set(group,[]);
+    groups.get(group).push(row);
   }
-  list.replaceChildren(...[...groups].map(([group,items])=>{
+  list.replaceChildren(...[...groups].sort(([a],[b])=>a.localeCompare(b)).map(([group,items])=>{
     const section=document.createElement('section'),title=document.createElement('h3');
     title.textContent=group;section.append(title);
     for(const row of items){
       const line=document.createElement('div');line.className='project-row';
       const button=document.createElement('button');
       button.type='button';button.textContent=row.name;button.title=row.path;button.dataset.project=row.key;
-      if(row.key===current)button.setAttribute('aria-current','true');
+      if(row.key===current||row.active)button.setAttribute('aria-current','true');
       let clickTimer=0;
       button.onclick=()=>{
         clearTimeout(clickTimer);
@@ -3649,7 +3651,7 @@ async function loadModels(){
       localStorage.setItem('manuscript.centralAiModel',select.value);
       select.disabled=false;
     }else{
-      const opt=new Option('Kein Modell verbunden – „Verbindungen“ öffnen','');
+      const opt=new Option('Kein Modell verbunden','');
       opt.disabled=true;
       select.replaceChildren(opt);
       select.value='';

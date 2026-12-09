@@ -1,3 +1,4 @@
+import {compareWording} from './meaning.mjs';
 import {citationContext, citationEdit, citationKey, citationLabel} from './citations.mjs';
 import {buildLocalStyleVariants, sanitizeStyleVariantText} from './style_rules.mjs';
 const byId = id => document.getElementById(id);
@@ -356,18 +357,17 @@ export function installAuthoring({editor, hint, isSaved, citationKeys, addCitati
       tag.textContent = subtitle;
       head.append(tag);
     }
-    const paragraph = document.createElement('p');
-    const cleanText = typeof window.manuscriptLatexToWordDisplay === 'function'
-      ? window.manuscriptLatexToWordDisplay(text)
-      : text;
-    paragraph.textContent = cleanText;
+    const original = snapshot.source.slice(snapshot.start, snapshot.end);
+    const comparison = compareWording(original, text, window.manuscriptLatexToWordDisplay || String);
     const actions = document.createElement('div');
     actions.className = 'actions';
     const applyBtn = control('Übernehmen', async event => {
       const button = event.currentTarget;
       button.disabled = true;
       try {
-        if (await insert(snapshot, text)) {
+        const candidate = comparison.value();
+        if (!candidate || !compatibleRewrite(original, candidate)) throw Error('Bitte Zahlen, Zitate und Formeln im Vorschlag beibehalten.');
+        if (await insert(snapshot, candidate)) {
           dialog.close();
           hint('Stilvorschlag („' + label + '“) übernommen.');
         } else {
@@ -385,7 +385,7 @@ export function installAuthoring({editor, hint, isSaved, citationKeys, addCitati
       if (!preview.children.length) status.textContent = 'Alle Vorschläge für diese Stelle bearbeitet.';
     });
     actions.append(applyBtn, dismissBtn);
-    group.append(head, paragraph, actions);
+    group.append(head, comparison.element, actions);
     preview.append(group);
   }
 

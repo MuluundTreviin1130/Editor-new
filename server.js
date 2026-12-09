@@ -1,3 +1,10 @@
+import os from 'node:os';
+import {createTemplateFixture} from './server/template_fixture.js';
+import {compileNativeTemplatePdf as compileTestPdf} from './server/native_latex.js';
+import {registerDocumentLayouts,applySelectedWordLayout} from './server/document_layouts.js';
+import {relatedPublications,explainSourceRelation,buildGroundedWritingAnswer} from './server/services.js';
+import { registerResearchGraphics } from './server/research_graphics.js';
+import { registerWorkspace } from './server/project_workspace.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import express from 'express';
@@ -91,6 +98,7 @@ import {
   updateTemplatePreviewResult,
   getTemplatePreview,
   importTemplateBundle,
+  supplementTemplateBundle,
   createProjectFromTemplate,
 } from './server/templates.js';
 import { listValidMdpiJournals } from './server/native_latex.js';
@@ -203,7 +211,7 @@ import {
 } from './server/citation_managers.js';
 import { buildAccessibleManuscriptHtml } from './server/context_engine.js';
 import { analyzeAiLikelihoodLocal, enrichWithIdeaLensLoraEndpoint } from './server/ai_detector.js';
-import { runManuscriptQualityAudit, extractBibKeys } from './server/manuscript_qa.js';
+import { runManuscriptQualityAudit, extractBibKeys, anchorReviewQuestion } from './server/manuscript_qa.js';
 import {
   OFFICIAL_JOURNAL_PROFILES,
   AI_DECLARATION_PRESETS,
@@ -280,6 +288,12 @@ const WRITING_FILES = {
   'word_tools.mjs': path.join(ROOT, 'manuscript_word_tools.mjs'),
   'comments.mjs': path.join(ROOT, 'manuscript_comments.mjs'),
   'references.mjs': path.join(ROOT, 'manuscript_references.mjs'),
+  'layout_import.mjs': path.join(ROOT,'manuscript_layout_import.mjs'),
+  'graphics.mjs': path.join(ROOT,'manuscript_graphics.mjs'),
+  'review_data.mjs': path.join(ROOT,'manuscript_review_data.mjs'),
+  'planning.mjs': path.join(ROOT,'manuscript_planning.mjs'),
+  'meaning.mjs': path.join(ROOT,'manuscript_meaning.mjs'),
+  'reading_list.mjs': path.join(ROOT, 'manuscript_reading_list.mjs'),
   'shell.mjs': path.join(ROOT, 'manuscript_shell.mjs'),
   'shell_dialogs.mjs': path.join(ROOT, 'manuscript_shell_dialogs.mjs'),
   'workspace.mjs': path.join(ROOT, 'manuscript_workspace.mjs'),
@@ -323,6 +337,9 @@ function buildWordHtml() {
 
 const app = express();
 app.use(express.json({ limit: '35mb' }));
+registerWorkspace(app);
+registerResearchGraphics(app);
+registerDocumentLayouts(app);
 
 // Health check for Docker / reverse proxies
 app.get('/health', (_req, res) => {
@@ -374,6 +391,9 @@ function getUiAssetVersion() {
     'latex_split.html',
     'manuscript_shell.css',
     'manuscript_shell.mjs',
+    'manuscript_reading_list.mjs',
+    'manuscript_planning.mjs','manuscript_meaning.mjs','manuscript_graphics.mjs','manuscript_review_data.mjs','manuscript_layout_import.mjs','manuscript_shell_dialogs.mjs',
+    'manuscript_references.mjs',
     'manuscript_shared.mjs',
     'manuscript_workspace.mjs',
     'manuscript_review_mode.mjs',
@@ -516,7 +536,7 @@ app.post('/project/export-zip', async (req, res) => {
 app.get('/project/export-docx', async (req, res) => {
   try {
     const sourcePath = getProjectForRequest(req);
-    const buf = await exportLatexToDocxBuffer(sourcePath, readSourceText(sourcePath));
+    const buf = await applySelectedWordLayout(sourcePath,await exportLatexToDocxBuffer(sourcePath, readSourceText(sourcePath)));
     const filename = `${sanitizeSlug(getProjectName(sourcePath), 'manuskript')}.docx`;
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
     res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
@@ -530,7 +550,7 @@ app.post('/project/export-docx', async (req, res) => {
   try {
     const sourcePath = getProjectForRequest(req);
     const text = typeof req.body?.text === 'string' ? req.body.text : readSourceText(sourcePath);
-    const buf = await exportLatexToDocxBuffer(sourcePath, text);
+    const buf = await applySelectedWordLayout(sourcePath,await exportLatexToDocxBuffer(sourcePath, text));
     const filename = `${sanitizeSlug(getProjectName(sourcePath), 'manuskript')}.docx`;
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
     res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
@@ -771,6 +791,24 @@ app.post('/project/refresh-bibliography', (req, res) => {
   res.json({ ok: true, citation_keys: citationKeys(sourcePath) });
 });
 
+app.post('/project/template-test',requireAuthIfEnabled,async(req,res)=>{
+  let root;
+  try{
+    const template=findTemplateById(getProjectForRequest(req),String(req.body.template||''));
+    if(!template)return res.status(404).json({message:'Vorlage nicht gefunden.'});
+    root=fs.mkdtempSync(path.join(os.tmpdir(),'template-test-'));
+    const fixtureDir=path.join(root,'fixture'),buildDir=path.join(root,'build');
+    fs.mkdirSync(fixtureDir);fs.mkdirSync(buildDir);
+    const {source,text}=await createTemplateFixture(fixtureDir);
+    const result=await compileTestPdf({sourcePath:source,sourceText:text,template,outPdfPath:path.join(buildDir,'proof.pdf')});
+    if(!result.ok)return res.status(422).json({message:result.errorSummary,missing:result.missingFiles||[]});
+    const bytes=fs.readFileSync(result.pdfPath);
+    const {PDFDocument}=await import('pdf-lib');const pdf=await PDFDocument.load(bytes);
+    res.json({engine:result.engine,loadedClass:result.loadedClassPath,bibliography:result.loadedBstPath,pages:pdf.getPageCount(),warnings:result.bibliographyWarnings,pdf:bytes.toString('base64')});
+  }catch(error){res.status(422).json({message:error.message});}
+  finally{if(root)fs.rmSync(root,{recursive:true,force:true});}
+});
+
 app.post('/project/template-preview', async (req, res) => {
   try {
     const sourcePath = getProjectForRequest(req);
@@ -846,6 +884,7 @@ app.post('/project/template-preview', async (req, res) => {
             engine: compiled.engine || '',
             loadedClassPath: compiled.loadedClassPath || '',
             loadedBstPath: compiled.loadedBstPath || '',
+            bibliographyWarnings: compiled.bibliographyWarnings || [],
             journalOption: compiled.journalOption || entry.journalOption || '',
           },
         };
@@ -930,6 +969,7 @@ app.get('/project/template-status', (req, res) => {
     engine: entry.engine || '',
     loadedClassPath: entry.loadedClassPath || '',
     loadedBstPath: entry.loadedBstPath || '',
+    bibliographyWarnings: entry.bibliographyWarnings || [],
     journalOption: entry.journalOption || '',
   });
 });
@@ -1338,11 +1378,12 @@ app.post('/api/assistant/proactive', async (req, res) => {
   try {
     const sourcePath = getProjectForRequest(req);
     const sourceText = typeof req.body?.sourceText === 'string' ? req.body.sourceText : readSourceText(sourcePath);
-    const { bibText } = readProjectSupportFiles(sourcePath);
+    const { bibText, siLatex } = readProjectSupportFiles(sourcePath);
     const activeUploads = buildActiveUploadsContext(sourcePath, 6000);
     const result = await generateProactiveAssistantInsights({
       sourceText,
       bibText,
+      audit: runManuscriptQualityAudit({ latex: sourceText, bibText, siLatex }),
       reviewSummary: req.body?.reviewSummary || null,
       activeUploads: activeUploads.names || [],
       model: String(req.body?.model || '').trim(),
@@ -1502,6 +1543,22 @@ app.get('/journals', async (req, res) => {
   res.json({ journals, titles: journals.map((j) => j.title).filter(Boolean) });
 });
 
+app.get('/literature/related',async(req,res)=>{
+  try{res.json(await relatedPublications(req.query.doi,{title:req.query.title}));}
+  catch(e){res.status(e.status||422).json({message:'Zitationsdaten nicht verfügbar · '+e.message});}
+});
+app.post('/literature/explain-relation',(req,res)=>{
+  try{
+    const {sourceA,sourceB}=req.body||{};
+    res.json(explainSourceRelation(sourceA,sourceB));
+  }catch(e){res.status(422).json({message:e.message||'Quellenbeziehung konnte nicht erklärt werden.'});}
+});
+app.post('/literature/grounded-answer',(req,res)=>{
+  try{
+    const {question,passage,sources}=req.body||{};
+    res.json(buildGroundedWritingAnswer({question,passage,sources}));
+  }catch(e){res.status(422).json({message:e.message||'Belegte Antwort konnte nicht erstellt werden.'});}
+});
 app.get('/svc/institutions', async (req, res) => {
   res.json({ institutions: await searchInstitutions(req.query?.q) });
 });
@@ -1707,7 +1764,18 @@ app.post('/svc/template-import', requireAuthIfEnabled, async (req, res) => {
     const result = await importTemplateBundle(sourcePath, {
       filename: req.body?.filename,
       base64: req.body?.base64,
+      mainFile:req.body?.mainFile||'',engine:req.body?.engine||'',
     });
+    res.json(result);
+  } catch (error) {
+    res.status(400).json({ message: error.message });
+  }
+});
+
+app.post('/svc/template-supplement', requireAuthIfEnabled, async (req, res) => {
+  try {
+    const sourcePath = getProjectForRequest(req);
+    const result = await supplementTemplateBundle(sourcePath, req.body?.template, req.body?.files || []);
     res.json(result);
   } catch (error) {
     res.status(400).json({ message: error.message });
@@ -2688,7 +2756,7 @@ app.post('/api/qa/manuscript-audit', (req, res) => {
     const latex = typeof req.body?.text === 'string' ? req.body.text : readSourceText(sourcePath);
     const strictness = ['standard', 'strict', 'top_journal'].includes(req.body?.strictness) ? req.body.strictness : 'strict';
     const { bibText, siLatex } = readProjectSupportFiles(sourcePath);
-    const audit = runManuscriptQualityAudit({ latex, bibText, siLatex, project: sourcePath, strictness });
+    const audit = runManuscriptQualityAudit({ latex, bibText, siLatex, project: sourcePath, strictness, profileKind: req.body?.profileKind });
     res.json({ ok: true, ...audit });
   } catch (error) {
     res.status(400).json({ ok: false, message: error.message || 'Qualitätsprüfung fehlgeschlagen.' });
@@ -2702,27 +2770,13 @@ app.post('/api/qa/deep-review', async (req, res) => {
     const strictness = 'strict';
     const requestedModel = String(req.body?.model || '').trim();
     const { bibText, siLatex } = readProjectSupportFiles(sourcePath);
-    const audit = runManuscriptQualityAudit({ latex, bibText, siLatex, project: sourcePath, strictness });
+    const audit = runManuscriptQualityAudit({ latex, bibText, siLatex, project: sourcePath, strictness, profileKind: req.body?.profileKind });
 
     const cleanQa = (v) => String(v || '').replace(/\bnullnull\b/gi, '').replace(/^(?:null|undefined)$/i, '').trim();
-    const locateQuote = (quote) => {
-      const q = cleanQa(quote);
-      if (!q || q.length < 6) return { start: 0, end: 0 };
-      const direct = latex.indexOf(q);
-      if (direct >= 0) return { start: direct, end: direct + q.length };
-      const words = q.replace(/[^\p{L}\p{N}\s-]/gu, ' ').split(/\s+/).filter((w) => w.length >= 4).slice(0, 4);
-      if (words.length >= 2) {
-        const re = new RegExp(words.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('[\\s\\S]{0,60}'), 'i');
-        const m = re.exec(latex);
-        if (m) return { start: m.index, end: m.index + m[0].length };
-      }
-      return { start: 0, end: 0 };
-    };
-
     const findings = [];
     for (const r of (audit.rigorFindings || []).slice(0, 6)) {
       findings.push({
-        category: cleanQa(r.category) || 'Wissenschaftliche Strenge',
+        category: cleanQa(r.category) || 'Methodik & Aussagekraft',
         title: cleanQa(r.title),
         detail: cleanQa(r.message),
         quote: cleanQa(r.quote || r.excerpt || ''),
@@ -2763,23 +2817,24 @@ app.post('/api/qa/deep-review', async (req, res) => {
         detail: cleanQa(first.message),
         quote: cleanQa(first.first?.display || ''),
         start: first.first?.start || 0,
-        end: (first.first?.start || 0) + 30,
+        end: first.first?.end,
         recommendation: 'Kennzahlen in Abstract, Ergebnissen und Fazit exakt abgleichen.',
       });
     }
-    if (audit.redThread.items.length && audit.redThread.coveragePercent < 100) {
+    const openQuestion = audit.redThread.items.find(item => !item.complete);
+    if (openQuestion) {
       findings.push({
         category: 'Roter Faden',
-        title: `Forschungsfragen nur zu ${audit.redThread.coveragePercent} % durchgängig beantwortet`,
-        detail: 'Nicht jede in Einleitung/Abstract genannte Forschungsfrage findet sich in Methode, Ergebnis und Fazit wieder.',
-        quote: cleanQa(audit.redThread.items[0]?.text || ''),
-        start: audit.redThread.items[0]?.start || 0,
-        end: (audit.redThread.items[0]?.start || 0) + 40,
-        recommendation: 'Im Reiter „Roter Faden“ offene Lücken schließen.',
+        title: 'Verbindung zur Forschungsfrage prüfen',
+        detail: cleanQa(openQuestion.text),
+        quote: cleanQa(openQuestion.text),
+        start: openQuestion.start,
+        end: openQuestion.start + 1,
+        recommendation: 'In Methode, Ergebnissen und Fazit jeweils deutlich machen, welchen Teil der Frage der Abschnitt beantwortet.',
       });
     }
 
-    let aiNotes = '';
+    let aiNotes = 'Verbinde ein KI-Modell, um die lokale Prüfung um ein KI-Gutachten zu ergänzen.';
     let usedModel = '';
     try {
       const caps = await getCapabilities();
@@ -2788,46 +2843,40 @@ app.post('/api/qa/deep-review', async (req, res) => {
         const critique = await runPaperCritiqueAi({
           manuscriptText: latex,
           bibKeys: extractBibKeys(bibText),
-          journalName: '',
           language: 'de',
           model: chosen,
-        }).catch(() => null);
-        if (critique && Array.isArray(critique.findings) && critique.findings.length) {
-          usedModel = critique.model || chosen;
-          for (const f of critique.findings.slice(0, 8)) {
-            const loc = locateQuote(f.quote);
-            findings.unshift({
-              category: cleanQa(f.dimension) || 'KI-Tiefenprüfung',
-              title: cleanQa(f.title) || 'Konkreter Prüfbefund',
-              detail: cleanQa(f.detail),
-              quote: cleanQa(f.quote),
-              start: loc.start,
-              end: loc.end,
-              recommendation: '',
-              source: 'ai',
-            });
-          }
-        } else {
-          const ai = await generateAuthoring({
-            feature: 'chat',
-            model: chosen,
-            projectId: projectKey(sourcePath),
-            projectName: getProjectName(sourcePath),
-            manuscriptText: latex,
-            text: 'Prüfe streng und konkret wie ein Peer-Reviewer. Nenne maximal 6 konkrete Schwachstellen mit kurzen wörtlichen Zitaten aus dem Manuskript als nummerierte Punkte auf Deutsch. WICHTIG: Kein pauschales Lob und KEIN abschließendes Gesamturteil oder Fazit am Ende.',
-          });
-          aiNotes = cleanQa(ai?.answer || '');
-          usedModel = ai?.model || chosen;
-        }
+          reviewFocus: 'Prüfe Ergebnisse gegen Abstract und Fazit. Suche nach Unterschieden in Zahlen, Einheit, Bezugsgröße oder Szenario. Prüfe, ob Forschungsfragen beantwortet, Methoden nachvollziehbar und Behauptungen belegt sind. Nenne für jeden Befund ein wörtliches Zitat und eine umsetzbare Überarbeitung. Die lokale Vorprüfung fand ' +
+            `${audit.summary.unsupportedClaims} Aussagen ohne direkten Verweis und ${audit.summary.numberConflicts} mögliche Zahlenabweichungen. Prüfe diese Kategorien unabhängig.`,
+        });
+        usedModel = critique.model || chosen;
+        const candidates = (critique.findings || []).slice(0, 10);
+        const aiFindings = candidates.map(f => anchorReviewQuestion(latex, {
+          category: cleanQa(f.dimension) || 'KI-Tiefenprüfung', title: cleanQa(f.title),
+          detail: cleanQa(f.detail), quote: f.quote, question: cleanQa(f.question),
+          recommendation: cleanQa(f.recommendation), source: 'ai',
+        })).filter(Boolean);
+        findings.unshift(...aiFindings);
+        const omitted = candidates.length - aiFindings.length;
+        aiNotes = omitted ? omitted + ' Modellhinweise ohne eindeutiges Originalzitat oder konkrete Prüffrage ausgelassen.'
+          : aiFindings.length ? '' : 'Das Modell hat keine konkreten Prüfbefunde zurückgegeben.';
       }
-    } catch {}
+    } catch (error) {
+      aiNotes = 'Die KI-Prüfung konnte nicht abgeschlossen werden: ' + cleanQa(error.message);
+    }
 
     res.json({
       ok: true,
       strictness,
       model: usedModel,
       notes: aiNotes,
-      findings: findings.filter((f) => f.title || f.detail),
+      findings: findings.flatMap(f => {
+        if(f.source==='ai')return [f];
+        const from=Number(f.start), to=Number(f.end);
+        if(!Number.isInteger(from)||!Number.isInteger(to)||from<0||to<=from)return [];
+        const quote=latex.slice(from,to);
+        if(!quote.trim()||quote.length<2)return [];
+        return [{...f,quote,source:'local'}];
+      }),
       audit: audit.summary,
     });
   } catch (error) {

@@ -35,6 +35,7 @@ export function latexToPlainProse(raw = '') {
     .replace(/\\(?:section|subsection|subsubsection|paragraph|caption|title)\*?(?:\[[^\]]*\])?\{([^{}]*)\}/g, '$1')
     .replace(/\\(?:begin|end)\{[^}]*\}(?:\[[^\]]*\])?/g, ' ')
     .replace(/\\[a-zA-Z]+\*?(?:\[[^\]]*\])?/g, ' ')
+    .replace(/\\([%&#_$])/g, '$1')
     .replace(/[{}~]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
@@ -150,7 +151,7 @@ export function auditCitationsAndRefs(latex = '', bibText = '', siLatex = '') {
 
   const missingBibKeys = [];
   for (const [key, locs] of citedKeys.entries()) {
-    if (bibKeys.size > 0 && !bibKeys.has(key)) {
+    if (!bibKeys.has(key)) {
       missingBibKeys.push({
         key,
         count: locs.length,
@@ -312,29 +313,36 @@ export function auditAbbreviations(latex = '', strictness = 'strict') {
   };
 }
 
-export function auditClaimsWithoutEvidence(latex = '', strictness = 'strict') {
+export function auditClaimsWithoutEvidence(latex = '', strictness = 'strict', { bibText = '', includeCited = false } = {}) {
+  const knownKeys = new Set(extractBibKeys(bibText));
   const { body, offset } = extractDocumentBody(latex);
   const cleanBody = body
     .replace(/\\begin\{abstract\}[\s\S]*?\\end\{abstract\}/gi, (m) => ' '.repeat(m.length))
     .replace(/\\begin\{(?:table|figure|equation|align|tabular|verbatim)\*?\}[\s\S]*?\\end\{(?:table|figure|equation|align|tabular|verbatim)\*?\}/gi, (m) => ' '.repeat(m.length))
-    .replace(/(?<!\\)%[^\n]*/g, (m) => ' '.repeat(m.length));
+    .replace(/(?<!\\)%[^\n]*/g, (m) => ' '.repeat(m.length))
+    .replace(/(?<=[^\n}])\n(?=[^\n\\])/g, ' ');
 
   const baseTrigger = /\b(?:studies\s+(?:show|prove|demonstrate|indicate|confirm|reveal|suggest)|research\s+(?:shows|proves|demonstrates|indicates|suggests)|literature\s+(?:shows|reports|suggests|confirms)|previous\s+(?:work|studies|research)|prior\s+(?:studies|work)|it\s+is\s+(?:well\s+known|widely\s+(?:accepted|recognized|reported))|significantly\s+(?:higher|lower|reduces?|increases?|improves?|outperforms?)|outperforms?\s+(?:existing|conventional|baseline|traditional)|proven\s+to|has\s+been\s+shown\s+to|have\s+been\s+shown\s+to|(?:accounts?\s+for|exceeds?|reaches?)\s+\d+(?:\.\d+)?\s*(?:\\?%)|studien\s+(?:zeigen|belegen|beweisen)|in\s+der\s+literatur|bisherige\s+(?:arbeiten|studien)|es\s+ist\s+bekannt|signifikant\s+(?:höher|niedriger|besser|reduziert|erhöht)|übertrifft\s+(?:bestehende|konventionelle)|verursacht\s+(?:rund|etwa|ca\.?)?\s*\d+(?:\.\d+)?\s*(?:\\?%))/i;
   const strictTrigger = /\b(?:causes?\s+(?:a|an|the|significant|substantial)|leads?\s+to\s+(?:a|an|higher|lower|major|significant)|confirms?\s+that|demonstrates?\s+that|proves?\s+that|clearly\s+(?:shows?|demonstrates?|indicates?)|strongly\s+(?:suggests?|indicates?|correlates?)|superior\s+to|state-of-the-art|novel\s+(?:approach|method|framework)|most\s+effective|best\s+performing|führt\s+zu\s+(?:einer|einem|deutlichen|signifikanten)|beweist\s*,?\s*dass|bestätigt\s*,?\s*dass|zeigt\s+eindeutig|überlegen|neuartig)/i;
 
   const claims = [];
-  const sentenceRe = /[^.!?\n]{28,360}[.!?]/g;
+  const sentenceRe = /[^!?\n]+?(?:[!?]|\.(?=\s|$)|(?=\n|$))/g;
   let m;
-  const maxClaims = strictness === 'top_journal' ? 40 : strictness === 'strict' ? 32 : 25;
+  const maxClaims = strictness === 'top_journal' ? 50 : 40;
   while ((m = sentenceRe.exec(cleanBody)) !== null) {
     const raw = m[0];
     if (/\\(?:section|subsection|title|author|caption|label|documentclass|usepackage)\b/.test(raw)) continue;
-    if (/\\(?:[a-zA-Z]*cite[a-zA-Z]*|ref|eqref|autoref|cref)\{/.test(raw)) continue; // Already backed by citation or ref
+    const citation = /\\(?:[a-zA-Z]*cite[a-zA-Z]*)\*?(?:\[[^\]]*\])*\{([^}]+)\}/g;
+    const citeKeys = [...new Set([...raw.matchAll(citation)].flatMap(hit => hit[1].split(',').map(key => key.trim()).filter(Boolean)))];
+    const hasReference = /\\(?:ref|eqref|autoref|cref)\*?\{/.test(raw);
+    if (!includeCited && (citeKeys.length || hasReference)) continue;
     const hitBase = baseTrigger.test(raw);
     const hitStrict = strictness !== 'standard' && strictTrigger.test(raw);
-    if (!hitBase && !hitStrict) continue;
+    const quantified = /\b(?:report(?:s|ed)?|estim(?:ate|ates|ated)|found|observ(?:e|es|ed)|achiev(?:e|es|ed)|increase[ds]?|reduc(?:e|es|ed|tion)|decreas(?:e|es|ed)|chang(?:e|es|ed)|higher|lower|compared|berichtet|geschätzt|beobachtet|erreicht|steigt|stieg|sinkt|sank|höher|niedriger|geringer)\b/i.test(raw)
+      && /\d+(?:[.,]\d+)?\s*(?:\\?%|\b(?:GW|MWp?|kW|MWh|kWh|mg|pp)\b)/i.test(raw);
+    if (!hitBase && !hitStrict && !quantified) continue;
     const plain = latexToPlainProse(raw);
-    if (plain.length < 28) continue;
+    if (plain.length < 24) continue;
     const keywords = plain
       .replace(/[^A-Za-zÄÖÜäöüß0-9\s-]/g, ' ')
       .split(/\s+/)
@@ -347,9 +355,14 @@ export function auditClaimsWithoutEvidence(latex = '', strictness = 'strict') {
       excerpt: plain.length > 210 ? plain.slice(0, 207) + '…' : plain,
       query: keywords || plain.slice(0, 60),
       severity: hitBase ? 'major' : 'strict',
-      reason: hitBase
-        ? 'Starke empirische oder vergleichende Aussage ohne Literaturzitat (\\cite) oder Ergebnis-Querverweis (\\ref).'
-        : 'Kausale oder wertende Behauptung ohne direkten Beleg (\\cite / \\ref) – strenger Gutachtermaßstab.',
+      citeKeys,
+      missingKeys: citeKeys.filter(key => !knownKeys.has(key)),
+      evidence: citeKeys.length ? 'citation' : hasReference ? 'reference' : 'missing',
+      reason: citeKeys.length
+        ? 'Literaturverweis vorhanden. Prüfe, ob die Quelle genau diese Aussage stützt.'
+        : hasReference
+          ? 'Interner Verweis vorhanden. Prüfe, ob das Ergebnis die Aussage trägt.'
+          : 'Zu dieser empirischen, vergleichenden oder kausalen Aussage fehlt ein direkter Verweis.',
     });
     if (claims.length >= maxClaims) break;
   }
@@ -532,20 +545,25 @@ export function auditScientificRigor(latex = '', strictness = 'strict') {
 
 export function auditNumericConsistency(latex = '') {
   const sections = splitSections(latex);
-  const metricRe = /(?:(?:\b(?:n|N)\s*=\s*(\d[\d.,]*))|(\d+(?:[.,]\d+)?)\s*(%|percent|prozent|MW|GW|kW|TW|MWh|GWh|kWh|TWh|€\/MWh|EUR\/MWh|USD\/MWh|kg|tCO2|MtCO2|°C|K|km|ms|Hz|GHz|GB|MB)\b)/g;
+  const metricRe = /(?:\b[nN]\s*=\s*(\d+(?:[.,]\d+)*))|(\d+(?:[.,]\d+)?)\s*(?:\\[,;!]?\s*)?(€\/MWh|EUR\/MWh|USD\/MWh|MWh|GWh|kWh|TWh|MW|GW|kW|TW|MtCO2|tCO2|°C|GHz|Hz|km|kg|ms|GB|MB|K|percent|prozent|%)(?![\p{L}\d])/gu;
 
   const entries = [];
   for (const sec of sections) {
     let m;
-    while ((m = metricRe.exec(sec.text)) !== null) {
+    const raw=sec.raw.replace(/(?<!\\)%[^\n]*/g,line=>' '.repeat(line.length));
+    const base=latex.indexOf(sec.raw,sec.start);
+    while ((m = metricRe.exec(raw)) !== null) {
       const isSample = Boolean(m[1]);
       const rawVal = (isSample ? m[1] : m[2]).replace(',', '.');
       const numVal = Number(rawVal);
       if (!Number.isFinite(numVal)) continue;
       const unit = isSample ? 'n=' : m[3].replace(/^percent|prozent$/i, '%');
       const ctxStart = Math.max(0, m.index - 45);
-      const ctxEnd = Math.min(sec.text.length, m.index + m[0].length + 45);
-      const context = sec.text.slice(ctxStart, ctxEnd).trim();
+      const ctxEnd = Math.min(raw.length, m.index + m[0].length + 65);
+      const context = latexToPlainProse(raw.slice(ctxStart, ctxEnd)).trim();
+      const qualifiers=[...context.matchAll(/\b(?:scenario|szenario|cohort|kohorte|group|gruppe|sample|stichprobe|baseline|basisjahr)\s+([\w-]+)/gi)].map(q=>q[0].toLowerCase()).sort().join('|');
+      const population=[...context.matchAll(/\b(?:women|men|female|male|frauen|männer|households|haushalte|children|adults|municipal|regional)\b/gi)].map(q=>q[0].toLowerCase()).sort().join('|');
+      const n=context.match(/\bn\s*=\s*(\d+)/i)?.[1]||'';
       const anchorWords = context
         .toLowerCase()
         .replace(/[^a-zäöüß\s]/g, ' ')
@@ -556,7 +574,7 @@ export function auditNumericConsistency(latex = '') {
         sectionId: sec.id,
         sectionRole: sec.role,
         sectionTitle: sec.title,
-        start: sec.start,
+        start: base + m.index, end: base + m.index + m[0].length, qualifiers, population, n,
         value: numVal,
         display: isSample ? `n = ${m[1]}` : `${m[2]} ${unit}`.replace(/\s+%/, '%'),
         unit,
@@ -573,14 +591,14 @@ export function auditNumericConsistency(latex = '') {
       const a = entries[i];
       const b = entries[j];
       if (a.sectionRole === b.sectionRole) continue;
-      if (a.unit !== b.unit) continue;
+      if (a.unit !== b.unit || a.qualifiers !== b.qualifiers || a.population !== b.population || (a.unit !== 'n=' && a.n !== b.n)) continue;
       if (Math.abs(a.value - b.value) < 1e-6) continue;
       const isKeyCrossSection =
         (a.sectionRole === 'abstract' || a.sectionRole === 'conclusion' || b.sectionRole === 'abstract' || b.sectionRole === 'conclusion');
       if (!isKeyCrossSection) continue;
       const sharedAnchors = a.anchors.filter((w) => b.anchors.includes(w));
       const sameSample = a.unit === 'n=';
-      if (!sameSample && sharedAnchors.length < 1) continue;
+      if (!sameSample && !a.qualifiers && sharedAnchors.length < 2) continue;
       const ratio = Math.max(a.value, b.value) / Math.max(1e-6, Math.min(a.value, b.value));
       if (!sameSample && ratio > 2.5) continue;
       const pairKey = [a.sectionTitle, b.sectionTitle, a.unit, Math.min(a.value, b.value), Math.max(a.value, b.value)].join('|');
@@ -589,8 +607,8 @@ export function auditNumericConsistency(latex = '') {
       conflicts.push({
         unit: a.unit,
         sharedContext: sameSample ? 'Stichprobengröße (n)' : sharedAnchors.join(', '),
-        first: { section: a.sectionTitle, role: a.sectionRole, display: a.display, context: a.context, start: a.start },
-        second: { section: b.sectionTitle, role: b.sectionRole, display: b.display, context: b.context, start: b.start },
+        first: { section: a.sectionTitle, role: a.sectionRole, display: a.display, context: a.context, start: a.start, end: a.end },
+        second: { section: b.sectionTitle, role: b.sectionRole, display: b.display, context: b.context, start: b.start, end: b.end },
         message: `Abweichende Kennzahl (${a.unit}): „${a.display}“ in ${a.sectionTitle} vs. „${b.display}“ in ${b.sectionTitle}${sharedAnchors.length ? ` (Kontext: ${sharedAnchors.join(', ')})` : ''}.`,
       });
       if (conflicts.length >= 15) break;
@@ -634,16 +652,23 @@ export function buildRedThreadMatrix(latex = '') {
         .filter((w) => w.length >= 5 && !/^(?:research|question|study|paper|investigate|examine|evaluate|analyze|analyse|address|propose|assess|whether|between|through|using|these|their|which|about|forschungsfrage|arbeit|studie|untersuchen|analysieren|bewerten|entwickeln|diese|dieser|dieses)$/i.test(w));
       const uniqueKw = [...new Set(keywords)].slice(0, 8);
       const scorePool = (pool) => {
-        if (!pool.length) return { covered: false, hits: 0, section: null };
-        const combined = pool.map((p) => p.text.toLowerCase()).join(' ');
-        const matched = uniqueKw.filter((kw) => combined.includes(kw));
-        return {
-          covered: uniqueKw.length ? matched.length >= Math.min(2, uniqueKw.length) : combined.length > 60,
-          hits: matched.length,
-          matchedKeywords: matched.slice(0, 4),
-          section: pool[0].title,
-          start: pool[0].start,
-        };
+        let best = { covered: false, hits: 0, section: null };
+        for (const section of pool) {
+          for (const sentence of section.text.split(/(?<=[.!?])\s+/)) {
+            const words = new Set(sentence.toLowerCase().match(/[\p{L}\p{N}-]+/gu) || []);
+            const matched = uniqueKw.filter(kw => words.has(kw));
+            if (matched.length <= best.hits) continue;
+            best = {
+              covered: matched.length >= 2,
+              hits: matched.length,
+              matchedKeywords: matched.slice(0, 4),
+              section: section.title,
+              start: section.start,
+              excerpt: sentence.slice(0, 220),
+            };
+          }
+        }
+        return best;
       };
       const methodsCov = scorePool(methodsSec);
       const resultsCov = scorePool(resultsSec);
@@ -679,11 +704,177 @@ export function buildRedThreadMatrix(latex = '') {
   };
 }
 
-export function runManuscriptQualityAudit({ latex = '', bibText = '', siLatex = '', project = null, strictness = 'strict' } = {}) {
+const introPatterns = {
+  relevance: /relevan|wichtig|herausforderung|challenge|important|critical|significan|notwendig|utmost|crucial|urgent|growing demand/i,
+  prior: /\\(?:\w*cite\w*)|previous|prior work|bisher|frühere|forschungsstand|existing studies|literature/i,
+  gap: /unklar|bislang|wenig bekannt|offen|forschungslücke|remains|gap|unknown|understudied|unresolved|limited|shortage|lack(?:s|ing)?|few studies|rarely|seldom|not yet|unaddressed|insufficient|must (?:therefore )?be (?:assessed|compared|evaluated|examined)|not necessarily|trade-?off|noch nicht|kaum erforscht|muss (?:daher |deshalb )?(?:untersucht|bewertet|verglichen)/i,
+  aim: /forschungsfrage|ziel (?:ist|der|dieser)|wir (?:untersuchen|fragen)|research question|we (?:ask|examine|investigate|test)|\baims?\b|objective|\?/i,
+  method: /method|survey|model|dataset|befrag|interview|experiment|review|analyse|analy[sz]|simulation|screening|synthes|algorithm|optimization|optimierung|surrogate/i,
+  contribution: /(?:unser|eigenständige[rn]?|der) beitrag|wir (?:zeigen|liefern|entwickeln|modellieren|quantifizieren|präsentieren)|contribut|we (?:show|provide|introduce|develop|present|demonstrate|quantify|model|propose|advance|deliver)|this (?:paper|study|work) (?:models|develops|presents|demonstrates|offers|establishes|advances|examines|quantifies|evaluates|investigates|analy[sz]es)/i,
+  scope: /\bscope\b|boundar|restrict|focus(?:es|ing)? on|delimitat|eingrenz|abgrenz|fokus|rahmen|umfang|zeitraum|case study|fallstudie|two scopes|municipal|region/i,
+  reviewCriteria: /database|datenbank|prisma|screening|inclusion|exclusion|einschluss|ausschluss|search strateg|suchstrategie|systematic|scoping|synthes/i,
+  roadmap: /^(?:in the following|the remainder of|this paper is (?:organized|structured)|section\s+\d|finally,\s*section|im folgenden|die arbeit gliedert sich|im nächsten abschnitt|abschließend (?:stellen|geben))/i,
+  transition: /^(?:however|therefore|thus|in contrast|building on|to address|moreover|furthermore|additionally|extending|although|while|beyond|given|in addition|consequently|instead|this dependence|this creates|deshalb|daher|darauf aufbauend|allerdings|hingegen|um diese|darüber hinaus|zudem|weiterhin|stattdessen|obwohl|diese abhängigkeit)/i,
+};
+const introStopwords = new Set(('aber auch dafür dabei daher damit daraus deren diese dieser dieses durch eine einer einem einen eines frage fragen können lässt mittels unsere ihrer über wurden werden welche welchen zeigt zeigen arbeit studie bisher bislang besteht zwischen jedoch offen unklar dieser untersuchen forschungsfrage methode methodik ergebnis beitrag literatur vorarbeiten wichtig introduces introduce compared including research question study paper previous prior work their these those using with into results methods method whether which that this from have been however remain remains unknown about examine investigates investigate proposed propose provides provide contribution important analysis therefore evaluate assess measured following sections overview explain modeling approach').split(' '));
+function topicWords(raw) {
+  return new Set((latexToPlainProse(raw).toLowerCase().match(/[\p{L}\p{N}]+/gu)||[])
+    .filter(w=>w.length>=4 && !introStopwords.has(w)));
+}
+function topicStems(raw) {
+  const stems = new Set();
+  for (const w of topicWords(raw)) stems.add(w.length >= 7 ? w.slice(0, 6) : w);
+  return stems;
+}
+function rawPassages(section, latex, paragraphs=false) {
+  if(!section)return [];
+  const offset=latex.indexOf(section.raw,section.start);
+  const chunks=paragraphs ? /(?:[^\n]|\n(?!\s*\n))+/g : /[^.!?\n]+(?:[.!?]+|$)/gm;
+  return [...section.raw.matchAll(chunks)].flatMap(hit=>{
+    let rawChunk = hit[0];
+    let leadShift = 0;
+    if (paragraphs) {
+      // Strip leading standalone \subsection/\subsubsection/\paragraph/\label/\mbox commands so prose anchors cleanly
+      const leadRe = /^(?:\s*(?:\\(?:sub)*section\*?(?:\[[^\]]*\])?\{[^{}]*\}|\\paragraph\*?\{[^{}]*\}|\\label\{[^{}]*\}|\\mbox\{\})\s*)+/;
+      const mLead = rawChunk.match(leadRe);
+      if (mLead) {
+        leadShift = mLead[0].length;
+        rawChunk = rawChunk.slice(leadShift);
+      }
+    }
+    const quote=rawChunk.trim();
+    if(!quote)return [];
+    const plain = latexToPlainProse(quote);
+    if(!plain || (paragraphs && plain.length < 25))return [];
+    if(!paragraphs && plain.length < 20)return [];
+    const innerOffset = rawChunk.indexOf(quote);
+    const start=offset+hit.index+leadShift+innerOffset;
+    return [{quote,start,end:start+quote.length}];
+  });
+}
+export function auditIntroduction(latex, kind='Fachartikel') {
+  const sections=splitSections(latex);
+  const intro=sections.find(s=>/einleitung|introduction/i.test(s.title)) || sections.find(s=>s.role==='introduction'||/forschungsfrage/i.test(s.title));
+  const paragraphs=rawPassages(intro,latex,true);
+  if(!paragraphs.length)return [];
+  const findSignal=(pattern)=>paragraphs.find(p=>pattern.test(p.quote));
+  const methodSections=sections.filter(s=>s.role==='methods'||/suchstrategie|screening|auswahl der studien/i.test(s.title));
+  const later=sections.filter(s=>methodSections.includes(s)||['results','discussion','conclusion'].includes(s.role)||/synthese/i.test(s.title));
+  const methods=methodSections.flatMap(s=>rawPassages(s,latex));
+  const laterPassages=later.flatMap(s=>rawPassages(s,latex));
+  const stages=[
+    ['Gegenstand und Relevanz',introPatterns.relevance,'Weshalb ist der Gegenstand für diese Population oder dieses Fach wichtig?'],
+    ['Forschungsstand',introPatterns.prior,'Welche Vorarbeit beschreibt den Stand, an den das Manuskript anknüpft?'],
+    ['Forschungslücke',introPatterns.gap,'Welche Frage lassen diese Vorarbeiten offen?'],
+    ['Ziel und Forschungsfrage',introPatterns.aim,'Welche Population, welches Merkmal und welchen Vergleich grenzt die Frage ein?'],
+    ['Methode und Eingrenzung',introPatterns.method,'Welche Daten und welches Verfahren beantworten die Forschungsfrage?'],
+    ['Erkenntnisbeitrag',introPatterns.contribution,'Welchen Beitrag kann die Untersuchung nachvollziehbar leisten?']
+  ];
+  const rows=[];let last=paragraphs[0];
+  const add=(name,anchor,matched,question,advice='',other=null)=>rows.push({...anchor,name,matched,question,advice,other,paragraph:paragraphs.indexOf(anchor)+1});
+  for(const [name,re,question] of stages){
+    const hit=findSignal(re);if(hit)last=hit;
+    add(name,last,!!hit,question,hit?'':'Ergänze an dieser Stelle einen Satz, der die Frage beantwortet.');
+  }
+  const gap=findSignal(introPatterns.gap),aim=findSignal(introPatterns.aim),contribution=findSignal(introPatterns.contribution);
+  const snippet=(p,pattern)=>p.quote.split(/(?<=[.!?])\s+/).find(s=>pattern.test(s))||p.quote;
+  const shared=(a,b)=>{const stems=topicStems(b);return [...topicStems(a)].filter(w=>stems.has(w));};
+  const link=(name,p,signal,targets,question,advice)=>{
+    if(!p)return;
+    const source=snippet(p,signal);
+    const minNeeded=topicStems(source).size>=4 ? 2 : 1;
+    const matches=targets.map(t=>({t,score:shared(source,t.quote).length})).sort((a,b)=>b.score-a.score);
+    const best=matches[0];
+    const ok=!!best && best.score>=minNeeded;
+    add(name,p,ok,question,ok?'':advice,ok?best.t:null);
+  };
+  if(gap && aim){
+    const matches=shared(snippet(gap,introPatterns.gap),snippet(aim,introPatterns.aim));
+    const ordered=gap.start<=aim.start;
+    const ok=ordered && (matches.length>=1 || shared(gap.quote,aim.quote).length>=2);
+    add('Von der Lücke zur Frage',aim,ok,
+      'Welchen offenen Zusammenhang untersucht diese Frage?',
+      ok?'':'Greife den Gegenstand der Forschungslücke in der Frage auf und benenne die Untersuchungseinheit.',gap);
+  }
+  const prompts={
+    Bachelorarbeit:'Welche Frage lässt sich mit dem verfügbaren Material im Umfang der Bachelorarbeit beantworten?',
+    Masterarbeit:'Welche methodische Entscheidung ermöglicht den eigenständigen Erkenntnisbeitrag?',
+    Literaturreview:'Welche Suchstrategie und welche Einschlusskriterien grenzen die Forschungsfrage ein?',
+    Fachartikel:'Welche Daten, Untersuchungseinheiten und Auswertung beantworten die Forschungsfrage?'
+  };
+  link('Frage und Methode',aim,introPatterns.aim,methods,prompts[kind]||prompts.Fachartikel,
+    kind==='Literaturreview'?'Ordne der Frage die Suchbegriffe, Datenbanken und Auswahlkriterien der Synthese zu.':'Benenne bei der Forschungsfrage die Datenbasis, den Vergleich und das Auswertungsverfahren.');
+  if(kind==='Bachelorarbeit' || kind==='Masterarbeit'){
+    const scoped=findSignal(introPatterns.scope);
+    add('Eingrenzung und Umfang',scoped||aim||last,!!scoped,
+      kind==='Bachelorarbeit'?'Wie ist der Untersuchungsrahmen klar auf eine bearbeitbare Bachelorarbeit eingegrenzt?':'Wie grenzt die Einleitung den Rahmen klar auf einen eigenständigen Masterbeitrag ein?',
+      scoped?'':'Benenne ausdrücklich Systemgrenze, Zeitraum, Fallgruppe oder was bewusst nicht untersucht wird.');
+  }
+  if(kind==='Literaturreview'){
+    const revHit=findSignal(introPatterns.reviewCriteria);
+    add('Review-Suchrahmen und Kriterien',revHit||aim||last,!!revHit,
+      'Welche Suchstrategie, Datenbanken und Auswahlkriterien strukturieren das Review?',
+      revHit?'':'Skizziere bereits in der Einleitung den Typ des Reviews sowie grobe Such- und Einschlusskriterien.');
+  }
+  if(aim && kind!=='Literaturreview' && /hypoth|experiment|confirmatory|konfirmator/i.test(intro.raw)){
+    const hypothesis=findSignal(/\bH[1-9]\b|we (?:expect|hypothesize)|wir (?:erwarten|vermuten)|hypothes[ei]\s*[:\d]/i);
+    add('Prüfbare Hypothese',hypothesis||aim,!!hypothesis,'Welche Beobachtung würde der erwarteten Beziehung widersprechen?',hypothesis?'':'Formuliere die erwartete Richtung und verknüpfe sie mit einer messbaren Größe.');
+  }
+  link('Angekündigter Beitrag im Manuskript',contribution,introPatterns.contribution,laterPassages,
+    'Welche spätere Textstelle löst den angekündigten Beitrag ein?','Verweise auf die passende Methode oder das konkrete Ergebnis. Passe die Ankündigung an, wenn der Beitrag enger ausfällt.');
+  // Check explicit promised deliverables in intro (contribution / roadmap) against later sections
+  const laterBody=later.map(s=>s.text).join(' ');
+  const promiseChecks=[
+    ['Sensitivitätsanalyse',/\bsensitivity\s+analy[sz]is|\bsensitivitätsanalyse/i,/\bsensitivity|\bsensitivität/i],
+    ['Fallstudie',/\bcase\s+study|\bfallstudie/i,/\bcase\s+study|\bfallstudie/i],
+    ['Handlungsempfehlungen / Policy',/\bpolicy\s+recommendation|\bhandlungsempfehlung/i,/\bpolicy|\bempfehlung/i],
+    ['Experimentelle Validierung',/\bexperimental\s+validation|\bexperimentelle\s+validierung/i,/\bvalidat|\bexperiment/i],
+    ['Unsicherheitsanalyse',/\buncertainty\s+analy[sz]is|\bunsicherheitsanalyse/i,/\buncertaint|\bunsicherheit/i],
+    ['Robustheitsprüfung',/\brobustness\s+(?:check|analy[sz]is|test)|\brobustheits(?:prüfung|analyse)/i,/\brobust/i],
+  ];
+  if(later.length){
+    for(const [label,introRe,laterRe] of promiseChecks){
+      const announced=findSignal(introRe);
+      if(announced && !laterRe.test(laterBody)){
+        add(`Angekündigter Beitrag fehlt später (${label})`,announced,false,
+          `Wo in Methode, Ergebnissen oder Fazit wird „${label}“ tatsächlich eingelöst?`,
+          `Füge einen entsprechenden Nachweis im Hauptteil hinzu oder streiche „${label}“ aus der Einleitungsankündigung.`);
+      }
+    }
+  }
+  for(let i=1;i<paragraphs.length;i++){
+    const prev=paragraphs[i-1],p=paragraphs[i];
+    if(introPatterns.roadmap.test(latexToPlainProse(p.quote))) continue;
+    const prevStems=topicStems(prev.quote), curStems=topicStems(p.quote);
+    const overlap=shared(prev.quote,p.quote);
+    const unionSize=new Set([...prevStems,...curStems]).size||1;
+    const jaccard=overlap.length/unionSize;
+    if(p.quote.toLowerCase().replace(/\s+/g,' ')===prev.quote.toLowerCase().replace(/\s+/g,' ') ||
+      (prevStems.size>=6 && curStems.size>=6 && jaccard>=0.75)){
+      add('Wiederholter Absatz',p,false,'Welchen zusätzlichen Gedankenschritt enthält der zweite Absatz?','Fasse die gemeinsame Aussage einmal zusammen.',prev);
+    }else if(prevStems.size>=5 && curStems.size>=5 && !overlap.length &&
+      !introPatterns.transition.test(latexToPlainProse(p.quote))){
+      add('Übergang zwischen Absätzen',p,false,'Wie leitet der vorhergehende Absatz zu diesem Thema über?','Benenne im ersten Satz, welchen offenen Punkt des vorhergehenden Absatzes du aufgreifst.',prev);
+    }
+  }
+  return rows;
+}
+
+// Only an unambiguous original passage can become a clickable model finding.
+export function anchorReviewQuestion(latex, finding) {
+  const quote=String(finding.quote||'').trim(), question=String(finding.question||'').trim();
+  if(!quote || !question.endsWith('?'))return null;
+  const start=latex.indexOf(quote);
+  if(start<0 || latex.indexOf(quote,start+1)>=0)return null;
+  return {...finding,quote,question,start,end:start+quote.length};
+}
+
+export function runManuscriptQualityAudit({ latex = '', bibText = '', siLatex = '', project = null, strictness = 'strict', profileKind = 'Fachartikel' } = {}) {
   const level = ['standard', 'strict', 'top_journal'].includes(strictness) ? strictness : 'strict';
   const citations = auditCitationsAndRefs(latex, bibText, siLatex);
   const abbreviations = auditAbbreviations(latex, level);
-  const claims = auditClaimsWithoutEvidence(latex, level);
+  const evidence = auditClaimsWithoutEvidence(latex, level, { bibText, includeCited: true });
+  const claims = evidence.filter(claim => claim.evidence === 'missing');
   const rigorFindings = auditScientificRigor(latex, level);
   const numbers = auditNumericConsistency(latex);
   const redThread = buildRedThreadMatrix(latex);
@@ -725,9 +916,11 @@ export function runManuscriptQualityAudit({ latex = '', bibText = '', siLatex = 
     citations,
     abbreviations,
     claims,
+    evidence,
     rigorFindings,
     numbers,
     redThread,
+    introduction: auditIntroduction(latex, profileKind),
     consistencyIssues,
     contextStats,
     summary: {

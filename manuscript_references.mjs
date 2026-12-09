@@ -109,7 +109,16 @@ export function installReferences({openPdf,allowImport}) {
           controls.append(pdfAction);
         }
         if(row.url)controls.append(link('Quelle öffnen',row.url));
-        if(!row.zotero&&!row.url)controls.textContent=row.bibkey;
+        if(!row.zotero&&!row.url)controls.append(document.createTextNode(row.bibkey));
+        if(window.manuscriptAddToReadingList)controls.append(action('Zur Leseliste',()=>{
+          try{
+            window.manuscriptAddToReadingList({
+              title:row.title,authors:row.creator,year:row.date,journal:row.venue,doi:row.doi,
+              url:row.url,bibkey:row.bibkey,localPdf:row.local_pdf,
+            });
+            say('Quelle in der Leseliste gespeichert.');
+          }catch(error){say(error.message);}
+        }));
       }
     }catch(error){if(current===version)say(error.message);}
   }

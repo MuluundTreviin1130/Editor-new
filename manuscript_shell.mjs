@@ -11,6 +11,10 @@ import {initI18n,openLanguagePicker} from './i18n.mjs';
 import {initFirebaseTeamSync} from './firebase_sync.mjs';
 import {initReviewMode} from './review_mode.mjs';
 import {installEditorialSuite} from './editorial_suite.mjs';
+import {installReviewData} from './review_data.mjs';
+import {installGraphics} from './graphics.mjs';
+import {installPlanning,projectStore} from './planning.mjs';
+import {createReadingList} from './reading_list.mjs';
 
 export const $=selector=>document.querySelector(selector);
 export function el(tag,props={},...kids){
@@ -432,9 +436,17 @@ export function installShell(ctx){
 
   // Compact 2-row Word group helper
   const twoRowGroup=(name,topItems,botItems,extraClass='')=>{
-    const box=el('div',{class:'word-2row'+(extraClass?' '+extraClass:'')},
-      el('div',{class:'word-row-top'},...topItems.filter(Boolean)),
-      el('div',{class:'word-row-bot'},...botItems.filter(Boolean)));
+    const top=topItems.filter(Boolean),bottom=botItems.filter(Boolean),extra=[];
+    if(name==='Schrift'||name==='Absatz')extra.push(...top.splice(3),...bottom.splice(3));
+    const box=el('div',{class:'word-2row '+extraClass},el('div',{class:'word-row-top'},...top),el('div',{class:'word-row-bot'},...bottom));
+    if(extra.length){
+      const pop=el('div',{class:'ribbon-format-more',popover:'auto','aria-label':name+' – weitere Werkzeuge'},...extra);
+      const toggle=button('Weitere …',()=>{if(pop.matches(':popover-open'))pop.hidePopover();else{
+        const r=toggle.getBoundingClientRect();pop.style.left=Math.max(6,Math.min(innerWidth-290,r.left))+'px';pop.style.top=Math.min(innerHeight-140,r.bottom+5)+'px';pop.showPopover();
+      }},{class:'word-compact-btn','aria-label':'Weitere Werkzeuge für '+name,'aria-expanded':'false'});
+      pop.addEventListener('toggle',()=>toggle.setAttribute('aria-expanded',String(pop.matches(':popover-open'))));
+      box.lastChild.append(toggle,pop);
+    }
     return el('div',{class:'group'},box,el('div',{class:'name',text:name}));
   };
 
@@ -520,7 +532,10 @@ export function installShell(ctx){
 
   // 5 calm, logical, zero-clutter ribbon tabs
   const tabs={
-    Format:[
+    Planen:[
+      group('Entwurf',button('Material ordnen',()=>planning.openBoard()),button('Projektprofil & Meilensteine',()=>planning.openProfile())),
+    ],
+    Schreiben:[
       twoRowGroup('Ablage',[
         wordIconBtn('<rect x="4" y="3" width="8" height="11" rx="1"/><path d="M6 3V2h4v1M6.5 7.5h3M6.5 10h3"/>','Einfügen (Strg+V)',doClipboardPaste,{id:'word-paste-btn',label:'Einfügen',class:'word-clip-btn'}),
         wordIconBtn('<circle cx="4.5" cy="11.5" r="2"/><circle cx="11.5" cy="11.5" r="2"/><path d="M5.8 9.8L11 3M10.2 9.8L5 3"/>','Ausschneiden (Strg+X)',()=>doClipboardCopy(true),{id:'word-cut-btn',ariaLabel:'Ausschneiden'}),
@@ -610,6 +625,10 @@ export function installShell(ctx){
           {label:'Akzentlinie links',wordOnly:true,action:()=>shared.setParagraphBorder?.('left')},
         ],{id:'word-border-dd',class:'word-icon-btn',html:'<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35"><rect x="2.5" y="2.5" width="11" height="11" stroke-dasharray="2 1.5"/><path d="M2.5 13.5h11"/></svg>',title:'Rahmenlinien',ariaLabel:'Rahmenlinien'})),
       ]),
+      group('Text & Sprache',
+        button('Text generieren (KI)',()=>openDraftGenerator(),{id:'insert-ai-draft',title:'Neuen Textabschnitt nach Vorgaben, Wortanzahl und Argumentationskette generieren'}),
+        dictationBtn,
+        take('#translate-tools')),
     ],
     'Einfügen':[
       group('Elemente',
@@ -628,6 +647,7 @@ export function installShell(ctx){
           {label:'Textmarke setzen',sub:'Sprungmarke (\\label)',action:openInsertBookmarkDialog},
           {label:'Querverweis einfügen',sub:'Auf Abbildung, Tabelle, Formel oder Abschnitt',action:()=>dialogs.crossReference()},
         ],{id:'insert-link-dd',title:'Hyperlink, Textmarke oder Querverweis einfügen'})),
+      group('Abbildungen',button('Graphical Abstract',()=>openGraphic(),{title:'Graphical Abstract oder Methodenschema zeichnen'})),
       group('Verzeichnisse',
         ribbonDropdown('Verzeichnis ▾',[
           {label:'Inhaltsverzeichnis',sub:'Abschnitte automatisch auflisten',wordOnly:true,action:()=>$('[data-word-insert="contents"]')?.click()},
@@ -666,17 +686,16 @@ export function installShell(ctx){
           {label:'Neuer Kommentar zur Markierung',action:()=>$('#note-selection')?.click()},
           {label:'Alle Kommentare öffnen',action:()=>side.show('notes')},
         ],{id:'insert-comment-dd',title:'Kommentare einfügen oder anzeigen'})),
-      group('Text & Sprache',
-        button('Text generieren (KI)',()=>openDraftGenerator(),{id:'insert-ai-draft',title:'Neuen Textabschnitt nach Vorgaben, Wortanzahl und Argumentationskette generieren'}),
-        dictationBtn,
-        take('#translate-tools')),
     ],
-    Quellen:[
+    Recherchieren:[
       group('Zitieren',take('#open-zotero','Zitat aus Zotero'),citeLabel,take('#open-references','Zitierte Quellen'),take('#refresh-bibliography','Literaturverzeichnis aktualisieren')),
       group('Verweise',button('Querverweis',()=>dialogs.crossReference(),{title:'Verweis auf Abbildung, Tabelle, Formel oder Abschnitt'}),wordOnly(take('#eq-numbers','Formelnummern'))),
       group('Recherche',
+        button('Leseliste',()=>readingList.open(),{id:'ribbon-reading-list'}),
+        button('Ähnliche & Belege',()=>openGroundedEvidenceDialog(),{id:'ribbon-grounded-evidence',title:'Belegte Antworten mit Passage und Seitenangabe beim Schreiben nutzen, ähnliche Arbeiten erkunden und Quellenbeziehungen erklären'}),
         button('Literatur suchen',()=>openLiterature(),{title:'KI-gestützte Literatursuche in OpenAlex, Crossref, Semantic Scholar, DBLP, DOAB eBooks, IEEE Xplore, ScienceDirect, Springer, arXiv, Open Library & Scopus'}),
         button('Quelle suchen',()=>searchSources(),{title:'Markierten Satz mit aktivem KI-Modell & OpenAlex/Crossref (oder Perplexity) auf Fachquellen prüfen'}),
+        button('Literaturreview',()=>reviewData.openReview(),{title:'Screening, Evidenztabelle, PRISMA und Bibliometrie'}),
         button('Web-Recherche',()=>openWebResearch(),{id:'web-research-btn',title:'Internet-Recherche & Google KI-Modus ohne API-Schlüssel (DuckDuckGo, Wikipedia, Google KI-Modus u. a.)'})),
     ],
     Prüfen:[
@@ -685,8 +704,9 @@ export function installShell(ctx){
         take('#word-thesaurus','Thesaurus','Wort markieren, dann Synonyme zeigen'),
         take('#wording','Stelle prüfen','Markierte Aussage gegen Quellen, Literaturdatenbanken und KI auf Korrektheit prüfen'),
         take('#open-style','Stil überarbeiten','Markierte Stelle in mehreren klaren, akademischen Stilvarianten umformulieren')),
-      group('Qualität & Originalität',
-        button('Qualität & Konsistenz',()=>openScientificQaSuite('rigor'),{id:'ribbon-qa-btn',title:'Wissenschaftliche Qualitäts- & Konsistenzprüfung (Methodik, Zitate & SI, Abkürzungen, Beleg-Audit, Zahlen-Konsistenz & Tiefenprüfung)'}),
+      group('Wissenschaftliche Prüfung',
+        button('Reviewer #2 Stresstest',()=>window.manuscriptEditorial?.openReviewer2SimulatorModal?.(),{id:'ribbon-rev2-btn',title:'Strenger KI-Peer-Review-Stresstest vor Einreichung mit Sprung direkt zur Textstelle'}),
+        button('Qualität & Konsistenz',()=>openScientificQaSuite('overview'),{id:'ribbon-qa-btn',title:'Wissenschaftliche Qualitäts- & Konsistenzprüfung (Methodik, Zitate & SI, Abkürzungen, Beleg-Audit, Zahlen-Konsistenz & Tiefenprüfung)'}),
         button('IdeaLens KI-Detektor',()=>openAiDetector(),{id:'ai-detect-btn',title:'Dual-Lens IdeaLens (Ideen-Herkunft) + ProseLens (Sprachstil) Analyse mit Diskurs-Gliederung'}),
         button('Plagiatscheck',()=>window.manuscriptWorkspace?.openPlagiarismModal?.(),{id:'plagiarism-check-btn',title:'Plagiats- & Ähnlichkeitsprüfung (Open-Science & Selbstplagiat kostenlos + optional Turnitin / iThenticate Core API)'})),
     ],
@@ -722,9 +742,14 @@ export function installShell(ctx){
           ['algorithms','MDPI: Algorithms'],
         ].map(([val,txt])=>el('option',{value:val,text:txt}))),
         button('Verlagsvorlagen',()=>dialogs.applyTemplate(),{title:'Alle wissenschaftlichen Verlagsvorlagen durchsuchen, übernehmen oder als neues Word-Dokument starten'}),
-        button('Vorlage importieren',()=>dialogs.importTemplate(),{title:'Eigene LaTeX-Vorlage einer Zeitschrift (.zip, .tex oder .cls) einlesen'}),
+        ribbonDropdown('Eigene Vorlagen ▾',[
+          {label:'Vorlage importieren',sub:'LaTeX, Word oder PDF',action:()=>dialogs.importTemplate()},
+          {label:'Word- und PDF-Vorlagen öffnen',action:()=>dialogs.savedLayouts()},
+        ],{id:'custom-layouts-dd',title:'Eigene Vorlagen importieren und verwenden'}),
         button('Zurücksetzen',()=>dialogs.resetTemplate(),{id:'template-reset',title:'Stand vor der Umstellung wiederherstellen',hidden:true})),
-      group('Ansicht',
+    ],
+    Ansicht:[
+      group('Darstellung',
         ...paneButtons,
         take('#word-outline-toggle','Gliederung','Navigation und Abschnittsgliederung ein- oder ausblenden'),
         button('Fokus-Ansicht',()=>toggleReadingMode(),{id:'reading-mode-btn',title:'Dunkle Fokus-Ansicht mit hellem Papierblatt (Alt+Umschalt+L)'})),
@@ -733,10 +758,9 @@ export function installShell(ctx){
         button('Build-Protokoll',()=>dialogs.buildLog(),{title:'Ausgabe des letzten LaTeX-Laufs'}),
         take('#jump')),
     ],
-    Review:[
+    'Feedback bearbeiten':[
       group('Peer-Review Studio',
-        button('Peer-Review öffnen',()=>window.manuscriptSetReviewMode?.(true),{id:'ribbon-review-studio-btn',title:'Eigenständiges Peer-Review- & Revisions-Studio (Punkt-für-Punkt, Diff & Response Letter)'}),
-        button('Reviewer #2 Stresstest',()=>window.manuscriptEditorial?.openReviewer2SimulatorModal?.(),{id:'ribbon-rev2-btn',title:'Strenger KI-Peer-Review-Stresstest vor Einreichung mit Sprung direkt zur Textstelle'})),
+        button('Peer-Review öffnen',()=>window.manuscriptSetReviewMode?.(true),{id:'ribbon-review-studio-btn',title:'Gutachterpunkte, Änderungen und Antwortbrief'})),
       group('Änderungen & Rückmeldungen',
         trackButton,
         button('Änderungen ansehen',()=>side.show('changes')),
@@ -759,18 +783,20 @@ export function installShell(ctx){
   };
 
   const legacyTabMap={
-    Start:'Format',
-    Formatierung:'Format',
-    Datei:'Format',
-    Referenzen:'Quellen',
+    Start:'Schreiben',
+    Formatierung:'Schreiben',
+    Datei:'Schreiben',
+    Referenzen:'Recherchieren',
     'Überprüfen':'Prüfen',
-    Ansicht:'Layout',
-    Begutachtung:'Review',
+    Quellen:'Recherchieren',
+    Review:'Feedback bearbeiten',
+    Format:'Schreiben',
+    Begutachtung:'Feedback bearbeiten',
   };
   const panels={};
-  const savedTab=localStorage.getItem('shell-tab')||'Format';
+  const savedTab=localStorage.getItem('shell-tab')||'Schreiben';
   let currentTab=legacyTabMap[savedTab]||savedTab;
-  if(!tabs[currentTab])currentTab='Format';
+  if(!tabs[currentTab])currentTab='Schreiben';
 
   // Hover-reveal + Pinnable Ribbon (collapsed by default for calm maximum writing space)
   const RIBBON_PIN_KEY='shell-ribbon-pinned';
@@ -881,12 +907,14 @@ export function installShell(ctx){
     const resolved=legacyTabMap[name]||name;
     if(!tabs[resolved])return;
     closeRibbonMenu();
+    document.querySelectorAll('.ribbon-format-more:popover-open').forEach(p=>p.hidePopover());
     currentTab=resolved;localStorage.setItem('shell-tab',resolved);
     for(const [key,node] of Object.entries(panels))node.hidden=key!==resolved;
     tabRow.querySelectorAll('[role=tab]').forEach(node=>node.setAttribute('aria-selected',String(node.dataset.tab===resolved)));
     if(reveal&&!ribbonPinned)openRibbonHover();
   };
-  for(const [name,groups] of Object.entries(tabs)){
+  for(const name of ['Planen','Recherchieren','Schreiben','Einfügen','Layout','Ansicht','Prüfen','Feedback bearbeiten','Einreichen']){
+    const groups=tabs[name];
     const panel=el('div',{style:'display:contents'},...groups.filter(Boolean));
     panels[name]=panel;ribbon.append(panel);
     const tb=button(name,()=>openTab(name,{reveal:true}),{role:'tab',data:{tab:name}});
@@ -894,6 +922,13 @@ export function installShell(ctx){
       if(!ribbonPinned&&!document.body.classList.contains('reading-mode')){
         openTab(name,{reveal:true});
       }
+    });
+    tb.addEventListener('keydown',event=>{
+      const buttons=[...tabRow.querySelectorAll('[role=tab]')];
+      const i=buttons.indexOf(tb);
+      const next={ArrowRight:(i+1)%buttons.length,ArrowLeft:(i+buttons.length-1)%buttons.length,Home:0,End:buttons.length-1}[event.key];
+      if(next===undefined)return;
+      event.preventDefault();buttons[next].focus();openTab(buttons[next].dataset.tab);
     });
     tabRow.append(tb);
   }
@@ -1930,7 +1965,7 @@ export function installShell(ctx){
         if(seq!==pdfCompileSeq)return;
         const engNote=preview.engine?` · ${preview.engine}`:'';
         const jNote=preview.journalOption?` · ${preview.journalOption}`:'';
-        hint('PDF aktuell · '+(preview.title||tpl)+' ('+(preview.columns||cols)+'-spaltig'+engNote+jNote+')');
+        hint('PDF aktuell · '+(preview.title||tpl)+' ('+(preview.columns||cols)+'-spaltig'+engNote+jNote+')'+(preview.bibliographyWarnings?.length?' · Literaturverzeichnis prüfen: '+preview.bibliographyWarnings.join(' / '):''));
       }else{
         activeTemplateToken='';
         activeTemplateCompiledState=null;
@@ -2142,8 +2177,9 @@ export function installShell(ctx){
     const drawerHead=el('div',{class:'side-drawer-head'});
     const drawerTitle=el('strong',{class:'side-drawer-title',text:'Kommentare'});
     const subTabsRow=el('div',{class:'side-subtabs',role:'tablist','aria-label':'Änderungen, Aufgaben und Team',hidden:true});
+    const aiSettings=el('div',{class:'side-ai-settings',role:'group','aria-label':'KI-Einstellungen',hidden:true});
     const body=el('div',{class:'side-body'});
-    const names={outline:'Gliederung',notes:'Kommentare',tasks:'Aufgaben',talk:'Team',changes:'Änderungen',review:'Prüfung',chat:'KI-Chat'};
+    const names={outline:'Gliederung',notes:'Kommentare',tasks:'Aufgaben',talk:'Team',changes:'Änderungen',review:'Prüfung',chat:'KI'};
     const collabKeys=['changes','tasks','talk'];
     const tabButtons={},badges={},bodies={};
     for(const [key,label] of Object.entries(names)){
@@ -2158,7 +2194,7 @@ export function installShell(ctx){
     }
     const closeBtn=el('button',{type:'button',id:'side-toggle',class:'side-close-btn',title:'Bereich schließen','aria-label':'Bereich schließen',onclick:()=>close()});
     closeBtn.innerHTML='<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg>';
-    drawerHead.append(drawerTitle,subTabsRow,closeBtn);
+    drawerHead.append(drawerTitle,subTabsRow,aiSettings,closeBtn);
     drawer.append(drawerHead,body);
 
     // Live Section Outline panel inside #side (works identically in Normal & Focus View)
@@ -2328,7 +2364,7 @@ export function installShell(ctx){
     qrButtons.notes=makeQrBtn('qr-notes-btn','Kommentare','<path d="M2.5 3.5h11v7.5H7l-3 2.5V11H2.5z"/>','Kommentare',()=>toggleDrawerKey('notes'),{badgeKey:'notes'});
     qrButtons.changes=makeQrBtn('qr-changes-btn','Änderungen','<path d="M3 5.5h8.5M9 3l2.5 2.5L9 8M13 10.5H4.5M7 8l-2.5 2.5L7 13"/>','Änderungen, Aufgaben & Team',()=>toggleDrawerKey('changes'),{badgeKey:'changes'});
     qrButtons.review=makeQrBtn('qr-review-btn','Prüfung','<path d="M3 8.5l3.2 3.2L13 4.8"/>','Schreibprüfung',()=>toggleDrawerKey('review'),{badgeKey:'review'});
-    qrButtons.chat=makeQrBtn('qr-chat-btn','KI-Chat','<path d="M8 2.2l1.4 3.9 3.9 1.4-3.9 1.4L8 12.8l-1.4-3.9-3.9-1.4 3.9-1.4z"/>','KI-Chat',()=>toggleDrawerKey('chat'));
+    qrButtons.chat=makeQrBtn('qr-chat-btn','KI','<path d="M8 2.2l1.4 3.9 3.9 1.4-3.9 1.4L8 12.8l-1.4-3.9-3.9-1.4 3.9-1.4z"/>','KI-Assistent und Chat',()=>toggleDrawerKey('chat'));
 
     const qrFocusToggle=makeQrBtn('qr-focus-mode-btn','Fokus','<circle cx="8" cy="8" r="5.2"/><circle cx="8" cy="8" r="2"/>','Fokus-Ansicht umschalten (Alt+Umschalt+L)',()=>toggleReadingMode(),{class:'qr-util'});
     const qrParaDimBtn=makeQrBtn('rm-focus-btn','Absatz','<path d="M3 4h10" opacity=".4"/><path d="M2.5 8h11" stroke-width="1.9"/><path d="M3 12h10" opacity=".4"/>','Absatz-Fokus ein-/ausschalten',()=>{
@@ -2371,8 +2407,10 @@ export function installShell(ctx){
       aside.dataset.open=String(open);
       document.body.classList.toggle('side-is-closed',!open);
       const isCollab=collabKeys.includes(current);
-      drawerTitle.hidden=isCollab;
+      const isAi=current==='chat';
+      drawerTitle.hidden=isCollab||isAi;
       subTabsRow.hidden=!isCollab;
+      aiSettings.hidden=!isAi;
       if(!isCollab)drawerTitle.textContent=names[current]||'';
       for(const key of Object.keys(names)){
         bodies[key].hidden=key!==current;
@@ -2408,7 +2446,7 @@ export function installShell(ctx){
     editor?.addEventListener('input',()=>{if(open&&current==='outline')renderSideOutline();});
     document.addEventListener('manuscript-layout-rendered',()=>{if(open&&current==='outline')renderSideOutline();});
     paint();
-    return {show,close,toggle,bodies,badges,quickRail,qrFocusToggle,qrParaDimBtn,qrDesignBtn,get current(){return open?current:'';}};
+    return {show,close,toggle,bodies,badges,aiSettings,quickRail,qrFocusToggle,qrParaDimBtn,qrDesignBtn,get current(){return open?current:'';}};
   })();
 
   // Barrierearme HTML- & MathML-Ansicht (WCAG 2.2 AA alternative view next to PDF)
@@ -2444,48 +2482,30 @@ export function installShell(ctx){
 
   // KI-Chat: the existing chat moves into the panel; free and own services can be connected here.
   const chat=$('#ai-chat');
-  let catalog=[];
   let lastConnSnapshot=null;
-  const syncAiSidebarState=()=>{
-    const ready=catalog.filter(m=>m.ready);
-    const hasSelectOption=Boolean(document.querySelector('#ai-model option:not([disabled]):not([value=""])'));
-    const hasConnAi=Number(lastConnSnapshot?.connectedAiCount||0)>0||centralReadyModels.length>0||Boolean(window.manuscriptAiModel?.get?.());
-    const isConnected=ready.length>0||hasSelectOption||hasConnAi;
-    const callout=document.getElementById('ai-connect-callout');
-    if(callout)callout.hidden=isConnected;
-    updateStatusAiChip();
-  };
   const refreshModelsEverywhere=async()=>{
     try{
       await Promise.all([
         ctx.loadModels?.(),
         ctx.paintGitHub?.(),
       ]);
-      catalog=(await get('/authoring/capabilities')).models||[];
-    }catch{catalog=[];}
+    }catch{}
     await refreshConnectionsBadge();
     await refreshUploadsBadge();
-    syncAiSidebarState();
+    updateStatusAiChip();
   };
   if(chat){
     chat.hidden=false;side.bodies.chat.append(chat);
 
-    // Streamlined top bar: ONLY Model selector + Verbinden button
     const modelSel=$('#ai-model');
     const modelLabel=modelSel?.closest('label');
+    const ctxRow=$('#ai-context-row');
     const manageConnBtn=button('Verbinden',()=>openConnectionsHub('ai'),{id:'side-ai-conn-btn',title:'KI-Modelle verbinden oder wechseln'});
-    if(modelSel&&modelLabel){
-      const bar=el('div',{class:'ai-model-bar'},modelSel,manageConnBtn);
-      modelLabel.replaceWith(bar);
+    if(modelSel&&modelLabel&&ctxRow){
+      modelLabel.replaceChildren(el('span',{text:'Modell'}),modelSel);
+      side.aiSettings.append(modelLabel,manageConnBtn,ctxRow);
     }
 
-    // Hide legacy clutter rows so the chat panel stays focused: Model + Verbinden + Proactive Assistant + Chat
-    const ctxRow=$('#ai-context-row');
-    if(ctxRow)ctxRow.hidden=true;
-    const ctxSel=$('#ai-context-mode');
-    if(ctxSel)ctxSel.value='auto';
-    const crossWrap=$('#ai-cross-projects');
-    if(crossWrap)crossWrap.hidden=true;
     const privacyWrap=$('#ai-privacy-optin');
     if(privacyWrap)privacyWrap.hidden=true;
     const googleChkWrap=$('#ai-chat-google-search')?.closest('label');
@@ -2493,15 +2513,12 @@ export function installShell(ctx){
     const statusButton=$('#ai-chat-status');
     if(statusButton)statusButton.hidden=true;
 
-    const callout=el('div',{id:'ai-connect-callout',class:'ai-connect-callout',hidden:true},
-      el('p',{text:'Noch kein KI-Modell aktiv. Klicke auf „Verbinden“, um ein Modell auszuwählen.'}),
-      button('Verbinden',()=>openConnectionsHub('ai'),{class:'primary'}));
-    $('#ai-model-note')?.after(callout);
-
     // Unified Proactive Assistant Strip (reads all editor features + optional deep AI analysis)
     const dismissedProactive=new Set();
     let proactiveCollapsed=false;
     let proactiveLoading=false;
+    let proactiveRefreshPending=false;
+    let proactiveRefreshTimer;
     let proactiveItems=[];
     const proactiveCountEl=el('span',{class:'ai-proactive-count',text:''});
     const proactiveToggleBtn=button('▾',()=>{
@@ -2527,20 +2544,58 @@ export function installShell(ctx){
       proactiveList
     );
     const chatLogEl=$('#ai-chat-log');
-    if(chatLogEl)chatLogEl.before(proactiveStrip);
+    const chatPanel=el('div',{id:'ai-tab-panel-chat',class:'ai-tab-panel',role:'tabpanel','aria-labelledby':'ai-tab-chat'});
+    const assistantPanel=el('div',{id:'ai-tab-panel-assistant',class:'ai-tab-panel',role:'tabpanel','aria-labelledby':'ai-tab-assistant'},proactiveStrip);
+    const selectionTools=el('details',{class:'ai-selection-actions'},el('summary',{text:'Markierte Passage bearbeiten'}),
+      button('Formulierungen vergleichen',()=>$('#open-style')?.click()),button('Beleg suchen',()=>searchSources()),
+      button('Zur Passage fragen',()=>{const sel=getLiveSelection();const quote=typeof sel==='string'?sel:sel?.text||sel?.quote||(sel?.source?.slice(sel.start,sel.end))||'';
+        if(!quote.trim()){hint('Markiere zuerst eine Passage im Manuskript.');return;}
+        side.show('chat');const box=$('#ai-chat-text');if(box){box.value='Zur markierten Passage „'+quote+'“\n\nMeine Frage: ';box.focus();}}));
+    assistantPanel.append(selectionTools);
+
+    const panels={assistant:assistantPanel,chat:chatPanel};
+    const selectAiTab=(key,{focus=false}={})=>{
+      for(const [name,tab] of Object.entries(aiTabs)){
+        const active=name===key;
+        tab.setAttribute('aria-selected',String(active));
+        tab.tabIndex=active?0:-1;
+        panels[name].hidden=!active;
+      }
+      if(focus)aiTabs[key].focus();
+    };
+    const aiTabs=Object.fromEntries([['assistant','KI-Assistent'],['chat','Chat']].map(([key,label])=>[
+      key,button(label,()=>selectAiTab(key),{id:'ai-tab-'+key,role:'tab','aria-controls':'ai-tab-panel-'+key}),
+    ]));
+    const assistantBadge=el('span',{class:'ai-proactive-count','aria-hidden':'true'});
+    aiTabs.assistant.append(assistantBadge);
+    const tabList=el('div',{class:'ai-tab-list',role:'tablist','aria-label':'KI in der Seitenleiste'},...Object.values(aiTabs));
+    tabList.addEventListener('keydown',event=>{
+      const current=Object.keys(aiTabs).find(key=>aiTabs[key]===event.target);
+      if(!current||!['ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;
+      event.preventDefault();
+      const next=event.key==='Home'?'assistant':event.key==='End'?'chat':current==='chat'?'assistant':'chat';
+      selectAiTab(next,{focus:true});
+    });
+    if(chatLogEl){
+      chatLogEl.before(tabList,assistantPanel,chatPanel);
+      while(chatPanel.nextSibling)chatPanel.append(chatPanel.nextSibling);
+    }
+    selectAiTab('chat');
 
     const renderProactiveInsights=(items,note='')=>{
       const visible=(Array.isArray(items)?items:[]).filter(it=>it&&!dismissedProactive.has(it.id));
-      proactiveCountEl.textContent=visible.length?String(visible.length):'';
+      const count=visible.length?String(visible.length):'';
+      proactiveCountEl.textContent=count;
+      assistantBadge.textContent=count;
       proactiveList.replaceChildren();
       if(note){
         proactiveList.append(el('p',{class:'ai-proactive-note',text:note}));
       }
       if(!visible.length){
-        proactiveList.append(el('p',{class:'ai-proactive-empty',text:'Alles im Blick. Starte „KI-Analyse“ für inhaltliche Rückmeldungen zum gesamten Manuskript.'}));
+        proactiveList.append(el('p',{class:'ai-proactive-empty',text:'Die lokale Prüfung hat noch keine Hinweise. „KI-Analyse“ prüft das Manuskript mit dem verbundenen Modell.'}));
         return;
       }
-      for(const item of visible.slice(0,5)){
+      for(const item of visible){
         const card=el('article',{class:'ai-proactive-card','data-insight-id':item.id||''},
           el('div',{class:'ai-proactive-card-top'},
             el('span',{class:'ai-proactive-cat',text:item.category||'Hinweis'}),
@@ -2552,9 +2607,11 @@ export function installShell(ctx){
           el('div',{class:'ai-proactive-card-title',text:item.title||''}),
           el('p',{class:'ai-proactive-card-body',text:item.body||''}),
           el('div',{class:'ai-proactive-card-actions'},
+            item.qaTab?button('Befunde ansehen',()=>openScientificQaSuite(item.qaTab),{class:'ai-proactive-act'}):null,
             button('Im Chat vertiefen',()=>{
               const box=$('#ai-chat-text');
               if(box){
+                selectAiTab('chat');
                 box.value=item.actionPrompt||`Hilf mir bei diesem Punkt: ${item.title}. ${item.body}`;
                 $('#ai-chat-send')?.click();
               }
@@ -2575,7 +2632,10 @@ export function installShell(ctx){
     };
 
     const loadProactiveInsights=async(useAi=false)=>{
-      if(proactiveLoading)return;
+      if(proactiveLoading){
+        if(!useAi)proactiveRefreshPending=true;
+        return;
+      }
       proactiveLoading=true;
       if(useAi){
         proactiveAiBtn.disabled=true;
@@ -2588,12 +2648,14 @@ export function installShell(ctx){
         }
       }
       try{
+        const sourceText=editor?.value||'';
         const data=await post('/api/assistant/proactive',{
-          sourceText:editor?.value||'',
+          sourceText,
           reviewSummary:window.__latestReviewSummary||null,
           model:window.manuscriptAiModel?.get?.()||$('#ai-model')?.value||'',
           useAi:Boolean(useAi),
         },'assistant-proactive');
+        if(sourceText!==editor?.value){proactiveRefreshPending=true;return;}
         proactiveItems=Array.isArray(data?.insights)?data.insights:[];
         const aiNote=useAi&&data?.aiError?`KI-Analyse nicht aktiv (${modelNotice(data.aiError)}) — lokale Hinweise angezeigt.`:'';
         renderProactiveInsights(proactiveItems,aiNote);
@@ -2603,9 +2665,17 @@ export function installShell(ctx){
         proactiveLoading=false;
         proactiveAiBtn.disabled=false;
         proactiveAiBtn.textContent='KI-Analyse';
+        if(proactiveRefreshPending){
+          proactiveRefreshPending=false;
+          if(side.current==='chat')void loadProactiveInsights(false);
+        }
       }
     };
     window.manuscriptRefreshProactive=loadProactiveInsights;
+    editor?.addEventListener('input',()=>{
+      clearTimeout(proactiveRefreshTimer);
+      if(side.current==='chat')proactiveRefreshTimer=setTimeout(()=>loadProactiveInsights(false),1000);
+    });
 
     $('#ai-model')?.addEventListener('change',()=>{sessionStorage.setItem('shell-model-picked','1');});
     $('#ai-chat-text')?.addEventListener('keydown',event=>{
@@ -2613,13 +2683,11 @@ export function installShell(ctx){
     });
     document.addEventListener('shell-side',async event=>{
       if(event.detail!=='chat')return;
+      selectAiTab('chat');
       await refreshModelsEverywhere();
       loadProactiveInsights(false);
     });
-    document.addEventListener('manuscript-models-loaded',event=>{
-      if(Array.isArray(event.detail?.models))catalog=event.detail.models;
-      syncAiSidebarState();
-    });
+    document.addEventListener('manuscript-models-loaded',updateStatusAiChip);
     setTimeout(()=>{
       refreshModelsEverywhere();
       loadProactiveInsights(false);
@@ -2753,8 +2821,12 @@ export function installShell(ctx){
     const tabsBar=el('div',{class:'ws-pf-tabs'});
     let curTab=initialTab;
     const strictness='strict';
-    let qaData=null;
-    const status=el('p',{class:'muted',text:'Analysiere methodische Strenge, Zitate, Querverweise, SI-Labels, Abkürzungen, Belege, Zahlen und Roten Faden …'});
+    let qaData=null,qualityStore=null,profile=null,decisions={};
+    const decide=async(key,value)=>{try{
+      if(!qualityStore)throw Error('Projektdaten sind nicht geladen.');
+      const next={...decisions,[key]:value};await qualityStore.save(next);decisions=next;paint();
+    }catch(error){status.textContent=error.message;body.prepend(status);}};
+    const status=el('p',{class:'muted',text:'Analysiere Methodik, Zitate, Querverweise, SI-Labels, Abkürzungen, Belege, Zahlen und Roten Faden …'});
     const cleanText=v=>String(v||'').replace(/\bnullnull\b/gi,'').replace(/^(?:null|undefined)$/i,'').trim();
     const cleanDisplay=v=>typeof window.manuscriptLatexToWordDisplay==='function'?window.manuscriptLatexToWordDisplay(cleanText(v)):cleanText(v);
 
@@ -2821,7 +2893,8 @@ export function installShell(ctx){
       status.textContent='Analysiere Manuskript nach Peer-Review-Kriterien …';
       paint();
       try{
-        qaData=await post('/api/qa/manuscript-audit',{text:editor.value,strictness},'qa-audit');
+        [qualityStore,profile]=await Promise.all([projectStore(ctx.projectId,'quality'),projectStore(ctx.projectId,'profile')]);decisions=qualityStore.value||{};
+        qaData=await post('/api/qa/manuscript-audit',{text:editor.value,strictness,profileKind:profile?.value?.kind||'Fachartikel'},'qa-audit');
         paint();
       }catch(err){
         status.textContent='Prüfung fehlgeschlagen: '+err.message;
@@ -2830,27 +2903,45 @@ export function installShell(ctx){
 
     const paint=()=>{
       const defs=[
-        ['rigor',`Wissenschaftliche Strenge (${qaData?.summary?.rigorIssues||0})`],
+        ['overview','Prüfliste'],['intro','Einleitung'],
+        ['rigor',`Methodik & Aussagekraft (${qaData?.summary?.rigorIssues||0})`],
         ['consistency',`Konsistenz & Abkürzungen (${(qaData?.summary?.missingBib||0)+(qaData?.summary?.brokenRefs||0)+(qaData?.summary?.undefinedAbbrs||0)})`],
         ['claims',`Beleg-Audit (${qaData?.summary?.unsupportedClaims||0})`],
         ['numbers',`Zahlen-Konsistenz (${qaData?.summary?.numberConflicts||0})`],
-        ['redthread',`Roter Faden (${qaData?.summary?.redThreadCoverage||0}%)`],
+        ['redthread',`Roter Faden (${qaData?.redThread?.items?.length||0})`],
         ['deep',`KI-Tiefenprüfung`],
       ];
       tabsBar.replaceChildren(...defs.map(([id,label])=>button(label,()=>{curTab=id;paint();},{class:curTab===id?'is-active':''})));
       body.innerHTML='';
       if(!qaData){body.append(status);return;}
 
-      if(curTab==='rigor'){
+      if(curTab==='overview'){
+        const hard=[...qaData.citations.brokenRefs,...qaData.citations.missingBibKeys];
+        const heur=[...qaData.abbreviations.undefinedAbbrs,...qaData.claims];
+        for(const [name,items] of [['Fehler in Verweisen und Bibliografie',hard],['Hinweise zur inhaltlichen Prüfung',heur]]){
+          body.append(el('h3',{text:name+' ('+items.length+')'}));
+          for(const f of items){body.append(el('article',{class:'ws-qa-card'},el('p',{text:f.message||f.reason}),el('blockquote',{text:editor.value.slice(f.start,f.end)}),button('Textstelle öffnen',()=>jumpTo(f.start,f.end,'consistency',f.excerpt))));}
+        }
+        for(const n of qaData.numbers.conflicts)body.append(el('article',{class:'ws-qa-card'},el('p',{text:n.message}),...[n.first,n.second].map(f=>button(f.section+' · '+f.display,()=>jumpTo(f.start,f.end,'consistency',f.display)))));
+      }else if(curTab==='intro'){
+        const kind=profile?.value?.kind||'Fachartikel';
+        const question=({Literaturreview:'Sind Einschlusskriterien und Suchstrategie aus der Forschungsfrage abgeleitet?',Bachelorarbeit:'Ist die Frage mit dem verfügbaren Material und im vorgesehenen Umfang beantwortbar?',Masterarbeit:'Wie begründet der Forschungsstand den eigenständigen Beitrag?',Fachartikel:'Welche Daten, Stichprobe und Auswertung beantworten die Forschungsfrage?'})[kind];
+        body.append(el('p',{text:kind+' · '+question}));
+        if(!qaData.introduction.length)body.append(el('p',{text:'Keine Einleitung mit auswertbaren Absätzen gefunden.'}));
+        for(const f of qaData.introduction){
+          body.append(el('article',{class:'ws-qa-card'},el('strong',{text:f.name+' · Absatz '+f.paragraph}),el('small',{text:f.matched?' · Textsignal gefunden':' · Verbindung prüfen'}),el('blockquote',{text:f.quote}),el('p',{text:f.question}),button('Absatz öffnen',()=>jumpTo(f.start,f.end,'consistency',f.quote))));
+        }
+      }else if(curTab==='rigor'){
         const rigor=qaData.rigorFindings||[];
         if(!rigor.length){
-          body.append(el('p',{class:'ws-state-ok',text:'Keine kritischen methodischen oder statistischen Strenge-Mängel gefunden.'}));
+          body.append(el('p',{class:'ws-state-ok',text:'Keine kritischen methodischen oder statistischen Auffälligkeiten gefunden.'}));
         }else{
           body.append(
             el('p',{class:'muted',text:`${rigor.length} konkrete Prüfpunkte (${qaData.summary?.rigorMajor||0} kritisch) – direkt anspringbar im Manuskript.`}),
             ...rigor.map(r=>el('div',{class:`ws-pf-item ${r.severity==='major'?'ws-pf-error':'ws-pf-warn'}`},
               el('div',{},
-                el('strong',{text:`[${cleanText(r.category)}] ${cleanDisplay(r.title)}`}),
+                el('strong',{text:cleanDisplay(r.title)}),
+                el('div',{class:'muted',text:cleanDisplay(r.category)}),
                 el('div',{class:'muted',text:cleanDisplay(r.message)})
               ),
               button('Im Text zeigen',()=>jumpTo(r.start||0,r.end||(r.start||0)+30,'consistency',cleanText(r.quote||r.title)),{class:'ws-btn-sm'})
@@ -2920,20 +3011,30 @@ export function installShell(ctx){
         if(!cards.length)cards.push(el('p',{class:'ws-state-ok',text:'Keine fehlenden Zitierschlüssel, Querverweise oder unklaren Abkürzungen gefunden.'}));
         body.append(...cards);
       }else if(curTab==='claims'){
-        const claims=qaData.claims||[];
-        if(!claims.length){
-          body.append(el('p',{class:'ws-state-ok',text:'Alle erkannten empirischen und kausalen Aussagen sind bereits mit einem Zitat oder Querverweis belegt.'}));
-        }else{
-          body.append(el('p',{class:'muted',text:'Diese Sätze treffen starke empirische, vergleichende oder kausale Aussagen ohne Literaturverweis. Klicke auf „Quelle in Literatur suchen“, um passende Paper zu finden.'}),
-            ...claims.map(c=>el('div',{class:'ws-qa-card'},
-              el('div',{class:'ws-qa-excerpt',text:cleanDisplay(c.excerpt)}),
-              el('p',{class:'muted',text:cleanDisplay(c.reason)}),
-              el('div',{class:'tools'},
-                button('Im Text zeigen',()=>jumpTo(c.start,c.end,'consistency',c.excerpt),{class:'ws-btn-sm'}),
-                button('Quelle in Literatur suchen',()=>{dlg.close();window.manuscriptOpenLiteratureWithQuery?.(c.query);},{class:'primary ws-btn-sm'})
-              )
-            ))
-          );
+        const evidence=qaData.evidence||qaData.claims||[];
+        const unresolved=evidence.filter(item=>item.evidence==='missing'||item.missingKeys?.length);
+        const items=[...unresolved,...evidence.filter(item=>!unresolved.includes(item))];
+        body.append(el('p',{class:'muted',text:items.length
+          ? `${unresolved.length} Aussagen ohne auflösbaren Verweis. Vorhandene Zitate zeigen, welche Quelle geprüft werden kann.`
+          : 'Für die lokalen Suchmuster wurden keine passenden Aussagen erkannt. Mit der KI-Tiefenprüfung kannst du Belege auch inhaltlich prüfen.'}));
+        for(const c of items){
+          const linked=readingList.items().filter(r=>c.citeKeys?.includes(r.bibkey));
+          const marks=linked.flatMap(r=>(r.annotations||[]).map(mark=>({r,mark})));
+          const claimKey=JSON.stringify(['evidence',editor.value.slice(c.start,c.end),c.citeKeys]);
+          const checked=marks.find(({r,mark})=>decisions[claimKey]===JSON.stringify([r.id,mark.id,mark.quote]));
+          const label=checked?'Aussage durch Fundstelle geprüft':c.missingKeys?.length?'Zitierschlüssel fehlt':c.evidence==='citation'?'Quelle zugeordnet':c.evidence==='reference'?'Interner Verweis':'Direkter Beleg fehlt';
+          body.append(el('article',{class:'ws-qa-card'},
+            el('strong',{text:label}),
+            el('div',{class:'ws-qa-excerpt',text:cleanDisplay(c.excerpt)}),
+            el('p',{class:'muted',text:cleanDisplay(c.reason)}),
+            ...marks.map(({r,mark})=>el('div',{},el('blockquote',{text:mark.quote}),button(r.title+' · S. '+mark.page,()=>{dlg.close();readingList.open(r.id,mark.page);}),button('Als Beleg bestätigen',()=>decide(claimKey,JSON.stringify([r.id,mark.id,mark.quote]))))),
+            c.citeKeys?.length?el('p',{class:'muted',text:c.citeKeys.join(', ')}):null,
+            el('div',{class:'tools'},
+              button('Im Text zeigen',()=>jumpTo(c.start,c.end,'consistency',c.excerpt),{class:'ws-btn-sm'}),
+              c.citeKeys?.length?button('Zugeordnete Quellen öffnen',()=>{dlg.close();window.manuscriptOpenReferences?.(c.citeKeys);},{class:'ws-btn-sm'}):null,
+              button('Literatur suchen',()=>{dlg.close();openLiterature(c.query);},{class:'ws-btn-sm'})
+            )
+          ));
         }
       }else if(curTab==='numbers'){
         const {numbers}=qaData;
@@ -2942,7 +3043,9 @@ export function installShell(ctx){
           body.append(el('h4',{text:`Mögliche Abweichungen zwischen Abschnitten (${numbers.conflicts.length})`}),
             ...numbers.conflicts.map(cf=>el('div',{class:'ws-pf-item ws-pf-warn'},
               el('div',{},el('strong',{text:cleanDisplay(cf.message)}),el('div',{class:'muted',text:`${cf.first.section}: „…${cleanDisplay(cf.first.context)}…“ | ${cf.second.section}: „…${cleanDisplay(cf.second.context)}…“`})),
-              button('Im Text zeigen',()=>jumpTo(cf.first.start,cf.first.start+24,'consistency',cf.first.display),{class:'ws-btn-sm'})
+              el('div',{class:'tools'},
+                button('Erste Fundstelle',()=>jumpTo(cf.first.start,cf.first.start+24,'consistency',cf.first.display),{class:'ws-btn-sm'}),
+                button('Zweite Fundstelle',()=>jumpTo(cf.second.start,cf.second.start+24,'consistency',cf.second.display),{class:'ws-btn-sm'}))
             ))
           );
         }else{
@@ -2956,20 +3059,25 @@ export function installShell(ctx){
         );
       }else if(curTab==='redthread'){
         const rt=qaData.redThread;
-        body.append(el('p',{class:'muted',text:`Abdeckungsgrad (Forschungsfrage/Ziel → Methode → Ergebnis → Fazit): ${rt.coveragePercent}%`}));
-        if(!rt.items.length){
-          body.append(el('p',{class:'muted',text:'Noch keine expliziten Forschungsfragen (RQ1, „we investigate…“, „wir untersuchen…“, Fragezeichen) in Abstract oder Einleitung erkannt.'}));
-        }else{
-          const tbl=el('table',{class:'ws-cost-table'},
-            el('thead',{},el('tr',{},el('th',{text:'Forschungsfrage / Ziel'}),el('th',{text:'Methode'}),el('th',{text:'Ergebnis'}),el('th',{text:'Fazit'}))),
-            el('tbody',{},...rt.items.map(it=>el('tr',{},
-              el('td',{},el('strong',{text:it.id+': '}),cleanDisplay(it.text)),
-              el('td',{text:it.methods.covered?'✓ Abgedeckt':'✕ Fehlt',class:it.methods.covered?'ws-state-ok':'ws-state-warn'}),
-              el('td',{text:it.results.covered?'✓ Abgedeckt':'✕ Fehlt',class:it.results.covered?'ws-state-ok':'ws-state-warn'}),
-              el('td',{text:it.conclusion.covered?'✓ Abgedeckt':'✕ Fehlt',class:it.conclusion.covered?'ws-state-ok':'ws-state-warn'})
-            )))
-          );
-          body.append(tbl);
+        body.append(el('p',{class:'muted',text:'Die Stichwortsuche liefert mögliche Fundstellen. Prüfe für jedes Ziel, welche Methode es untersucht, welches Ergebnis es beantwortet und was daraus folgt.'}));
+        if(!rt.items.length)body.append(el('p',{text:'Formuliere in Abstract oder Einleitung eine explizite Forschungsfrage oder ein überprüfbares Ziel.'}));
+        const stages=[
+          ['methods','Methode','Erkläre, mit welchen Daten und welchem Verfahren du die Frage beantwortest.'],
+          ['results','Ergebnis','Benenne das Ergebnis, das die Forschungsfrage beantwortet.'],
+          ['conclusion','Fazit','Verknüpfe die Schlussfolgerung mit dem Ergebnis und nenne ihre Grenzen.'],
+        ];
+        for(const item of rt.items){
+          body.append(el('article',{class:'ws-qa-card'},
+            el('h4',{text:cleanDisplay(item.text)}),
+            ...stages.map(([key,label,advice])=>{
+              const finding=item[key];
+              return el('div',{class:'ws-pf-item'},
+                el('div',{},el('strong',{text:label+(finding.covered?' · Mögliche Fundstelle':' · Verbindung prüfen')}),
+                  el('div',{class:'muted',text:finding.excerpt?cleanDisplay(finding.excerpt):advice})),
+                finding.section?button('Abschnitt öffnen',()=>jumpTo(finding.start,finding.start+1,'consistency',finding.excerpt),{class:'ws-btn-sm'}):null
+              );
+            })
+          ));
         }
       }else if(curTab==='deep'){
         const activeModelLabel=window.manuscriptAiModel?.getLabel?.()||'Zentrales KI-Modell';
@@ -2982,13 +3090,14 @@ export function installShell(ctx){
               text:editor.value,
               strictness,
               model:window.manuscriptAiModel?.get?.()||'',
+              profileKind:profile?.value?.kind||'Fachartikel',
             },'qa-deep-review');
-            const items=Array.isArray(res.findings)?res.findings:[];
+            const items=(Array.isArray(res.findings)?res.findings:[]).filter(f=>f.quote && (editor.value.includes(f.quote) || (Number.isInteger(f.start)&&f.start>=0&&f.end>f.start&&cleanDisplay(editor.value.slice(f.start,f.end)).includes(cleanDisplay(f.quote)))));
             outBox.replaceChildren();
-            const cleanNotes=cleanText(res.notes);
+            const cleanNotes=cleanDisplay(res.notes);
             if(cleanNotes){
               outBox.append(el('div',{class:'ws-qa-card'},
-                el('strong',{text:`KI-Prüfbefunde${res.model?` (${res.model})`:''}`}),
+                el('strong',{text:res.model?`Modell: ${res.model}`:'Status der KI-Prüfung'}),
                 el('p',{style:'white-space:pre-wrap;margin-top:6px',text:cleanNotes})
               ));
             }
@@ -2998,12 +3107,15 @@ export function installShell(ctx){
                 const detailStr=cleanDisplay(f.detail);
                 const quoteStr=cleanDisplay(f.quote);
                 if(!titleStr&&!detailStr)continue;
+                const key=JSON.stringify(['deep',f.quote,f.category]);if(decisions[key]==='hidden')continue;
+                const markDecision=async(value,ev)=>{const target=ev.currentTarget;try{const next={...decisions,[key]:value};await qualityStore.save(next);decisions=next;const card=target.closest('.ws-qa-card');if(value==='hidden')card.remove();else target.textContent='Bestätigt';}catch(e){hint(e.message);}};
                 outBox.append(el('div',{class:'ws-qa-card'},
-                  el('strong',{text:`[${cleanText(f.category)||'Hinweis'}] ${titleStr}`}),
+                  el('strong',{text:titleStr}),button(decisions[key]==='confirmed'?'Bestätigt':'Bestätigen',e=>markDecision('confirmed',e)),button('Ausblenden',e=>markDecision('hidden',e)),
+                  el('div',{class:'muted',text:cleanDisplay(f.category)||'Hinweis'}),
                   quoteStr?el('div',{class:'ws-qa-excerpt',style:'margin:6px 0;font-size:12px',text:`„${quoteStr}“` }):null,
                   detailStr?el('p',{text:detailStr}):null,
                   cleanText(f.recommendation)?el('p',{class:'muted',text:'Empfehlung: '+cleanText(f.recommendation)}):null,
-                  (f.start||quoteStr)?el('div',{class:'tools',style:'margin-top:6px'},
+                  (Number.isInteger(f.start)&&f.start>=0&&f.end>f.start)?el('div',{class:'tools',style:'margin-top:6px'},
                     button('Im Text zeigen',()=>jumpTo(Number(f.start)||0,Number(f.end)||((Number(f.start)||0)+35),'consistency',cleanText(f.quote||f.title)),{class:'ws-btn-sm'})
                   ):null
                 ));
@@ -3165,6 +3277,9 @@ export function installShell(ctx){
         el('span',{class:'muted',text:[hit.authors,hit.year,hit.journal||hit.publisher].filter(Boolean).join(' · ')})),
       el('div',{class:'lit-pdf-actions'},
         citeBtn,
+        button('Zur Leseliste',()=>{
+          try{readingList.add({...hit,pdfUrl});}catch(error){hint(error.message);}
+        }),
         el('a',{class:'lit-link',href:pdfUrl,target:'_blank',rel:'noopener noreferrer',text:'PDF im Tab öffnen ↗'}),
         hit.url&&hit.url!==pdfUrl?el('a',{class:'lit-link',href:hit.url,target:'_blank',rel:'noopener noreferrer',text:'Verlagsseite ↗'}):null,
         button('Schließen',()=>dlg.close())));
@@ -3176,6 +3291,281 @@ export function installShell(ctx){
     document.body.append(dlg);
     dlg.showModal();
   }
+
+  const addHitToBib=async(hit)=>{
+    const saved=await post('/references/add',{
+      type:hit.type,
+      title:hit.title,
+      authors:hit.authors,
+      year:hit.year,
+      journal:hit.journal,
+      publisher:hit.publisher,
+      source:hit.source,
+      doi:hit.doi,
+      url:hit.url,
+    },'add-to-bib');
+    if(saved?.key){
+      if(!globalThis.manuscriptCitations)globalThis.manuscriptCitations={};
+      globalThis.manuscriptCitations[saved.key]={title:hit.title,creator:hit.authors,date:hit.year,venue:hit.journal||hit.publisher||hit.source};
+    }
+    return saved;
+  };
+
+  const readingList=createReadingList({
+    el,button,hint,projectId:ctx.projectId,openSearch:()=>openLiterature(),
+    getAnchor:()=>wordMode()?shared.currentSelection?.():{source:editor.value,end:editor.selectionEnd},
+    onCite:async(item,page,anchor)=>{
+      if(!anchor||anchor.source!==editor.value||!Number.isInteger(anchor.end)){
+        throw Error('Setze im Manuskript zuerst den Cursor an die gewünschte Zitierstelle.');
+      }
+      const key=item.bibkey||(await addHitToBib(item))?.key;
+      if(!key||!/^[^\s{},\\]+$/.test(key))throw Error('Kein gültiger Zitierschlüssel für diese Quelle.');
+      if(anchor.source!==editor.value)throw Error('Der Text hat sich geändert. Öffne die Leseliste erneut an der gewünschten Stelle.');
+      readingList.rememberCitation(item.id,key);
+      const note=page?`[S. ${page}]`:'';
+      const text=` \\cite${note}{${key}}`;
+      const inserted=await setSource(editor.value.slice(0,anchor.end)+text+editor.value.slice(anchor.end),anchor.end+text.length);
+      if(!inserted)throw Error('Das Zitat konnte hier nicht eingefügt werden.');
+      hint('Zitat an der Cursorstelle eingefügt.');
+    },
+    onAsk:(item,mark)=>{
+      side.show('chat');
+      const box=$('#ai-chat-text');
+      if(!box)return;
+      const context=$('#ai-context-mode');
+      if(context){context.value='chat_only';context.dispatchEvent(new Event('change'));}
+      box.value=mark?`Zu „${item.title}“ (S. ${mark.page}): „${mark.quote}“\n\nMeine Frage: `:`Zur Quelle „${item.title}“${item.doi?' (DOI: '+item.doi+')':''}: `;
+      box.focus();
+    },
+    onInsertText:async(snippet,anchor)=>{
+      if(!anchor||anchor.source!==editor.value||!Number.isInteger(anchor.end)){
+        throw Error('Setze im Manuskript zuerst den Cursor an die gewünschte Schreibstelle.');
+      }
+      const inserted=await setSource(editor.value.slice(0,anchor.end)+snippet+editor.value.slice(anchor.end),anchor.end+snippet.length);
+      if(!inserted)throw Error('Der Entwurf konnte hier nicht eingefügt werden.');
+      hint('Textentwurf an der Cursorstelle eingefügt.');
+    },
+  });
+
+  function openGroundedEvidenceDialog(seedSource=null){
+    document.getElementById('grounded-evidence-dialog')?.remove();
+    const anchor=wordMode()?shared.currentSelection?.():{source:editor.value,start:editor.selectionStart,end:editor.selectionEnd};
+    const dialog=el('dialog',{id:'grounded-evidence-dialog','aria-labelledby':'grounded-evidence-title',style:'width:min(960px,94vw);max-height:88vh'});
+    const status=el('p',{class:'muted',role:'status'});
+    let activeTab=seedSource?'similar':'grounded';
+
+    const insertAtAnchor=async(text)=>{
+      if(!anchor||anchor.source!==editor.value||!Number.isInteger(anchor.end)){
+        status.textContent='Setze zuerst den Cursor im Manuskript an die gewünschte Stelle.';
+        return false;
+      }
+      const ok=await setSource(editor.value.slice(0,anchor.end)+text+editor.value.slice(anchor.end),anchor.end+text.length);
+      if(!ok){status.textContent='Text konnte an dieser Stelle nicht eingefügt werden.';return false;}
+      dialog.close();
+      hint('Belegte Stelle ins Manuskript übernommen.');
+      return true;
+    };
+
+    const citeSourceAtAnchor=async(src,page=0)=>{
+      if(!anchor||anchor.source!==editor.value||!Number.isInteger(anchor.end)){
+        status.textContent='Setze zuerst den Cursor im Manuskript an die gewünschte Zitierstelle.';
+        return;
+      }
+      try{
+        const key=src.bibkey||(await addHitToBib(src))?.key;
+        if(!key)throw Error('Kein gültiger Zitierschlüssel verfügbar.');
+        if(src.id)readingList.rememberCitation(src.id,key);
+        const note=page?`[S. ${page}]`:'';
+        await insertAtAnchor(` \\cite${note}{${key}}`);
+      }catch(err){status.textContent=err.message;}
+    };
+
+    const tabBar=el('div',{class:'tools',role:'tablist'});
+    const tabGrounded=button('Belegte Antworten beim Schreiben',()=>{activeTab='grounded';renderBody();},{role:'tab',id:'ge-tab-grounded'});
+    const tabSimilar=button('Ähnliche Arbeiten & Beziehungen',()=>{activeTab='similar';renderBody();},{role:'tab',id:'ge-tab-similar'});
+    tabBar.append(tabGrounded,tabSimilar);
+    const body=el('div',{style:'display:grid;gap:12px;margin-top:10px'});
+
+    // --- Tab 1: Grounded Answer (Consensus + Jenni AI style) ---
+    const selectedText=String(getSelection()||'').replace(/\s+/g,' ').trim();
+    const questionInput=el('textarea',{id:'ge-question-input',rows:'2',placeholder:'Behauptung, Forschungsfrage oder Schreibstelle aus dem Manuskript …',value:selectedText.slice(0,320)});
+    const groundedOut=el('div',{id:'ge-grounded-results',style:'display:grid;gap:10px'});
+
+    const runGroundedAnswer=async()=>{
+      const qText=questionInput.value.trim();
+      if(qText.length<3){status.textContent='Bitte eine Frage oder Textstelle eingeben.';return;}
+      status.textContent='Passende Passagen und Seitenangaben aus der Leseliste werden ausgewertet …';
+      groundedOut.replaceChildren();
+      try{
+        const sources=readingList.items();
+        const data=await post('/literature/grounded-answer',{question:qText,sources},'grounded-answer');
+        status.textContent=data.coverage?.statusLabel||'';
+        const synthCard=el('article',{class:'reading-mark-card'},
+          el('strong',{text:'Belegte Synthese aus deiner Leseliste'}),
+          el('p',{text:data.synthesis}),
+          data.draftSentence?el('blockquote',{text:data.draftSentence}):null,
+          data.draftSentence?el('div',{class:'tools'},
+            button('Belegten Satz ins Manuskript',async()=>{
+              // Ensure bib entries exist for top cited sources before inserting draft sentence
+              let draft=data.draftSentence;
+              for(const ev of (data.evidence||[]).slice(0,2)){
+                if(!ev.hasBibkey){
+                  try{
+                    const saved=await addHitToBib(ev);
+                    if(saved?.key){
+                      if(ev.sourceId)readingList.rememberCitation(ev.sourceId,saved.key);
+                      draft=draft.replaceAll(`{${ev.bibkey}}`,`{${saved.key}}`);
+                    }
+                  }catch{}
+                }
+              }
+              await insertAtAnchor(' '+draft);
+            },{class:'primary',id:'ge-insert-draft-btn'}),
+            button('In KI-Chat übernehmen',()=>{
+              dialog.close();
+              side.show('chat');
+              const box=$('#ai-chat-text');
+              if(box){box.value=`Formuliere diese belegte Aussage flüssig für mein Manuskript aus (behalte alle Zitate und Seitenzahlen bei):\n\n${data.draftSentence}\n\nFundstellen:\n${data.synthesis}`;box.focus();}
+            })):null);
+        groundedOut.append(synthCard);
+
+        for(const ev of data.evidence||[]){
+          const meta=[ev.authors,ev.year,ev.journal,ev.evidenceLabel].filter(Boolean).join(' · ');
+          groundedOut.append(el('article',{class:'reading-mark-card'},
+            el('strong',{text:ev.title}),
+            el('p',{class:'muted',text:meta}),
+            el('blockquote',{text:ev.quote}),
+            ev.note?el('p',{class:'muted',text:'Notiz: '+ev.note}):null,
+            el('div',{class:'tools'},
+              button(`Zitat einfügen (${ev.citeCommand})`,()=>void citeSourceAtAnchor(ev,ev.page)),
+              button(ev.page?`Fundstelle öffnen (S. ${ev.page})`:'In Leseliste öffnen',()=>{dialog.close();readingList.open(ev.sourceId,ev.page||0);})))
+          );
+        }
+      }catch(err){status.textContent=err.message;}
+    };
+
+    // --- Tab 2: Similar Works & Relation Explorer (ResearchRabbit style) ---
+    const savedItems=readingList.items();
+    const seedSelect=el('select',{id:'ge-seed-select','aria-label':'Ausgangsquelle wählen'},
+      new Option('Quelle aus Leseliste wählen …',''),
+      ...savedItems.map(s=>new Option(`${s.title.slice(0,62)}${s.year?' ('+s.year+')':''}`,s.id)));
+    const seedInput=el('input',{id:'ge-seed-input',type:'search',placeholder:'Oder DOI / Titel einer Arbeit eingeben …',value:seedSource?(seedSource.doi||seedSource.title||''):''});
+    const peerSelect=el('select',{id:'ge-peer-select','aria-label':'Zweite Quelle zum Vergleichen'},
+      new Option('Mit zweiter Quelle aus Leseliste vergleichen …',''),
+      ...savedItems.map(s=>new Option(`${s.title.slice(0,55)}${s.year?' ('+s.year+')':''}`,s.id)));
+    const explainOut=el('div',{id:'ge-explain-out'});
+    const similarOut=el('div',{id:'ge-similar-out',style:'display:grid;gap:10px'});
+    let currentSeed=seedSource||savedItems[0]||null;
+    if(currentSeed&&savedItems.some(s=>s.id===currentSeed.id))seedSelect.value=currentSeed.id;
+
+    const runExplain=async(srcA,srcB)=>{
+      if(!srcA||!srcB){status.textContent='Bitte zwei Quellen für die Beziehungserklärung auswählen.';return;}
+      explainOut.replaceChildren(el('p',{class:'muted',text:'Beziehung zwischen beiden Quellen wird analysiert …'}));
+      try{
+        const info=await post('/literature/explain-relation',{sourceA:srcA,sourceB:srcB},'explain-relation');
+        explainOut.replaceChildren(el('article',{class:'reading-mark-card'},
+          el('strong',{text:info.relationLabel}),
+          el('p',{class:'muted',text:`${srcA.title} ↔ ${srcB.title}`}),
+          el('p',{text:info.summary}),
+          el('p',{class:'muted',text:info.chronologicalNote}),
+          info.sharedConcepts?.length?el('p',{class:'muted',text:'Gemeinsame Konzepte: '+info.sharedConcepts.join(' · ')}):null,
+          el('blockquote',{text:info.writingSuggestion}),
+          el('div',{class:'tools'},
+            button('Übergangssatz ins Manuskript',()=>void insertAtAnchor(' '+info.writingSuggestion),{class:'primary'}),
+            button('Beide in Leseliste sichern',()=>{
+              try{readingList.add(srcA);}catch{}
+              try{readingList.add(srcB);}catch{}
+            }))));
+      }catch(err){explainOut.replaceChildren(el('p',{class:'muted',text:err.message}));}
+    };
+
+    const runSimilar=async()=>{
+      const picked=savedItems.find(s=>s.id===seedSelect.value);
+      const raw=seedInput.value.trim();
+      const isDoi=/^(?:https?:\/\/(?:dx\.)?doi\.org\/)?10\.\d{4,9}\/\S+$/i.test(raw);
+      const active=picked||currentSeed||(raw?{title:isDoi?'':raw,doi:isDoi?raw:''}:null);
+      if(!active||(!active.doi&&!active.title)){status.textContent='Bitte eine Quelle aus der Leseliste wählen oder DOI/Titel eingeben.';return;}
+      currentSeed=active;
+      status.textContent='Ähnliche Arbeiten und Zitationsbeziehungen werden geladen …';
+      similarOut.replaceChildren();
+      try{
+        const params=new URLSearchParams();
+        if(active.doi)params.set('doi',active.doi);
+        if(active.title)params.set('title',active.title);
+        const groups=await get('/literature/related?'+params);
+        const total=(Array.isArray(groups)?groups:[]).reduce((s,g)=>s+(g.works?.length||0),0);
+        status.textContent=`${total} verknüpfte Arbeiten geladen.`;
+        for(const g of Array.isArray(groups)?groups:[]){
+          const sec=el('section',{style:'display:grid;gap:6px'},
+            el('h4',{text:`${g.relationship} (${g.works?.length||0})${g.source?' · '+g.source:''}`}));
+          if(g.error)sec.append(el('p',{class:'muted',text:g.error}));
+          for(const w of g.works||[]){
+            const meta=[w.authors,w.year,w.journal,w.cited_by_count?`${w.cited_by_count} Zit.`:''].filter(Boolean).join(' · ');
+            sec.append(el('article',{class:'reading-mark-card'},
+              w.url?el('a',{href:w.url,target:'_blank',rel:'noopener noreferrer',text:w.title}):el('strong',{text:w.title}),
+              meta?el('p',{class:'muted',text:meta}):null,
+              el('div',{class:'tools'},
+                button('Zur Leseliste',()=>{try{readingList.add(w);}catch(e){status.textContent=e.message;}}),
+                button('Direkt zitieren',()=>void citeSourceAtAnchor(w,0)),
+                button('Beziehung erklären',()=>void runExplain(active,w)))));
+          }
+          similarOut.append(sec);
+        }
+      }catch(err){status.textContent=err.message;}
+    };
+
+    const renderBody=()=>{
+      tabGrounded.setAttribute('aria-selected',String(activeTab==='grounded'));
+      tabSimilar.setAttribute('aria-selected',String(activeTab==='similar'));
+      tabGrounded.classList.toggle('primary',activeTab==='grounded');
+      tabSimilar.classList.toggle('primary',activeTab==='similar');
+      body.replaceChildren();
+      if(activeTab==='grounded'){
+        body.append(
+          el('p',{class:'muted',text:'Verknüpft Aussagen beim Schreiben direkt mit deinen PDF-Markierungen (inkl. Seitenzahl), Lesenotizen und Abstracts aus der Leseliste.'}),
+          questionInput,
+          el('div',{class:'tools'},
+            button('Belegte Fundstellen finden',()=>void runGroundedAnswer(),{class:'primary',id:'ge-run-grounded-btn'}),
+            button('Leseliste öffnen',()=>{dialog.close();readingList.open();}),
+            button('Literatur suchen',()=>{dialog.close();openLiterature(questionInput.value.trim());})),
+          groundedOut);
+      }else{
+        body.append(
+          el('p',{class:'muted',text:'Erkunde Zitationsbeziehungen (Thematisch verwandt, Zitiert von, Referenzen) und lass dir die fachliche Verbindung zwischen zwei Quellen erklären.'}),
+          el('div',{class:'grid2'},seedSelect,seedInput),
+          el('div',{class:'tools'},
+            button('Ähnliche Arbeiten laden',()=>void runSimilar(),{class:'primary',id:'ge-run-similar-btn'}),
+            peerSelect,
+            button('Beziehung vergleichen',()=>{
+              const srcA=savedItems.find(s=>s.id===seedSelect.value)||currentSeed;
+              const srcB=savedItems.find(s=>s.id===peerSelect.value);
+              void runExplain(srcA,srcB);
+            },{id:'ge-run-explain-btn'})),
+          explainOut,
+          similarOut);
+      }
+    };
+
+    dialog.append(
+      el('header',{class:'reading-list-header'},
+        el('h2',{id:'grounded-evidence-title',text:'Ähnliche Arbeiten & Belege beim Schreiben'}),
+        button('Schließen',()=>dialog.close())),
+      tabBar,
+      status,
+      body);
+    dialog.addEventListener('close',()=>dialog.remove());
+    document.body.append(dialog);
+    dialog.showModal();
+    renderBody();
+    if(seedSource)void runSimilar();
+    else if(selectedText.length>=6 && savedItems.length)void runGroundedAnswer();
+  }
+
+  const reviewData=installReviewData({el,button,projectId:ctx.projectId,readingList});
+  const openGraphic=installGraphics({el,button,projectId:ctx.projectId,editor,setSource,post});
+  const planning=installPlanning({el,button,hint,editor,shared,setSource,projectId:ctx.projectId,readingList,addHitToBib});
+  window.manuscriptAddToReadingList=source=>readingList.add(source);
+  window.manuscriptOpenGroundedEvidence=seed=>openGroundedEvidenceDialog(seed);
 
   function openLiterature(prefillQuery=''){
     document.getElementById('literature-dialog')?.remove();
@@ -3410,7 +3800,7 @@ export function installShell(ctx){
     const keysDrawer=el('details',{class:'lit-keys-drawer'},
       el('summary',{text:'Optionale Verlags-API-Schlüssel (Scopus/ScienceDirect, Springer, IEEE, OpenAlex) & Zotero'}),
       el('div',{class:'lit-keys-grid'},
-        el('p',{class:'muted',style:'margin:0;font-size:11.5px',text:'10 Datenbanken (OpenAlex, Crossref, Semantic Scholar, DBLP, Europe PMC, DOAJ, arXiv, HAL, DOAB eBooks & Open Library) laufen dauerhaft kostenlos ohne API-Schlüssel — inklusive IEEE-, Elsevier-, Springer- & eBook-Metadaten. Für direkte Verlags-APIs (Scopus/ScienceDirect bietet keinen OAuth-Login, sondern einen kostenlosen Elsevier API-Key) kannst du hier Schlüssel hinterlegen:'}),
+        el('p',{class:'muted',style:'margin:0;font-size:11.5px',text:'Die Administration kann lizenzierte Schnittstellen für die integrierte Suche einrichten. Die Anmeldung zum Lesen beim Verlag erfolgt separat.'}),
         el('div',{class:'key-row'},scopusKeyIn,elsevierInstIn,button('Elsevier speichern',async()=>{
           try{
             if(scopusKeyIn.value.trim())await post('/svc/key',{name:'scopus',value:scopusKeyIn.value});
@@ -3485,25 +3875,6 @@ export function installShell(ctx){
       return true;
     };
 
-    const addHitToBib=async(hit)=>{
-      const saved=await post('/references/add',{
-        type:hit.type,
-        title:hit.title,
-        authors:hit.authors,
-        year:hit.year,
-        journal:hit.journal,
-        publisher:hit.publisher,
-        source:hit.source,
-        doi:hit.doi,
-        url:hit.url,
-      },'add-to-bib');
-      if(saved?.key){
-        if(!globalThis.manuscriptCitations)globalThis.manuscriptCitations={};
-        globalThis.manuscriptCitations[saved.key]={title:hit.title,creator:hit.authors,date:hit.year,venue:hit.journal||hit.publisher||hit.source};
-      }
-      return saved;
-    };
-
     const citeHitDirectly=async(hit)=>{
       try{
         const saved=await addHitToBib(hit);
@@ -3562,10 +3933,7 @@ export function installShell(ctx){
     };
 
     const paintDbBar=()=>{
-      const visibleDefs=DB_DEFS.filter(d=>{
-        if(!d.free)return dbInfoMap[d.id]?.configured||(dbInfoMap[d.id]?.count||0)>0;
-        return true;
-      });
+      const visibleDefs=DB_DEFS;
       const allActive=visibleDefs.every(d=>activeDbs.has(d.id));
       const allBtn=button('Alle DBs'+(allHits.length?' ('+allHits.length+')':''),()=>{
         activeDbs=new Set(visibleDefs.map(d=>d.id));
@@ -3573,17 +3941,11 @@ export function installShell(ctx){
       },{'aria-pressed':String(allActive),class:'lit-db-btn'});
       const btns=visibleDefs.map(d=>{
         const info=dbInfoMap[d.id]||{count:0,total:0,status:'ok',note:''};
-        const cnt=allHits.filter(h=>(h.database||'crossref')===d.id).length;
+        const cnt=allHits.filter(h=>(h.databases||[h.database]).includes(d.id)).length;
         const pressed=activeDbs.has(d.id);
         const suffix=info.status==='rate_limited'?' (Limit)':allHits.length?' ('+cnt+')':'';
         const tip=info.note||(info.total?d.label+': '+fmtNum(info.total)+' Treffer insgesamt in der Datenbank':(d.free?d.label+' (kostenlos, ohne Key)':d.label));
         return button(d.label+suffix,()=>{
-          if(info.status==='rate_limited'&&!cnt){
-            keysDrawer.open=true;
-            openAlexKeyIn.focus();
-            hint(info.note||'Für OpenAlex bitte optional einen kostenlosen API-Key eintragen.');
-            return;
-          }
           if(allActive){
             activeDbs=new Set([d.id]);
           }else if(activeDbs.has(d.id)){
@@ -3595,7 +3957,11 @@ export function installShell(ctx){
           paintDbBar();paintHits();
         },{'aria-pressed':String(pressed),class:'lit-db-btn','data-db':d.id,title:tip});
       });
-      dbBar.replaceChildren(allBtn,...btns);
+      const states={ok:'Abgefragt',missing_key:'Institutions-API nicht eingerichtet',login:'Anmeldung erforderlich',forbidden:'Zugriff verweigert',rate_limited:'Anfragelimit erreicht',skipped:'Durch Verlagsfilter ausgelassen',error:'Technischer Fehler'};
+      dbBar.replaceChildren(allBtn,...btns,el('ul',{class:'lit-db-status'},...visibleDefs.map(d=>{
+        const info=dbInfoMap[d.id];
+        return el('li',{text:d.label+' · '+(info ? (states[info.status]||info.status)+(info.queried?' · '+info.count+' Treffer':'') : 'Noch keine Suche')});
+      })));
     };
 
     const paintHits=()=>{
@@ -3610,7 +3976,7 @@ export function installShell(ctx){
       const oaOnly=oaOnlyChk.checked;
 
       let filtered=allHits.filter(hit=>{
-        if(!activeDbs.has(hit.database||'crossref'))return false;
+        if(!(hit.databases||[hit.database||'crossref']).some(db=>activeDbs.has(db)))return false;
         if(pubFilter&&hit.publisher!==pubFilter)return false;
         if(journalFilter&&hit.journal!==journalFilter)return false;
         if(typeFilter&&hit.type!==typeFilter)return false;
@@ -3656,7 +4022,7 @@ export function installShell(ctx){
           :null;
         const titleRow=el('div',{class:'lit-title-row'},titleEl,el('span',{class:'lit-title-badges'},...(qBadge?[qBadge]:[]),el('span',{class:'lit-db-meta',text:sourceNote})));
 
-        const metaParts=[];
+        const metaParts=[hit.pdfUrl?'PDF-Link vorhanden':hit.abstract?'Abstract verfügbar':'Metadaten'];
         if(hit.authors)metaParts.push(hit.authors);
         if(hit.year)metaParts.push(String(hit.year));
         if(hit.journal)metaParts.push(hit.journal);
@@ -3667,7 +4033,7 @@ export function installShell(ctx){
         const metaRow=el('div',{class:'lit-meta-line'});
         metaRow.append(document.createTextNode(metaParts.join(' · ')));
         if(hit.doi){
-          metaRow.append(document.createTextNode(' · '),el('a',{class:'lit-doi-link',href:'https://doi.org/'+encodeURIComponent(hit.doi),target:'_blank',rel:'noopener noreferrer',text:'DOI: '+hit.doi}));
+          metaRow.append(document.createTextNode(' · '),el('a',{class:'lit-doi-link',href:'https://doi.org/'+hit.doi.split('/').map(encodeURIComponent).join('/'),target:'_blank',rel:'noopener noreferrer',text:'DOI: '+hit.doi}));
         }
 
         const abstractEl=hit.abstract
@@ -3675,6 +4041,11 @@ export function installShell(ctx){
           :null;
 
         const tools=el('div',{class:'tools'});
+        const landing=hit.doi?'https://doi.org/'+hit.doi:hit.url;
+        if(/^https?:\/\//i.test(landing||'')){
+          const via=campusType.value==='univie'?'https://uaccess.univie.ac.at/login?'+new URLSearchParams({url:landing}):landing;
+          tools.append(el('a',{href:via,target:'_blank',rel:'noopener noreferrer',text:campusType.value==='univie'?'Mit u:access öffnen':campusType.value==='tuwien'?'Artikel über Campus/VPN öffnen':'Institutionellen Zugang beim Artikel öffnen'}));
+        }
         const citeBtn=button('Direkt zitieren',async()=>{
           citeBtn.disabled=true;
           const key=await citeHitDirectly(hit);
@@ -3703,7 +4074,12 @@ export function installShell(ctx){
           }catch(error){zoteroBtn.disabled=false;hint(error.message);}
         });
 
-        tools.append(citeBtn,bibBtn,zoteroBtn);
+        tools.append(citeBtn,bibBtn,zoteroBtn,button('Zur Leseliste',()=>{
+          try{readingList.add(hit);}catch(error){hint(error.message);}
+        }),button('Ähnliche Arbeiten',()=>{
+          dialog.close();
+          openGroundedEvidenceDialog(hit);
+        },{title:'Zitationsbeziehungen und ähnliche Arbeiten zu diesem Treffer erkunden'}));
 
         if(hit.pdfUrl){
           tools.append(button('PDF ansehen',()=>openLiteraturePdfViewer(hit,hit.pdfUrl,()=>citeHitDirectly(hit)),{class:'lit-pdf-btn',title:'Verfügbares Open-Access-PDF direkt im Editor öffnen'}));
@@ -3778,8 +4154,10 @@ export function installShell(ctx){
     loadMoreWrap.append(loadMoreBtn,el('span',{class:'muted',style:'margin-left:10px;font-size:11.5px',text:'Seite:'}),jumpPageIn,jumpPageBtn);
 
     async function run(page=1,append=false){
+      showLiteratureTab(0);
+      const token=++searchVersion;
       const term=query.value.trim();
-      const useAdv=advModeActive&&advDrawer.open;
+      const useAdv=advModeActive;
       const citationPayload=Object.fromEntries(Object.entries(citFields).map(([k,inp])=>[k,inp.value.trim()]));
       const hasAdvInput=useAdv&&(
         (activeAdvTab==='advanced'&&advClauses.some(c=>c.term.trim().length>=2))||
@@ -3817,6 +4195,7 @@ export function installShell(ctx){
           commandQuery:useAdv&&activeAdvTab==='command'?cmdInput.value.trim():undefined,
           citation:useAdv&&activeAdvTab==='citation'?citationPayload:undefined,
         },'search-literature');
+        if(token!==searchVersion)return;
         paintQuickLinks(lastTerm,data.links);
         const incoming=Array.isArray(data.hits)?data.hits:[];
         if(append){
@@ -3837,7 +4216,7 @@ export function installShell(ctx){
         dbInfoMap={};
         for(const d of data.databases||[])dbInfoMap[d.id]=d;
         // If a publisher filter is active or none of the returned hits match the current DB subset, restore all DBs so hits stay visible
-        if(allHits.length && !allHits.some(h=>activeDbs.has(h.database||'crossref'))){
+        if(allHits.length && !allHits.some(h=>(h.databases||[h.database||'crossref']).some(db=>activeDbs.has(db)))){
           activeDbs=new Set(DB_DEFS.map(d=>d.id));
         }
         rebuildFacetSelects();
@@ -3849,6 +4228,7 @@ export function installShell(ctx){
         jumpPageIn.value=String(Math.min(50,currentPage+1));
         loadMoreBtn.textContent=`Weitere 100 Treffer laden (Seite ${currentPage+1}${totalAvailable>allHits.length?' · '+fmtNum(totalAvailable)+' gesamt':''})`;
       }catch(error){
+        if(token!==searchVersion)return;
         loadMoreBtn.disabled=false;
         loadMoreBtn.textContent='Weitere 100 Treffer laden';
         summaryBar.textContent='';
@@ -3912,20 +4292,47 @@ export function installShell(ctx){
     paintDbBar();
     paintPubQuickBar();
     paintQuickLinks(query.value.trim());
-    dialog.append(
-      el('div',{class:'panel-head lit-search-head'},query,sortSel,aiQueryBtn,button('Suchen',()=>{advModeActive=false;run(1,false);},{class:'primary'})),
-      advDrawer,
-      dbBar,
-      pubQuickBar,
-      filterBar,
-      linksBar,
-      keysDrawer,
-      summaryBar,
-      list,
-      loadMoreWrap,
+    let searchVersion=0;
+    const searchHead=el('div',{class:'panel-head lit-search-head'},query,sortSel,aiQueryBtn,button('Suchen',()=>{advModeActive=false;run(1,false);},{class:'primary'}));
+    const campusType=el('select',{'aria-label':'Hochschulzugang'},new Option('Verlagsportal','publisher'),new Option('Universität Wien · u:access','univie'),new Option('TU Wien · Campus/VPN','tuwien'),new Option('OpenAthens · Hochschule auswählen','athens'));
+    campusType.value=localStorage.getItem('editor.campus.access')||'publisher';
+    const campusPages={univie:'https://bibliothek.univie.ac.at/u-access-verbindung.html',tuwien:'https://www.tuwien.at/bibliothek/recherchieren-und-ausleihen/online-zugreifen',athens:'https://my.openathens.net'};
+    const campusLogin=el('a',{target:'_blank',rel:'noopener noreferrer'});
+    const setCampus=()=>{localStorage.setItem('editor.campus.access',campusType.value);
+      campusLogin.href=campusPages[campusType.value]||provider.value;campusLogin.textContent=campusType.value==='athens'?'Bei OpenAthens anmelden':campusType.value==='publisher'?'Institutionellen Zugang beim Verlag öffnen':'Offiziellen Bibliothekszugang öffnen';};
+    const institution=el('input',{type:'search','aria-label':'Hochschule suchen',placeholder:'Name der Hochschule'});
+    const sites=el('div',{role:'status'}), provider=el('select',{'aria-label':'Verlag'},...Object.entries({Springer:'https://link.springer.com',ScienceDirect:'https://www.sciencedirect.com',IEEE:'https://ieeexplore.ieee.org',Wiley:'https://onlinelibrary.wiley.com'}).map(([label,url])=>new Option(label,url)));
+    const outbound=(title,url)=>el('a',{href:url,target:'_blank',rel:'noopener noreferrer',text:title});
+    const publisherPage=outbound('Verlagsportal öffnen',provider.value);
+    provider.onchange=()=>{publisherPage.href=provider.value;setCampus();};
+    campusType.onchange=()=>{setCampus();paintHits();};setCampus();
+    const campus=el('section',{},el('h3',{text:'Über Hochschule anmelden'}),el('div',{class:'tools'},campusType,campusLogin),
+      el('p',{text:'Öffne die Website deiner Hochschule oder den Artikel beim Verlag und wähle dort den institutionellen Zugang. Die Anmeldung und der Zugriff auf den Volltext erfolgen dort.'}),
+      el('div',{class:'tools'},institution,button('Hochschule finden',async()=>{
+        try{const response=await fetch('/svc/institutions?'+new URLSearchParams({q:institution.value}));const data=await response.json();
+          const options=(data.institutions||[]).filter(i=>/^https:\/\//.test(i.website));
+          sites.replaceChildren(...options.map(i=>el('p',{},outbound([i.name,i.city].filter(Boolean).join(' · '),i.website))));
+          if(!options.length)sites.textContent='Keine Hochschulwebsite gefunden. Der Zugang über das Verlagsportal ist ebenfalls möglich.';
+        }catch{sites.textContent='Das Hochschulverzeichnis ist derzeit nicht erreichbar.';}
+      })),sites,el('div',{class:'tools'},provider,publisherPage));
+    const saveReview=button('Geladene Treffer ins Review übernehmen',async()=>{
+      if(!allHits.length){hint('Zuerst eine Suche ausführen.');return;}saveReview.disabled=true;
+      try{hint(await reviewData.importHits(allHits,lastTerm,Object.values(dbInfoMap).filter(db=>db.queried).map(db=>db.label)));}catch(e){hint(e.message);}finally{saveReview.disabled=false;}
+    });
+    const panels=[el('section',{},searchHead,filterBar,summaryBar,list,loadMoreWrap,saveReview),
+      el('section',{},advTabsBar,advBody,pubQuickBar),
+      el('section',{},campus,el('h3',{text:'Datenbanken und Beiträge zur letzten Suche'}),dbBar,linksBar,keysDrawer)];
+    const tabs=['Suche & Treffer','Erweiterte Suche','Datenbanken & Zugang'].map((name,i)=>button(name,()=>showLiteratureTab(i),{role:'tab',id:'lit-tab-'+i,'aria-controls':'lit-panel-'+i}));
+    function showLiteratureTab(index){
+      tabs.forEach((tab,i)=>{tab.setAttribute('aria-selected',String(index===i));tab.tabIndex=index===i?0:-1;panels[i].hidden=index!==i;});
+    }
+    tabs.forEach((tab,i)=>{panels[i].id='lit-panel-'+i;panels[i].setAttribute('role','tabpanel');panels[i].setAttribute('aria-labelledby',tab.id);
+      tab.onkeydown=ev=>{const dest=({ArrowLeft:(i+2)%3,ArrowRight:(i+1)%3,Home:0,End:2})[ev.key];if(dest!==undefined){ev.preventDefault();showLiteratureTab(dest);tabs[dest].focus();}};});
+    dialog.append(el('div',{class:'work-tabs',role:'tablist','aria-label':'Literatursuche'},...tabs),...panels,
       el('div',{class:'actions'},button('Schließen',()=>dialog.close(),{class:'primary'})));
+    showLiteratureTab(0);
     query.addEventListener('input',()=>paintQuickLinks(query.value.trim()));
-    query.addEventListener('keydown',event=>{if(event.key==='Enter'){event.preventDefault();run(1,false);}});
+    query.addEventListener('keydown',event=>{if(event.key==='Enter'){event.preventDefault();advModeActive=false;run(1,false);}});
     document.body.append(dialog);
     dialog.addEventListener('close',()=>dialog.remove());
     dialog.showModal();
@@ -6629,7 +7036,7 @@ export function installShell(ctx){
       connCount.textContent=String(total);
       connDot.classList.toggle('on',total>0);
       connectionsTabBtn.classList.toggle('has-conn',total>0);
-      syncAiSidebarState();
+      updateStatusAiChip();
       return data;
     }catch{return null;}
   }

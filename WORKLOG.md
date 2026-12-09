@@ -1,6 +1,91 @@
 # Manuskript-Editor – Worklog
 
-Stand: 27.11.2026, 19:55. Dieses Protokoll reicht, um in einem neuen Chat nahtlos weiterzuarbeiten.
+## Übergabe am 9. Dezember 2026
+
+Der aktuelle Zwischenstand ergänzt die Einleitungsprüfung um profilabhängige Fragen, prüft Übergänge von Forschungslücke zu Forschungsfrage und verankert KI-Tiefenbefunde nur bei eindeutigem Originalzitat und konkreter Prüffrage. Die Rollen- und Freigabeprüfung für PDF-Markierungen lief erfolgreich gegen den lokalen Firestore-Emulator. Der Browserlauf bleibt auf Geräten mit vorhandenem Chromium wiederholbar.
+
+Arbeitsbranch `editor-roadmap-and-tex-fixes` im Repository `MuluundTreviin1130/Editor-new`. Die Aufgaben und Abnahmekriterien stehen in [TODO.md](TODO.md). Der folgende Einstieg bezieht sich auf den Node-Editor dieses Branches.
+
+### Auf einem anderen Rechner einsteigen
+
+Für einen neuen Checkout
+
+~~~sh
+git clone --branch editor-roadmap-and-tex-fixes https://github.com/MuluundTreviin1130/Editor-new.git
+cd Editor-new
+git log -3 --oneline
+~~~
+
+Für einen vorhandenen sauberen Checkout
+
+~~~sh
+git fetch origin
+git switch editor-roadmap-and-tex-fixes
+git pull --ff-only
+~~~
+
+Node 22 oder neuer und Bun für die eingecheckte Sperrdatei verwenden. `bun install --frozen-lockfile` installiert die Projektabhängigkeiten. `npm start` startet den Editor. Die Konsole zeigt die Adresse an. Ein neues, leeres Testprojekt eignet sich für Schreib- und Importversuche. Die Vorgaben zur persönlichen Windows-/MiKTeX-Installation stehen im historischen Protokoll weiter unten.
+
+### Implementierte Arbeitsabläufe und Einstiegspunkte
+
+| Bereich | Einstieg in der App | Zuständiger Code |
+| --- | --- | --- |
+| Navigation und Projektleiste | Neun Reiter von Planen bis Einreichen. Prüfen, Feedback bearbeiten und Ansicht sind eigene Bereiche. | [Menü](manuscript_shell.mjs), [Gestaltung](manuscript_shell.css) |
+| Schreiben und Planen | Planen → Material ordnen / Projektprofil. Prüfen → Stil überarbeiten zeigt Original, Vorschlag und mögliche Bedeutungsänderungen. | [Planung](manuscript_planning.mjs), [Textvergleich](manuscript_meaning.mjs) |
+| Recherche und PDF-Lesen | Recherchieren → Literatur suchen / Leseliste. Lokale PDFs und private Anmerkungen liegen im jeweiligen Browser. | [Leseliste](manuscript_reading_list.mjs), [Suchdienste](server/services.js) |
+| Systematisches Review | Suchtreffer bzw. Leseliste übernehmen, Screening und Evidenz bearbeiten, PRISMA und Bibliometrie öffnen. | [Review](manuscript_review_data.mjs) |
+| Abbildungen | Einfügen → Graphical Abstract. Beschriften, verbinden und in Journalbreite exportieren oder ins Manuskript einsetzen. | [Grafikeditor](manuscript_graphics.mjs) |
+| Wissenschaftliche Prüfung | Prüfen → Qualität & Konsistenz. Prüfliste, Einleitungsabsätze, Methodik, Belege und Zahlen. | [Manuskriptprüfung](server/manuscript_qa.js) |
+| Eigene Vorlagen | Layout → Eigene Vorlagen. ZIP/TEX/CLS, DOCX/DOTX und PDF. Der Testdialog vergleicht Vorlage und Ausgabe. | [Importdialog](manuscript_layout_import.mjs), [Office/PDF](server/document_layouts.js), [LaTeX](server/templates.js) |
+
+### Work-Log
+
+| Stand | Änderungen und Prüfergebnisse |
+| --- | --- |
+| 0c0f951 | Aufgabenorientierte Navigation, Materialkarten, Projektprofile und Bedeutungsvergleich. Fehler beim lokalen Umschreiben und der Browserwahl für den PDF-Export korrigiert. |
+| a0d2040 | Recherche-Reiter, Datenbankherkunft, PDF-Lesewerkzeuge und Bibliografiewarnungen. Im Browser den Reiterwechsel mit erhaltenem Suchbegriff geprüft. |
+| 76673eb | Review, Evidenztabelle, PRISMA, Bibliometrie, Grafikeditor und Qualitätsprüfung ergänzt. 90 von 90 bestehenden Tests bestanden. Im Browser einen Treffer eingeschlossen, die PRISMA-Anzahl und die Länderkarte geprüft, eine Grafik als PDF exportiert und ins Manuskript eingesetzt. Geprüfte Breiten 1440 und 390 Pixel. Die Review-Browserprüfung verwendete einen festen Suchtreffer. |
+| Vorlagen und Übergabe, 9. Dezember | Unter TeX Live 2026 durchliefen 42 Katalogvorlagen dasselbe Testdokument, 15 weitere Läufe verwendeten die MES-Testkopie. Alle 57 Läufe erzeugten ein lesbares PDF. Die 42 Referenzläufe prüften Gleichung, Tabelleninhalt, eingebettetes Bild, Beschriftung sowie zwei Bibliografieeinträge. Der REVTeX-Modus für das Journal of Rheology lädt den Stil aipauth4-2. Der aktuelle Stand enthält zusätzlich den mehrformatigen Vorlagenimport. |
+| Paket A (Vorlagen-Nachladen, Benchmark, Ähnliche Arbeiten, Einleitung), 9. Dezember | 98 von 98 automatisierten Tests bestanden. Fehlende `.tex`/`.cls`/`.sty`/`.bst`/`.otf`-Dateien in Vorlagen-ZIPs werden vor dem Build gemeldet und im Dialog über `/svc/template-supplement` nachgeladen (im Browser gegen 5 fehlende Ressourcen getestet). Recherchebenchmark auf 6 Fächer × 4 Strategien ausgebaut (`scripts/literature-benchmark.json`): 6/6 DOIs auf Rang 1, 5/6 Titel auf Rang 1, Statistik-Fachbegriffe von Rang 33 auf Rang 1, Psychologie-Fachbegriffe und deutsche Synonyme auf Rang 4, 0 DOI-Dublettenverstöße. „Ähnliche Arbeiten & Belege beim Schreiben“ mit 3-Wege-Zitationsnetzwerk, Crossref-Ausweichpfad, Quellenvergleich (`/literature/explain-relation`) und belegten Antworten mit Passage + Seitenzahl (`/literature/grounded-answer`) umgesetzt und bei 1440 px / 768 px im Browser geprüft. Einleitungsprüfung (`auditIntroduction`) am echten MES-Manuskript abgenommen (0 Fehlalarme bei Fachartikel/Masterarbeit, Profilprüfung bei Literaturreview, Erkennung uneingelöster Beitragsankündigungen). |
+
+Die [Ergebnisse je Vorlage](scripts/template-validation.json) enthalten Engine, Klasse, Bibliografiestil, Seitenzahl, geprüfte Inhalte und Warnungen. Zur Wiederholung mit nativen TeX-Engines, BibTeX bzw. Biber und Poppler
+
+~~~sh
+npm test
+node scripts/check-publisher-templates.mjs ../vorlagen-test editing-qa-review/main.tex
+node scripts/check-literature-search.mjs ../literatur-test.json
+~~~
+
+Für die browserbasierten PDF-Tests muss ein ausführbares Chromium vorhanden sein. Ein abweichender Installationspfad lässt sich über `CHROMIUM_PATH` setzen. Die TeX-Matrix schreibt PDFs und Logs in das angegebene Ausgabeverzeichnis. Die Live-Recherche verwendet öffentliche Literaturabfragen. Sie protokolliert Trefferposition und Status pro Dienst.
+
+### Nachprüfung des Vorlagenimports
+
+Bei der Abnahme fiel eine veraltete Testannahme auf. Sie erwartete weiterhin sieben offene Vorlagen. Der Katalog und der zugehörige Test verwenden jetzt die Ergebnisse der 42 Referenzläufe. Alle 94 automatisierten Tests bestanden. Vier gezielte Regressionstests decken verschachtelte LaTeX-Pakete, die XML-Beziehungen im Word-Export, PDF-Felder und exakte Textpositionen bei Zahlenbefunden ab. [Regressionstests](tests/roadmap.test.js)
+
+Im Browser wurden der native Katalog-Test samt echtem PDF-Download, DOTX-Import und Word-Export mit Kopfzeile, ein ausgefülltes PDF-Formular und der gerenderte Vergleich eines statischen PDF-Hintergrunds getestet. Für diesen Lauf waren TeX Live, Chromium, Poppler und LibreOffice Writer verfügbar. Der Test legt ein eigenes temporäres Projektverzeichnis an.
+
+~~~sh
+node scripts/check-editor-workflows.mjs
+node scripts/check-editor-workflows.mjs --layouts
+~~~
+
+### Wiedereinstieg und offene Abnahme
+
+Paket A (Vorlagen-Vervollständigung, Recherchebenchmark, „Ähnliche Arbeiten & Belege“ und Einleitungsprüfung am MES-Manuskript) ist abgeschlossen und über `tests/roadmap.test.js` sowie Playwright-Browserläufe abgesichert:
+
+1. **Vorlagenimport mit fehlenden Dateien:** `detectMissingTemplateResources()` und `POST /svc/template-supplement` melden fehlende `.tex`, `.cls`, `.sty`, `.bst` und `.otf`/`.ttf`-Ressourcen vor dem Build, blockieren den Build bis zur Vervollständigung und ordnen nachgeladene Dateien automatisch den erwarteten relativen Pfaden im Vorlagenordner zu.
+2. **Recherchebenchmark (`scripts/literature-benchmark.json`):** 24 Anfragen über 6 Fächer (`Informationstheorie`, `Psychologie`, `Statistik`, `Biomedizin`, `Informatik / KI`, `Biotechnologie`) × 4 Strategien (`DOI`, `Titel`, `Fachbegriffe`, `Synonyme/DE`). Ergebnis: 6/6 DOIs auf Rang 1 (inkl. arXiv-DataCite-DOI), 5/6 exakte Titel auf Rang 1, 0 DOI-Dublettenverstöße. Engpass bei anonymem Dauerbetrieb bleibt das OpenAlex-/Semantic-Scholar-429-Limit (mit optionalem kostenlosem OpenAlex-API-Key behebbar); Crossref, Europe PMC, arXiv, DOAJ und HAL liefern auch bei OpenAlex-Limit stabile Treffer.
+3. **Ähnliche Arbeiten & Belege beim Schreiben:** Einstieg über `Recherchieren → Ähnliche & Belege`, in jedem Suchtreffer sowie in der Leseliste. Lädt verwandte Arbeiten, Vorwärtszitationen und Referenzen (OpenAlex mit Crossref-Ausweichpfad), erklärt die Beziehung zweier Quellen (`/literature/explain-relation`) und erstellt belegte Antworten mit exaktem Zitat + Seitenangabe aus PDF-Markierungen/Notizen (`/literature/grounded-answer`) inkl. Direktübernahme (`\cite[S. X]{key}`).
+4. **Einleitungsprüfung (`server/manuscript_qa.js`):** Am realen MES-Manuskript (`editing-qa-review/main.tex`) ohne Fehlalarme abgenommen (`Fachartikel`: 9/9, `Masterarbeit`: 10/10, `Literaturreview`: erkennt fehlenden Review-Suchrahmen); erkennt außerdem angekündigte, aber später nicht eingelöste Beiträge (`Sensitivitätsanalyse`, `Handlungsempfehlungen`, `Fallstudie`, `Experimentelle Validierung`, `Unsicherheitsanalyse`, `Robustheitsprüfung`).
+
+**Offen für Paket B (mit externen Konten / Live-Modellen):**
+
+1. Projektfreigaben und PDF-Markierungen mit zwei echten angemeldeten Konten gegen Firebase Auth / Firestore prüfen.
+2. Hochschulzugänge je Anbieter mit einem real lizenzierten Konto getrennt nach Browserzugang und integrierter API-Suche verifizieren.
+3. KI-Tiefenprüfung mit einem verbundenen Live-Modell ausführen und Zitatverankerung, Bestätigen, Ausblenden sowie erneute Prüfung kontrollieren.
+
+## Historischer Arbeitsstand vom 27. November 2026
+
 
 ## Wo alles liegt
 

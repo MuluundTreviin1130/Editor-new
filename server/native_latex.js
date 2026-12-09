@@ -37,7 +37,7 @@ const TEMPLATE_ASSET_SPECS = {
   'medphys-2021': { requiredFiles: ['article.cls', 'medphy.bst'], folderHints: ['MedicalPhysics', 'medphys', 'AAPM'] },
   'revtex-aps': { requiredFiles: ['revtex4-2.cls', 'apsrev4-2.bst'], folderHints: ['REVTeX', 'revtex'] },
   'revtex-aip': { requiredFiles: ['revtex4-2.cls', 'aipnum4-2.bst'], folderHints: ['REVTeX', 'revtex'] },
-  'revtex-sor': { requiredFiles: ['revtex4-2.cls', 'sornum4-2.bst'], folderHints: ['REVTeX', 'revtex'] },
+  'revtex-sor': { requiredFiles: ['revtex4-2.cls', 'sor4-2.rtx', 'aipauth4-2.bst'], folderHints: ['REVTeX', 'revtex'] },
   achemso: { requiredFiles: ['achemso.cls', 'achemso.bst'], folderHints: ['ACS', 'achemso'] },
   'aastex-701': { requiredFiles: ['aastex701.cls', 'aasjournalv7.bst'], folderHints: ['AAS', 'aastex'] },
   'aastex-702': { requiredFiles: ['aastex702.cls', 'aasjournalv7.bst'], folderHints: ['AAS', 'aastex'] },
@@ -55,7 +55,11 @@ const TEMPLATE_ASSET_SPECS = {
   'acmart-manuscript': { requiredFiles: ['acmart.cls', 'ACM-Reference-Format.bst'], folderHints: ['ACM', 'acmart'] },
   'acmart-acmsmall': { requiredFiles: ['acmart.cls', 'ACM-Reference-Format.bst'], folderHints: ['ACM', 'acmart'] },
   'acmart-acmsmall-submission': { requiredFiles: ['acmart.cls', 'ACM-Reference-Format.bst'], folderHints: ['ACM', 'acmart'] },
-  'wiley-njd-v5': { requiredFiles: ['WileyNJDv5.cls', 'wileyNJD-AMA.bst'], folderHints: ['Wiley', 'wiley', 'WileyNJDv5'] },
+  'wiley-njd-v5': {
+    requiredFiles: ['WileyNJDv5.cls', 'wileyNJD-AMA.bst'],
+    folderHints: ['Wiley', 'wiley', 'WileyNJDv5'],
+    copyWholeSubdirs: ['Fonts'],
+  },
   'article-1col': { requiredFiles: ['article.cls', 'plainnat.bst'], folderHints: [] },
   'article-2col': { requiredFiles: ['article.cls', 'plainnat.bst'], folderHints: [] },
   scrartcl: { requiredFiles: ['scrartcl.cls', 'plainnat.bst'], folderHints: [] },
@@ -634,6 +638,17 @@ export function parseManuscriptStructure(rawTex) {
     customDefs,
   };
 }
+
+// AASTeX 7.0.2 preserves paragraph column commands while building alignments.
+// Apply the same compatibility fix to the older class implementations in generated previews.
+const legacyRevtexArrayPatch = String.raw`\usepackage{etoolbox}
+\makeatletter
+\patchcmd{\@mkpream@array@new}{\@mkpream@relax}{%
+  \def\@startpbox##1{\unexpanded\expandafter{\expandafter\@startpbox\expandafter{##1}}}%
+  \let\@endpbox\relax
+  \@mkpream@relax
+}{}{\PackageError{manuscript-editor}{Cannot apply table compatibility patch}{}}
+\makeatother`;
 
 // Promote wide tabularx / fixed-width tables to table* in 2-column classes so they don't clip into margins
 function promoteWideFloatsForTwoColumn(body, enable = true) {
@@ -1242,6 +1257,7 @@ export function adaptManuscriptForTemplate(rawTex, tpl, options = {}) {
     const tex = [
       tpl.docclass || '\\documentclass[aps,prl,reprint,groupedaddress]{revtex4-2}',
       `% manuscript-template-id: ${tpl.id}`,
+      legacyRevtexArrayPatch,
       '\\usepackage[utf8]{inputenc}',
       ...pkgLines,
       ...safeCustomDefs,
@@ -1320,7 +1336,7 @@ export function adaptManuscriptForTemplate(rawTex, tpl, options = {}) {
       ? parsed.authors.map((a) => {
           const af = parsed.affiliations.find((x) => a.affilIndices.includes(x.index)) || parsed.affiliations[0];
           const lines = [`\\author{${a.name}}`];
-          if (af) lines.push(`\\affiliation{${af.formatted}}`);
+          lines.push(`\\affiliation{${af?.formatted || 'Affiliation not provided'}}`);
           lines.push(`\\email{${a.email || fallbackEmail}}`);
           return lines.join('\n');
         })
@@ -1330,6 +1346,7 @@ export function adaptManuscriptForTemplate(rawTex, tpl, options = {}) {
     const tex = [
       tpl.docclass || '\\documentclass[linenumbers,trackchanges]{aastex701}',
       `% manuscript-template-id: ${tpl.id}`,
+      ...(tpl.id === 'aastex-701' ? [legacyRevtexArrayPatch] : []),
       ...pkgLines,
       ...safeCustomDefs,
       '',
@@ -1379,6 +1396,7 @@ export function adaptManuscriptForTemplate(rawTex, tpl, options = {}) {
       ...pkgLines,
       '\\makeatletter\\@ifundefined{description}{\\newenvironment{description}{\\begin{list}{}{\\labelwidth=0pt\\leftmargin=2em\\renewcommand{\\makelabel}[1]{\\textbf{##1}\\hfil}}}{\\end{list}}}{}\\makeatother',
       ...safeCustomDefs,
+      '\\providecommand{\\societylogo}{}',
       '',
       '\\begin{document}',
       '\\journaltitle{Journal Title}',
@@ -1419,7 +1437,7 @@ export function adaptManuscriptForTemplate(rawTex, tpl, options = {}) {
       : ['\\address[1]{Institution}'];
     const cor = parsed.authors.find((a) => a.isCorresponding) || parsed.authors[0];
 
-    const body = normalizeBibliographySection(parsed.bodyClean, tpl.bibstyle || 'wileyNJD-AMA');
+    const body = normalizeBibliographySection(parsed.bodyClean, '', { omitBibStyle: true });
     const tex = [
       tpl.docclass || '\\documentclass[AMA,Times1COL]{WileyNJDv5}',
       `% manuscript-template-id: ${tpl.id}`,
@@ -1534,7 +1552,9 @@ export function adaptManuscriptForTemplate(rawTex, tpl, options = {}) {
     extraStyleLines.push('\\usepackage{array}', '\\newcolumntype{X}{p{0.32\\textwidth}}');
   }
 
-  const body = normalizeBibliographySection(bodyRaw, tpl.bibstyle || 'plainnat');
+  const body = normalizeBibliographySection(bodyRaw, tpl.bibstyle || 'plainnat', {
+    omitBibStyle: family === 'acl' || family === 'colt',
+  });
 
   if (family === 'icml') {
     const shortTitle = parsed.title.length > 75 ? `${parsed.title.slice(0, 72)}...` : parsed.title;
@@ -1681,6 +1701,30 @@ function stageBuildDirectory(buildDir, sourcePath, assetInfo) {
   }
 }
 
+function stageBibliographyCompatibility(buildDir, templateId, assetInfo) {
+  const file = {
+    'nature-portfolio': 'sn-nature.bst',
+    'wiley-njd-v5': 'wileyNJD-AMA.bst',
+  }[templateId];
+  const original = assetInfo?.resolvedFiles[file];
+  if (!original) return;
+  const staged = path.join(buildDir, file);
+  if (!fs.existsSync(staged) || fs.realpathSync(staged) !== fs.realpathSync(original)) return;
+
+  const source = fs.readFileSync(staged, 'utf8');
+  // Keep the publisher files and project overrides intact. Repair only the
+  // temporary style used by this preview when optional BibTeX fields are absent.
+  const compatible = templateId === 'nature-portfolio'
+    ? source.replace(/FUNCTION \{inproceedings\}[\s\S]*?(?=FUNCTION \{conference\})/, (entry) =>
+        entry.replace('format.in.ed.booktitle "booktitle" output.check',
+          'editor empty$ \'format.booktitle \'format.in.ed.booktitle if$ "booktitle" output.check'))
+    : source.replace(/^([ \t]*)(address|organization|howpublished)( (?:add\.[a-z]+\$? )+output(?:\.nonnull)?)\r?$/gm,
+        (_line, indent, field, operations) => `${indent}${field} empty$ 'skip$ { ${field}${operations} } if$`);
+  if (compatible === source) return;
+  fs.unlinkSync(staged);
+  fs.writeFileSync(staged, compatible, 'utf8');
+}
+
 function runExec(cmd, args, cwd, env, timeoutMs = 60000) {
   return new Promise((resolve) => {
     execFile(cmd, args, { cwd, env, timeout: timeoutMs, maxBuffer: 8 * 1024 * 1024 }, (err, stdout, stderr) => {
@@ -1755,6 +1799,9 @@ export async function compileNativeTemplatePdf({
   }
 
   if (!tools.available) {
+    if (outPdfPath && fs.existsSync(outPdfPath)) {
+      try { fs.unlinkSync(outPdfPath); } catch {}
+    }
     return {
       ok: false,
       engine: '',
@@ -1762,7 +1809,7 @@ export async function compileNativeTemplatePdf({
       logPath,
       pdfPath: '',
       errorSummary: 'Kein nativer LaTeX-Compiler (pdflatex/xelatex/lualatex) auf dem Server installiert.',
-      log: 'Native LaTeX compiler not found in PATH.',
+      log: 'Native LaTeX compiler not found in PATH (checked: pdflatex, xelatex, lualatex, tectonic). Install TeX Live, MiKTeX, or TinyTeX to enable native compilation.',
       loadedClassPath: '',
       loadedBstPath: '',
       journalOption: '',
@@ -1777,8 +1824,22 @@ export async function compileNativeTemplatePdf({
   else if (engine === 'pdflatex' && !tools.pdflatex) engine = tools.primary;
 
   // Check native publisher package availability BEFORE compiling
-  const assetInfo = template && !template.current ? findPublisherAssetsForTemplate(template) : null;
-  if (assetInfo && !assetInfo.available) {
+  const usePublisherTemplate = template && !template.current && !skipAdaptation;
+  let assetInfo;
+  if (usePublisherTemplate) {
+    assetInfo = findPublisherAssetsForTemplate(template);
+  } else {
+    // The source can reference bundled publisher files without a template override.
+    const source = String(sourceText || '');
+    const docclassName = /\\documentclass(?:\[[^\]]*\])?\s*\{([\w.-]+)\}/.exec(source)?.[1];
+    const bibstyle = /\\bibliographystyle\s*\{([\w.-]+)\}/.exec(source)?.[1];
+    assetInfo = findPublisherAssetsForTemplate({
+      docclassName: docclassName && !kpseFind(`${docclassName}.cls`) ? docclassName : '',
+      bibstyle: bibstyle && !kpseFind(`${bibstyle}.bst`) ? bibstyle : '',
+      filesDir: path.dirname(sourcePath),
+    });
+  }
+  if (usePublisherTemplate && !assetInfo.available) {
     const missingStr = assetInfo.missingFiles.join(', ');
     const msg = `Fehlende Verlagsvorlagen-Dateien für „${template.label || template.id}“: ${missingStr}.`;
     const diagLog = [
@@ -1808,6 +1869,7 @@ export async function compileNativeTemplatePdf({
 
   // Stage isolated build directory with project assets + publisher package files
   stageBuildDirectory(buildDir, sourcePath, assetInfo);
+  stageBibliographyCompatibility(buildDir, template?.id, assetInfo);
 
   // Generate adapted native LaTeX source (or keep as-is when compiling current manuscript directly)
   let finalTex = '';
@@ -1826,7 +1888,22 @@ export async function compileNativeTemplatePdf({
 
   fs.writeFileSync(texPath, finalTex, 'utf8');
 
-  const searchPaths = [buildDir, ...(assetInfo?.packageDirs || []), path.dirname(sourcePath), ''].join(path.delimiter);
+  // Wiley bundles listings.sty without its companion files. Use the complete
+  // TeX Live listings package so LaTeX does not mix incompatible versions.
+  // The Wiley class calls the pre-2015 allocator even when its bundled etex package omits it.
+  if(template?.id==='wiley-njd-v5' && engine==='xelatex'){
+    const wileyPath=path.join(buildDir,'WileyNJDv5.cls');
+    if(fs.existsSync(wileyPath)){
+      const cls=fs.readFileSync(wileyPath,'utf8');
+      const copy=wileyPath+'.build-tmp';
+      fs.writeFileSync(copy,cls.replace(/^\\reserveinserts\{28\}/m,'\\ifdefined\\reserveinserts\\reserveinserts{28}\\fi'),'utf8');
+      fs.renameSync(copy,wileyPath);
+    }
+  }
+  const listings = template?.id === 'wiley-njd-v5' ? kpseFind('listings.sty') : '';
+  const preferredPackageDirs = listings ? [path.dirname(listings)] : [];
+  const importedSearch=template?.origin==='imported' && template.filesDir ? [path.dirname(path.join(template.filesDir,template.starterTexFile||'')),template.filesDir+'//'] : [];
+  const searchPaths = [buildDir, ...importedSearch, ...preferredPackageDirs, ...(assetInfo?.packageDirs || []), path.dirname(sourcePath), ''].join(path.delimiter);
   const env = {
     ...process.env,
     TEXINPUTS: `${searchPaths}${process.env.TEXINPUTS ? `${path.delimiter}${process.env.TEXINPUTS}` : ''}`,
@@ -1847,6 +1924,14 @@ export async function compileNativeTemplatePdf({
 
   const logs = [];
   let blgText = '';
+  const bibliographyWarnings = [];
+  function recordBibRun(name,run) {
+    logs.push('=== '+name+' (exit='+run.code+') ===\n'+run.output);
+    if(!run.ok){
+      const detail=run.output.split(/\r?\n/).find(line=>/error|couldn.t|not found|missing|illegal|I found no/i.test(line));
+      bibliographyWarnings.push(name+' (Exit '+run.code+')'+(detail?' · '+detail.trim():''));
+    }
+  }
 
   // Pass 1 (fast draft pass to generate .aux/.bcf)
   const pass1 = await runExec(engine, draftArgs, buildDir, env, 90000);
@@ -1859,14 +1944,24 @@ export async function compileNativeTemplatePdf({
     const auxPath = path.join(buildDir, `${jobName}.aux`);
     const bcfPath = path.join(buildDir, `${jobName}.bcf`);
     const auxContent = fs.existsSync(auxPath) ? fs.readFileSync(auxPath, 'utf8') : '';
-    if (fs.existsSync(bcfPath) && tools.biber) {
+    if (fs.existsSync(bcfPath)) {
+      if(!tools.biber) bibliographyWarnings.push('Biber fehlt. Das Literaturverzeichnis ist unvollständig.');
+      else {
       const bibRun = await runExec('biber', [jobName], buildDir, env, 45000);
-      logs.push(`=== biber (exit=${bibRun.code}) ===\n${bibRun.output}`);
+      recordBibRun('Biber',bibRun);
+      }
     } else if (/\\bibdata\{/.test(auxContent) && tools.bibtex) {
+      // Some classes write spaces after commas in citation lists that BibTeX rejects.
+      const bibtexAux = auxContent.replace(/^\\citation\{([^{}\r\n]*)\}/gm, (_line, keys) => {
+        return `\\citation{${keys.split(',').map((key) => key.trim()).join(',')}}`;
+      });
+      if (bibtexAux !== auxContent) fs.writeFileSync(auxPath, bibtexAux, 'utf8');
       const bibRun = await runExec('bibtex', [jobName], buildDir, env, 45000);
-      logs.push(`=== bibtex (exit=${bibRun.code}) ===\n${bibRun.output}`);
+      recordBibRun('BibTeX',bibRun);
       const blgPath = path.join(buildDir, `${jobName}.blg`);
       if (fs.existsSync(blgPath)) blgText = fs.readFileSync(blgPath, 'utf8');
+    } else if (/\\bibdata\{/.test(auxContent)) {
+      bibliographyWarnings.push('BibTeX fehlt. Das Literaturverzeichnis ist unvollständig.');
     }
 
     // Pass 2 (fast draft pass to resolve bibliography citations & cross-refs in .aux)
@@ -1887,6 +1982,8 @@ export async function compileNativeTemplatePdf({
   const combinedLog = logs.join('\n\n');
   fs.writeFileSync(logPath, combinedLog, 'utf8');
 
+  const unresolved=texLogContent.split(/\r?\n/).filter(line=>/Warning: Citation .*undefined|There were undefined citations/.test(line));
+  bibliographyWarnings.push(...new Set(unresolved.slice(0,8)));
   const parsedDiag = parseLoadedClassAndErrors(texLogContent || combinedLog, blgText);
   const generatedPdf = path.join(buildDir, `${jobName}.pdf`);
   const pdfExists = fs.existsSync(generatedPdf) && fs.statSync(generatedPdf).size > 512;
@@ -1929,6 +2026,7 @@ export async function compileNativeTemplatePdf({
     texPath,
     logPath,
     pdfPath: outPdfPath,
+    bibliographyWarnings,
     loadedClassPath: parsedDiag.loadedClassPath,
     loadedBstPath: parsedDiag.loadedBstPath,
     journalOption: adaptMeta.journalOption || '',

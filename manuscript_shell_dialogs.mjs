@@ -1,6 +1,7 @@
 // Dialogs of the shell: title page, abbreviations, cross reference, export,
 // cloud folder, journal templates and the build log.
 // Each dialog changes only the part of the LaTeX text that it is about.
+import {showDocumentLayout,savedLayouts} from './layout_import.mjs';
 import * as tex from './latexsource.mjs';
 import {el,button,post,get} from './shell.mjs';
 
@@ -348,9 +349,10 @@ export function installDialogs(api){
       reader.onload=()=>resolve(String(reader.result||''));
       reader.readAsDataURL(file);
     });
+    const kind=el('select',{'aria-label':'Arbeitsart'},new Option('Ohne Projektprofil',''),...['Bachelorarbeit','Masterarbeit','Fachartikel','Literaturreview'].map(k=>new Option(k)));
     const newSection=el('div',{},
       el('h3',{text:'Neues leeres LaTeX-Manuskript'}),
-      field('Projektname',nameInput,true),
+      field('Projektname',nameInput,true),field('Projektprofil (optional)',kind),
       el('div',{class:'tools',style:'margin-top:6px'},button('Leeres Manuskript erstellen',async()=>{
         const name=nameInput.value.trim()||'Neues Manuskript';
         view.status.textContent='Projekt wird erstellt …';
@@ -358,7 +360,7 @@ export function installDialogs(api){
           if(api.isDirty())await api.saveAll();
           const created=await post('/project/new',{name},'new-project');
           view.close();
-          location.assign('/?ansicht=manuskript&doc='+encodeURIComponent(created.project)+(wordMode()?'&mode=word':''));
+          location.assign('/?ansicht=manuskript&doc='+encodeURIComponent(created.project)+(kind.value?'&profil='+encodeURIComponent(kind.value):'')+(wordMode()?'&mode=word':''));
         }catch(error){view.status.textContent=error.message;}
       },{class:mode==='new'?'primary':''})));
     const uploadSection=el('div',{style:'margin-top:12px'},
@@ -691,13 +693,75 @@ export function installDialogs(api){
     }catch(error){hint(error.message);}
   }
   document.addEventListener('manuscript-template',event=>{if(event.detail?.template)lastTemplate=event.detail.template;});
-  function openImportedTemplateDialog(done){
+  async function testLayout(id,view){
+    view.status.textContent='Testdokument wird kompiliert …';
+    const out=await post('/project/template-test',{template:id},'test-template');
+    const data=Uint8Array.from(atob(out.pdf),c=>c.charCodeAt(0)),url=URL.createObjectURL(new Blob([data],{type:'application/pdf'}));
+    view.dialog.addEventListener('close',()=>URL.revokeObjectURL(url),{once:true});
+    view.status.replaceChildren(document.createTextNode([out.engine,out.loadedClass,out.bibliography,out.pages+' Seiten',...(out.warnings||[])].filter(Boolean).join(' · ')+' '),el('a',{href:url,target:'_blank',rel:'noopener',text:'Test-PDF öffnen'}));
+    return !(out.warnings||[]).length;
+  }
+  function openImportedTemplateDialog(done,payload=null){
     const view=sheet('imported-template-dialog','LaTeX-Vorlage importiert');
     const titleInput=el('input',{type:'text',value:done.label.replace(/\s*\([^)]*\)\s*$/,'').trim()||'Neues Manuskript',placeholder:'Titel des neuen Manuskripts'});
     view.body.append(
       el('p',{text:done.label+' wurde erfolgreich eingelesen ('+done.files+' Dateien).'}),
       el('p',{class:'muted',text:'Du kannst die Vorlage direkt als neues Dokument im Word-Modus öffnen (alle .cls/.sty/.bst-Dateien bleiben im Hintergrund aktiv) oder auf dein aktuell geöffnetes Manuskript anwenden.'}),
       el('div',{class:'grid2'},field('Titel für neues Dokument',titleInput,true)));
+    const engine=el('select',{'aria-label':'TeX-Engine'},...['pdflatex','xelatex','lualatex'].map(v=>new Option(v)));engine.value=done.nativeCompiler||'pdflatex';
+    const main=el('select',{'aria-label':'Hauptdatei'},...(done.mainFiles||[]).map(v=>new Option(v)));main.value=done.starterTexFile||'';
+    const filesPre=el('pre',{text:(done.assets||[]).join('\n')});
+    const files=el('details',{},el('summary',{text:'Dateien und relative Pfade'}),filesPre);
+    const missingBox=el('div',{class:'tpl-missing-box'});
+    const readFileBase64=file=>new Promise((resolve,reject)=>{
+      const reader=new FileReader();
+      reader.onload=()=>resolve(String(reader.result||'').split(',')[1]||'');
+      reader.onerror=()=>reject(new Error('Datei konnte nicht gelesen werden: '+file.name));
+      reader.readAsDataURL(file);
+    });
+    const supplementInput=el('input',{id:'tpl-supplement-input',type:'file',multiple:true,hidden:true,accept:'.tex,.cls,.sty,.bst,.def,.cfg,.otf,.ttf,.woff,.png,.jpg,.jpeg,.pdf,.eps,.bib,.zip'});
+    const renderMissing=()=>{
+      missingBox.replaceChildren();
+      filesPre.textContent=(done.assets||[]).join('\n');
+      if(done.missing?.length){
+        missingBox.append(
+          el('p',{class:'muted',text:'Fehlende Ressourcen vor dem Build ('+done.missing.length+'): '+done.missing.join(', ')}),
+          el('div',{class:'tools'},
+            button('Fehlende Dateien nachladen',()=>supplementInput.click(),{id:'tpl-supplement-btn'}))
+        );
+      }else{
+        missingBox.append(el('p',{class:'muted',text:'Alle erkannten Vorlagen-Ressourcen sind vorhanden ('+(done.assets?.length||done.files||0)+' Dateien).'}));
+      }
+    };
+    supplementInput.onchange=async()=>{
+      const picked=[...(supplementInput.files||[])];
+      supplementInput.value='';
+      if(!picked.length)return;
+      view.status.textContent='Fehlende Dateien werden ergänzt …';
+      try{
+        const uploads=[];
+        for(const f of picked)uploads.push({filename:f.name,base64:await readFileBase64(f)});
+        done=await post('/svc/template-supplement',{template:done.id,files:uploads},'template-supplement');
+        passed=false;
+        renderMissing();
+        view.status.textContent=done.missing?.length
+          ?'Ergänzt ('+(done.added||[]).join(', ')+') – noch offen: '+done.missing.join(', ')
+          :'Vorlage vervollständigt ('+(done.added||[]).join(', ')+'). Jetzt bereit für Test-PDF oder Übernahme.';
+      }catch(error){view.status.textContent=error.message;}
+    };
+    renderMissing();
+    view.body.append(el('div',{class:'grid2'},field('Hauptdatei',main),field('TeX-Engine',engine)),files,missingBox,supplementInput);
+    let passed=false;
+    const prepare=async()=>{
+      if(payload && (main.value!==done.starterTexFile||engine.value!==done.nativeCompiler)){
+        done=await post('/svc/template-import',{...payload,mainFile:main.value,engine:engine.value});passed=false;
+        renderMissing();
+      }
+      if(done.missing?.length)throw Error('Fehlende Dateien vor dem Build bitte über „Fehlende Dateien nachladen“ ergänzen: '+done.missing.join(', '));
+      if(!passed)passed=await testLayout(done.id,view);
+      if(!passed)throw Error('Das Testdokument enthält Bibliografiewarnungen.');
+    };
+    view.actions.append(button('Test-PDF erstellen',async()=>{try{passed=false;await prepare();}catch(e){view.status.textContent=e.message;}}));
     view.actions.append(
       button('Als neues Dokument in Word öffnen',async()=>{
         view.status.textContent='Neues Dokument wird erstellt …';
@@ -711,6 +775,7 @@ export function installDialogs(api){
       button('Auf aktuelles Manuskript anwenden',async()=>{
         view.status.textContent='Wird umgestellt …';
         try{
+          await prepare();
           const applied=await post('/svc/template-apply',{text:editor.value,template:done.id});
           view.close();
           await setSource(applied.text,0);
@@ -737,10 +802,10 @@ export function installDialogs(api){
     const renderSelectedInfo=()=>{
       const chosen=available.find(r=>r.id===select.value);
       if(!chosen){infoBox.textContent='Wähle eine Vorlage, um Details zu Layout, Zitierstil und nativem LaTeX-Kompilierungsstatus zu sehen.';return;}
-      const verified=chosen.verified!==false&&chosen.nativeCompileStatus!=='open';
+      const verified=chosen.verified===true;
       const statusBadge=el('span',{
         style:`display:inline-block;padding:2px 7px;border-radius:4px;font-size:11.5px;font-weight:600;margin-right:8px;${verified?'background:#e3f1ed;color:#145c4e':'background:#fef3c7;color:#92400e'}`,
-        text:verified?'✓ Lokal mit MiKTeX geprüft':'⚠ Nativer TeX-Lauf offen (4writing-Vorschau aktiv)'
+        text:verified?'Nativ kompiliert':'Nativer Test verfügbar'
       });
       const metaText=`${chosen.publisher||'Verlag'} · ${chosen.columns===2?'2-spaltig':'1-spaltig'} · Compiler: ${chosen.nativeCompiler||'pdflatex'}${chosen.citationStyle?' · Zitierstil: '+chosen.citationStyle:''}`;
       const nodes=[
@@ -771,6 +836,7 @@ export function installDialogs(api){
         field('Verlagsvorlage',select,true),
         field('Titel (bei neuem Dokument)',titleInput,true)),
       infoBox);
+    view.actions.append(button('Test-PDF mit Formel, Tabelle und Abbildung',async()=>{try{await testLayout(select.value,view);}catch(e){view.status.textContent=e.message;}}));
     view.actions.append(
       button('Auf aktuelles Manuskript anwenden',async()=>{
         if(!select.value){view.status.textContent='Bitte eine Vorlage wählen.';return;}
@@ -892,7 +958,7 @@ export function installDialogs(api){
   }
   async function importTemplate(){
     return new Promise(resolve=>{
-      const picker=el('input',{type:'file',accept:'.zip,.cls,.tex'});
+      const picker=el('input',{type:'file',accept:'.zip,.cls,.tex,.docx,.dotx,.pdf'});
       picker.onchange=async()=>{
         const file=picker.files?.[0];
         if(!file){resolve();return;}
@@ -904,13 +970,15 @@ export function installDialogs(api){
             reader.onload=()=>res(String(reader.result||''));
             reader.readAsDataURL(file);
           });
-          const done=await post('/svc/template-import',{filename:file.name,base64},'import-template');
+          const payload={filename:file.name,base64};
+          if(/\.(docx|dotx|pdf)$/i.test(file.name)){const meta=await post('/project/layout/import',payload);await showDocumentLayout({el,button,editor,post},meta);resolve();return;}
+          const done=await post('/svc/template-import',payload,'import-template');
           await loadTemplates();
           lastTemplate=done.id;
           const select=$('#word-page-layout');
           if(select)select.value=done.id;
           hint(done.label+' wurde eingelesen ('+done.files+' Dateien).');
-          openImportedTemplateDialog(done);
+          openImportedTemplateDialog(done,payload);
         }catch(error){hint(error.message);}
         resolve();
       };
@@ -954,7 +1022,7 @@ export function installDialogs(api){
     catch(error){log.textContent=error.message;}
   }
 
-  return {titlePage,abbreviations,crossReference,exportFiles,openOrCreateProject,cloud,applyTemplate,importTemplate,importGitHubTemplates,resetTemplate,buildLog,
+  return {savedLayouts:()=>savedLayouts({el,button,editor,post}),titlePage,abbreviations,crossReference,exportFiles,openOrCreateProject,cloud,applyTemplate,importTemplate,importGitHubTemplates,resetTemplate,buildLog,
     onCloud(listener){cloudListeners.push(listener);},
     ready(){
       loadTemplates();

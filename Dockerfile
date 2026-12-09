@@ -1,6 +1,7 @@
 FROM node:22-slim
 
 ARG INSTALL_TEXLIVE=true
+RUN apt-get update && apt-get install -y --no-install-recommends chromium poppler-utils libreoffice-writer && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
 
@@ -13,6 +14,7 @@ RUN if [ "$INSTALL_TEXLIVE" = "true" ]; then \
         texlive-science \
         texlive-fonts-recommended \
         texlive-fonts-extra \
+        cm-super-minimal \
         texlive-bibtex-extra \
         texlive-plain-generic \
         texlive-font-utils \

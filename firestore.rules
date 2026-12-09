@@ -401,6 +401,17 @@ service cloud.firestore {
           (existing().authorUid == request.auth.uid || isWorkspaceOwner(projectId));
       }
 
+      match /readingMarks/{markId} {
+        allow read: if isWorkspaceMember(projectId);
+        allow create, update: if isVerified() && canEditWorkspace(projectId) &&
+          isValidId(markId) && incoming().keys().hasOnly(['sourceKey','authorUid','page','quote','note','tags']) &&
+          incoming().authorUid == request.auth.uid &&
+          (request.method == 'create' || existing().authorUid == request.auth.uid) &&
+          isBoundedString(incoming().sourceKey,1,1600) && incoming().page is int && incoming().page > 0 &&
+          isBoundedString(incoming().quote,1,1000) && isBoundedString(incoming().note,0,5000) && isBoundedString(incoming().tags,0,500);
+        allow delete: if isVerified() && isWorkspaceMember(projectId) && (existing().authorUid == request.auth.uid || isWorkspaceOwner(projectId));
+      }
+
       // Anchored Team Comments
       match /comments/{commentId} {
         allow get: if isSignedIn() && isValidId(projectId) && isValidId(commentId) && isWorkspaceMember(projectId);

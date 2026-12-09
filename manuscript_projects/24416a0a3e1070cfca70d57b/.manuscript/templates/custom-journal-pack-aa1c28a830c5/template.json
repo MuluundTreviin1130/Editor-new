@@ -1,0 +1,38 @@
+{
+  "id": "custom-journal-pack-aa1c28a830c5",
+  "label": "custom-journal-pack (custom-journal)",
+  "publisher": "Importierte Vorlagen",
+  "sourceRepo": "",
+  "docclass": "\\documentclass[11pt,twocolumn]{custom-journal}",
+  "docclassName": "custom-journal",
+  "bibstyle": "",
+  "nativeCompiler": "pdflatex",
+  "columns": 2,
+  "origin": "imported",
+  "installed": true,
+  "hasStarterDoc": true,
+  "starterTexFile": "sample.tex",
+  "layoutProfile": {
+    "columns": 2,
+    "docclassName": "custom-journal",
+    "fontSize1": "11pt",
+    "fontSize2": "10pt",
+    "margins": {
+      "top": "18mm",
+      "right": "18mm",
+      "bottom": "18mm",
+      "left": "18mm"
+    },
+    "geometryArgs": "margin=18mm",
+    "bodyFont": "\"Times New Roman\", \"Liberation Serif\", Times, serif"
+  },
+  "filesCount": 2,
+  "assets": [
+    "custom-journal.cls",
+    "sample.tex"
+  ],
+  "mainFiles": [
+    "sample.tex"
+  ],
+  "missing": []
+}

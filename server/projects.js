@@ -349,6 +349,7 @@ export async function compileProjectPdf(sourcePath, options = {}) {
   let ok = false;
   let builtMeta = null;
   let nativeRes = null;
+  let nativeTried = false;
 
   const isPublisherTemplate = Boolean(
     options.template &&
@@ -378,6 +379,7 @@ export async function compileProjectPdf(sourcePath, options = {}) {
     };
 
     if (tools.available || requireNativeOnly) {
+      nativeTried = true;
       try {
         nativeRes = await compileNativeTemplatePdf({
           sourcePath,
@@ -402,6 +404,7 @@ export async function compileProjectPdf(sourcePath, options = {}) {
       // Cloud/preview fallback when no native TeX binary (TeX Live / TinyTeX) is installed on the host
       await runBuiltin(Boolean(strictNative));
     } else if (strictNative) {
+      nativeTried = true;
       nativeRes = await compileNativeTemplatePdf({
         sourcePath,
         sourceText: text,
@@ -475,6 +478,9 @@ export async function compileProjectPdf(sourcePath, options = {}) {
   const engineName = usedBuiltinFallback || builtMeta?.ok
     ? 'built-in-pdf'
     : (nativeRes?.engine || DETECTED_COMPILER || '');
+  const builtinFallbackReason = nativeTried
+    ? ' (natives LaTeX fehlgeschlagen)'
+    : ' (kein lokales LaTeX auf diesem Server)';
   return {
     ...status,
     ok: true,
@@ -492,7 +498,7 @@ export async function compileProjectPdf(sourcePath, options = {}) {
     publisher: (usedBuiltinFallback ? builtMeta?.publisher : null) || nativeRes?.publisher || builtMeta?.publisher || '',
     bibliographyWarnings: usedBuiltinFallback ? [] : (nativeRes?.bibliographyWarnings || []),
     message: usedBuiltinFallback
-      ? `Vorschau-PDF aktuell${tplInfo} · integrierter Renderer${nativeRes ? ' (natives LaTeX fehlgeschlagen)' : ' (kein lokales LaTeX auf diesem Server)'}`
+      ? `Vorschau-PDF aktuell${tplInfo} · integrierter Renderer${builtinFallbackReason}`
       : 'PDF aktuell' + tplInfo + (nativeRes?.bibliographyWarnings?.length ? ' · Literaturverzeichnis prüfen: ' + nativeRes.bibliographyWarnings[0] : ''),
     log: combinedLog,
   };

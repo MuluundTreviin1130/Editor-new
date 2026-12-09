@@ -110,9 +110,10 @@ function hasPlaywrightPackage() {
 
 export function hasBuiltinPdfEngine() {
   if (!hasPlaywrightPackage()) return false;
-  if (resolveChromiumExecutable(cachedPlaywright)) return true;
-  // Package is present: getBrowser() will load Playwright and re-check chromium.executablePath().
-  return true;
+  // Only claim built-in PDF when a real Chromium/Chrome binary is resolvable.
+  // Otherwise DETECTED_COMPILER becomes "built-in-pdf", static layout previews are skipped,
+  // and compilation fails later at browser launch.
+  return Boolean(resolveChromiumExecutable(cachedPlaywright));
 }
 
 async function loadPlaywright() {

@@ -35,7 +35,10 @@ const excludes = [
   '--exclude=./.cursor',
   // Secrets / local credentials (also listed in .dockerignore)
   '--exclude=./.env',
-  '--exclude=./.env.*',
+  '--exclude=./.env.local',
+  '--exclude=./.env.development',
+  '--exclude=./.env.production',
+  '--exclude=./.env.*.local',
   '--exclude=./manuscript_keys.json',
   '--exclude=./*_keys.json',
   '--exclude=./*.pem',

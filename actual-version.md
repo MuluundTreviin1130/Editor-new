@@ -4,7 +4,8 @@
 
 | | |
 |---|---|
-| Repository | `MuluundTreviin1130/manuscript-editor` (früher `Editor-new`) |
+| Repository (aktuell) | `MuluundTreviin1130/Editor-new` |
+| Zielname | `MuluundTreviin1130/manuscript-editor` |
 | Default-Branch | `main` |
 | Rolle | Editor / Manuskript-Oberfläche |
 | Nicht hier | Startseite / Landing → separates Repo `starting-page` |

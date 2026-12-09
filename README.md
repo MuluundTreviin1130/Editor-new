@@ -1,8 +1,10 @@
-# Manuskript-Editor (`manuscript-editor`)
+# Manuskript-Editor
 
 **Actual version:** Branch **`main`** in diesem Repository ist die einzige aktuelle Editor-Arbeitsbasis.
 
-Früherer Repo-Name: `Editor-new`. Die Startseite (4writing Landing) liegt separat in [`starting-page`](https://github.com/MuluundTreviin1130/starting-page).
+- Aktuelles GitHub-Repo: [`MuluundTreviin1130/Editor-new`](https://github.com/MuluundTreviin1130/Editor-new)
+- Zielname (Rename): `manuscript-editor` → dann `https://github.com/MuluundTreviin1130/manuscript-editor`
+- Die Startseite (4writing Landing) liegt separat in `starting-page` (eigenes Repo).
 
 ## Für Mitarbeit / KI-Agenten
 
@@ -13,8 +15,8 @@ Früherer Repo-Name: `Editor-new`. Die Startseite (4writing Landing) liegt separ
 ## Kurzstart
 
 ```bash
-git clone https://github.com/MuluundTreviin1130/manuscript-editor.git
-cd manuscript-editor
+git clone https://github.com/MuluundTreviin1130/Editor-new.git
+cd Editor-new
 git checkout main
 # Abhängigkeiten / Start gemäß package.json bzw. Docker
 ```

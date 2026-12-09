@@ -1142,8 +1142,20 @@ export function initFirebaseTeamSync({
     if (e.detail === 'talk') renderTeamsChat();
   });
 
+  async function readingMarks(operation,sourceKey,mark) {
+    if(!fb || !currentUser || !workspaceState.connected || !activeProjectId)throw Error('Bitte zuerst im Teamprojekt anmelden.');
+    const {db,fsMod}=fb;
+    const collection=fsMod.collection(db,'workspaces',activeProjectId,'readingMarks');
+    if(operation==='list'){
+      const data=await fsMod.getDocs(fsMod.query(collection,fsMod.where('sourceKey','==',sourceKey)));
+      return data.docs.map(d=>d.data()).sort((a,b)=>a.page-b.page);
+    }
+    const ref=fsMod.doc(collection,mark.id);
+    if(operation==='remove')return fsMod.deleteDoc(ref);
+    return fsMod.setDoc(ref,{sourceKey,authorUid:currentUser.uid,page:mark.page,quote:mark.quote,note:mark.note||'',tags:mark.tags||''});
+  }
   return {
-    openAccountDialog,
+    openAccountDialog, readingMarks,
     commitCloudRevision,
     fetchCloudRevisionText,
     getState: () => ({ user: currentUser, workspace: workspaceState }),

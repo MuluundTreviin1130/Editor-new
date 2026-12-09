@@ -1948,7 +1948,7 @@ export function installShell(ctx){
         if(seq!==pdfCompileSeq)return;
         const engNote=preview.engine?` · ${preview.engine}`:'';
         const jNote=preview.journalOption?` · ${preview.journalOption}`:'';
-        hint('PDF aktuell · '+(preview.title||tpl)+' ('+(preview.columns||cols)+'-spaltig'+engNote+jNote+')');
+        hint('PDF aktuell · '+(preview.title||tpl)+' ('+(preview.columns||cols)+'-spaltig'+engNote+jNote+')'+(preview.bibliographyWarnings?.length?' · Literaturverzeichnis prüfen: '+preview.bibliographyWarnings.join(' / '):''));
       }else{
         activeTemplateToken='';
         activeTemplateCompiledState=null;
@@ -3519,7 +3519,7 @@ export function installShell(ctx){
     const keysDrawer=el('details',{class:'lit-keys-drawer'},
       el('summary',{text:'Optionale Verlags-API-Schlüssel (Scopus/ScienceDirect, Springer, IEEE, OpenAlex) & Zotero'}),
       el('div',{class:'lit-keys-grid'},
-        el('p',{class:'muted',style:'margin:0;font-size:11.5px',text:'10 Datenbanken (OpenAlex, Crossref, Semantic Scholar, DBLP, Europe PMC, DOAJ, arXiv, HAL, DOAB eBooks & Open Library) laufen dauerhaft kostenlos ohne API-Schlüssel — inklusive IEEE-, Elsevier-, Springer- & eBook-Metadaten. Für direkte Verlags-APIs (Scopus/ScienceDirect bietet keinen OAuth-Login, sondern einen kostenlosen Elsevier API-Key) kannst du hier Schlüssel hinterlegen:'}),
+        el('p',{class:'muted',style:'margin:0;font-size:11.5px',text:'Die Administration kann lizenzierte Schnittstellen für die integrierte Suche einrichten. Die Anmeldung zum Lesen beim Verlag erfolgt separat.'}),
         el('div',{class:'key-row'},scopusKeyIn,elsevierInstIn,button('Elsevier speichern',async()=>{
           try{
             if(scopusKeyIn.value.trim())await post('/svc/key',{name:'scopus',value:scopusKeyIn.value});
@@ -3652,10 +3652,7 @@ export function installShell(ctx){
     };
 
     const paintDbBar=()=>{
-      const visibleDefs=DB_DEFS.filter(d=>{
-        if(!d.free)return dbInfoMap[d.id]?.configured||(dbInfoMap[d.id]?.count||0)>0;
-        return true;
-      });
+      const visibleDefs=DB_DEFS;
       const allActive=visibleDefs.every(d=>activeDbs.has(d.id));
       const allBtn=button('Alle DBs'+(allHits.length?' ('+allHits.length+')':''),()=>{
         activeDbs=new Set(visibleDefs.map(d=>d.id));
@@ -3663,17 +3660,11 @@ export function installShell(ctx){
       },{'aria-pressed':String(allActive),class:'lit-db-btn'});
       const btns=visibleDefs.map(d=>{
         const info=dbInfoMap[d.id]||{count:0,total:0,status:'ok',note:''};
-        const cnt=allHits.filter(h=>(h.database||'crossref')===d.id).length;
+        const cnt=allHits.filter(h=>(h.databases||[h.database]).includes(d.id)).length;
         const pressed=activeDbs.has(d.id);
         const suffix=info.status==='rate_limited'?' (Limit)':allHits.length?' ('+cnt+')':'';
         const tip=info.note||(info.total?d.label+': '+fmtNum(info.total)+' Treffer insgesamt in der Datenbank':(d.free?d.label+' (kostenlos, ohne Key)':d.label));
         return button(d.label+suffix,()=>{
-          if(info.status==='rate_limited'&&!cnt){
-            keysDrawer.open=true;
-            openAlexKeyIn.focus();
-            hint(info.note||'Für OpenAlex bitte optional einen kostenlosen API-Key eintragen.');
-            return;
-          }
           if(allActive){
             activeDbs=new Set([d.id]);
           }else if(activeDbs.has(d.id)){
@@ -3685,7 +3676,11 @@ export function installShell(ctx){
           paintDbBar();paintHits();
         },{'aria-pressed':String(pressed),class:'lit-db-btn','data-db':d.id,title:tip});
       });
-      dbBar.replaceChildren(allBtn,...btns);
+      const states={ok:'Abgefragt',missing_key:'Institutions-API nicht eingerichtet',login:'Anmeldung erforderlich',forbidden:'Zugriff verweigert',rate_limited:'Anfragelimit erreicht',skipped:'Durch Verlagsfilter ausgelassen',error:'Technischer Fehler'};
+      dbBar.replaceChildren(allBtn,...btns,el('ul',{class:'lit-db-status'},...visibleDefs.map(d=>{
+        const info=dbInfoMap[d.id];
+        return el('li',{text:d.label+' · '+(info ? (states[info.status]||info.status)+(info.queried?' · '+info.count+' Treffer':'') : 'Noch keine Suche')});
+      })));
     };
 
     const paintHits=()=>{
@@ -3700,7 +3695,7 @@ export function installShell(ctx){
       const oaOnly=oaOnlyChk.checked;
 
       let filtered=allHits.filter(hit=>{
-        if(!activeDbs.has(hit.database||'crossref'))return false;
+        if(!(hit.databases||[hit.database||'crossref']).some(db=>activeDbs.has(db)))return false;
         if(pubFilter&&hit.publisher!==pubFilter)return false;
         if(journalFilter&&hit.journal!==journalFilter)return false;
         if(typeFilter&&hit.type!==typeFilter)return false;
@@ -3746,7 +3741,7 @@ export function installShell(ctx){
           :null;
         const titleRow=el('div',{class:'lit-title-row'},titleEl,el('span',{class:'lit-title-badges'},...(qBadge?[qBadge]:[]),el('span',{class:'lit-db-meta',text:sourceNote})));
 
-        const metaParts=[];
+        const metaParts=[hit.pdfUrl?'PDF-Link vorhanden':hit.abstract?'Abstract verfügbar':'Metadaten'];
         if(hit.authors)metaParts.push(hit.authors);
         if(hit.year)metaParts.push(String(hit.year));
         if(hit.journal)metaParts.push(hit.journal);
@@ -3870,8 +3865,10 @@ export function installShell(ctx){
     loadMoreWrap.append(loadMoreBtn,el('span',{class:'muted',style:'margin-left:10px;font-size:11.5px',text:'Seite:'}),jumpPageIn,jumpPageBtn);
 
     async function run(page=1,append=false){
+      showLiteratureTab(0);
+      const token=++searchVersion;
       const term=query.value.trim();
-      const useAdv=advModeActive&&advDrawer.open;
+      const useAdv=advModeActive;
       const citationPayload=Object.fromEntries(Object.entries(citFields).map(([k,inp])=>[k,inp.value.trim()]));
       const hasAdvInput=useAdv&&(
         (activeAdvTab==='advanced'&&advClauses.some(c=>c.term.trim().length>=2))||
@@ -3909,6 +3906,7 @@ export function installShell(ctx){
           commandQuery:useAdv&&activeAdvTab==='command'?cmdInput.value.trim():undefined,
           citation:useAdv&&activeAdvTab==='citation'?citationPayload:undefined,
         },'search-literature');
+        if(token!==searchVersion)return;
         paintQuickLinks(lastTerm,data.links);
         const incoming=Array.isArray(data.hits)?data.hits:[];
         if(append){
@@ -3929,7 +3927,7 @@ export function installShell(ctx){
         dbInfoMap={};
         for(const d of data.databases||[])dbInfoMap[d.id]=d;
         // If a publisher filter is active or none of the returned hits match the current DB subset, restore all DBs so hits stay visible
-        if(allHits.length && !allHits.some(h=>activeDbs.has(h.database||'crossref'))){
+        if(allHits.length && !allHits.some(h=>(h.databases||[h.database||'crossref']).some(db=>activeDbs.has(db)))){
           activeDbs=new Set(DB_DEFS.map(d=>d.id));
         }
         rebuildFacetSelects();
@@ -3941,6 +3939,7 @@ export function installShell(ctx){
         jumpPageIn.value=String(Math.min(50,currentPage+1));
         loadMoreBtn.textContent=`Weitere 100 Treffer laden (Seite ${currentPage+1}${totalAvailable>allHits.length?' · '+fmtNum(totalAvailable)+' gesamt':''})`;
       }catch(error){
+        if(token!==searchVersion)return;
         loadMoreBtn.disabled=false;
         loadMoreBtn.textContent='Weitere 100 Treffer laden';
         summaryBar.textContent='';
@@ -4004,20 +4003,36 @@ export function installShell(ctx){
     paintDbBar();
     paintPubQuickBar();
     paintQuickLinks(query.value.trim());
-    dialog.append(
-      el('div',{class:'panel-head lit-search-head'},query,sortSel,aiQueryBtn,button('Suchen',()=>{advModeActive=false;run(1,false);},{class:'primary'})),
-      advDrawer,
-      dbBar,
-      pubQuickBar,
-      filterBar,
-      linksBar,
-      keysDrawer,
-      summaryBar,
-      list,
-      loadMoreWrap,
+    let searchVersion=0;
+    const searchHead=el('div',{class:'panel-head lit-search-head'},query,sortSel,aiQueryBtn,button('Suchen',()=>{advModeActive=false;run(1,false);},{class:'primary'}));
+    const institution=el('input',{type:'search','aria-label':'Hochschule suchen',placeholder:'Name der Hochschule'});
+    const sites=el('div',{role:'status'}), provider=el('select',{'aria-label':'Verlag'},...Object.entries({Springer:'https://link.springer.com',ScienceDirect:'https://www.sciencedirect.com',IEEE:'https://ieeexplore.ieee.org',Wiley:'https://onlinelibrary.wiley.com'}).map(([label,url])=>new Option(label,url)));
+    const outbound=(title,url)=>el('a',{href:url,target:'_blank',rel:'noopener noreferrer',text:title});
+    const publisherPage=outbound('Verlagsportal öffnen',provider.value);
+    provider.onchange=()=>{publisherPage.href=provider.value;};
+    const campus=el('section',{},el('h3',{text:'Über Hochschule anmelden'}),
+      el('p',{text:'Öffne die Website deiner Hochschule oder den Artikel beim Verlag und wähle dort den institutionellen Zugang. Die Anmeldung und der Zugriff auf den Volltext erfolgen dort.'}),
+      el('div',{class:'tools'},institution,button('Hochschule finden',async()=>{
+        try{const response=await fetch('/svc/institutions?'+new URLSearchParams({q:institution.value}));const data=await response.json();
+          const options=(data.institutions||[]).filter(i=>/^https:\/\//.test(i.website));
+          sites.replaceChildren(...options.map(i=>el('p',{},outbound([i.name,i.city].filter(Boolean).join(' · '),i.website))));
+          if(!options.length)sites.textContent='Keine Hochschulwebsite gefunden. Der Zugang über das Verlagsportal ist ebenfalls möglich.';
+        }catch{sites.textContent='Das Hochschulverzeichnis ist derzeit nicht erreichbar.';}
+      })),sites,el('div',{class:'tools'},provider,publisherPage));
+    const panels=[el('section',{},searchHead,filterBar,summaryBar,list,loadMoreWrap),
+      el('section',{},advTabsBar,advBody,pubQuickBar),
+      el('section',{},campus,el('h3',{text:'Datenbanken und Beiträge zur letzten Suche'}),dbBar,linksBar,keysDrawer)];
+    const tabs=['Suche & Treffer','Erweiterte Suche','Datenbanken & Zugang'].map((name,i)=>button(name,()=>showLiteratureTab(i),{role:'tab',id:'lit-tab-'+i,'aria-controls':'lit-panel-'+i}));
+    function showLiteratureTab(index){
+      tabs.forEach((tab,i)=>{tab.setAttribute('aria-selected',String(index===i));tab.tabIndex=index===i?0:-1;panels[i].hidden=index!==i;});
+    }
+    tabs.forEach((tab,i)=>{panels[i].id='lit-panel-'+i;panels[i].setAttribute('role','tabpanel');panels[i].setAttribute('aria-labelledby',tab.id);
+      tab.onkeydown=ev=>{const dest=({ArrowLeft:(i+2)%3,ArrowRight:(i+1)%3,Home:0,End:2})[ev.key];if(dest!==undefined){ev.preventDefault();showLiteratureTab(dest);tabs[dest].focus();}};});
+    dialog.append(el('div',{class:'work-tabs',role:'tablist','aria-label':'Literatursuche'},...tabs),...panels,
       el('div',{class:'actions'},button('Schließen',()=>dialog.close(),{class:'primary'})));
+    showLiteratureTab(0);
     query.addEventListener('input',()=>paintQuickLinks(query.value.trim()));
-    query.addEventListener('keydown',event=>{if(event.key==='Enter'){event.preventDefault();run(1,false);}});
+    query.addEventListener('keydown',event=>{if(event.key==='Enter'){event.preventDefault();advModeActive=false;run(1,false);}});
     document.body.append(dialog);
     dialog.addEventListener('close',()=>dialog.remove());
     dialog.showModal();

@@ -1,5 +1,22 @@
 import { getDocument, GlobalWorkerOptions, TextLayer } from '/assets/build/pdf.min.mjs';
 
+// The device copy is separate from project annotations and never uploaded with a note.
+async function devicePdf(key, file) {
+  const db = await new Promise((resolve,reject) => {
+    const req = indexedDB.open('manuscript-reading-pdfs',1);
+    req.onupgradeneeded = () => req.result.createObjectStore('pdfs');
+    req.onsuccess = () => resolve(req.result); req.onerror = () => reject(req.error);
+  });
+  try {
+    return await new Promise((resolve,reject) => {
+      const tx = db.transaction('pdfs',file?'readwrite':'readonly');
+      const store = tx.objectStore('pdfs');
+      const req = file ? store.put(file,key) : store.get(key);
+      tx.oncomplete = () => resolve(req.result); tx.onabort = tx.onerror = () => reject(tx.error);
+    });
+  } finally { db.close(); }
+}
+
 export function createReadingList({ el, button, projectId, openSearch, onCite, onAsk, getAnchor, hint }) {
   GlobalWorkerOptions.workerSrc = '/assets/build/pdf.worker.min.mjs';
   const storageKey = 'manuscript-reading-list:' + (projectId || 'default');
@@ -24,10 +41,14 @@ export function createReadingList({ el, button, projectId, openSearch, onCite, o
     const doi = String(source.doi || '').replace(/^https?:\/\/(?:dx\.)?doi\.org\//i, '').trim();
     const id = (doi || source.bibkey || source.url || [title, source.year, source.authors].join('|')).toLowerCase();
     const items = read();
-    const index = items.findIndex(item => item.id === id);
+    const index = items.findIndex(item => item.id === id ||
+      (doi && item.doi?.toLowerCase() === doi.toLowerCase()) ||
+      (source.workId && source.workId === item.workId) || (source.bibkey && item.bibkey === source.bibkey) ||
+      (!(item.doi && doi) && item.title.normalize('NFKC').toLowerCase() === title.normalize('NFKC').toLowerCase() && String(item.year) === String(source.year || '')));
     const previous = items[index] || {};
     const item = {
-      ...previous, id, title, doi,
+      ...previous, id:previous.id || id, title, doi:doi || previous.doi || '',
+      ...Object.fromEntries(['keywords','countries','workId','references','authorNames','database','databases','abstract'].filter(k=>source[k]).map(k=>[k,source[k]])),
       authors: String(source.authors || previous.authors || ''),
       year: String(source.year || previous.year || ''),
       journal: String(source.journal || previous.journal || ''),
@@ -42,10 +63,11 @@ export function createReadingList({ el, button, projectId, openSearch, onCite, o
     else items.unshift(item);
     write(items);
     hint(index >= 0 ? 'Quelle in der Leseliste aktualisiert.' : 'Quelle in der Leseliste gespeichert.');
+    if(index >= 0) open(item.id);
     return item;
   }
 
-  function open(preferredId = '') {
+  function open(preferredId = '', preferredPage = 0) {
     if (document.getElementById('reading-list-dialog')) return;
     const anchor = getAnchor();
     const dialog = el('dialog', { id: 'reading-list-dialog', 'aria-labelledby': 'reading-list-title' });
@@ -54,6 +76,7 @@ export function createReadingList({ el, button, projectId, openSearch, onCite, o
     const main = el('section', { class: 'reading-list-reader' });
     const filter = el('input', { type: 'search', 'aria-label': 'Leseliste filtern', placeholder: 'Titel oder Schlagwort' });
     let selected = read().find(item => item.id === preferredId) || read()[0];
+    if(selected && preferredPage>0) selected={...selected,page:preferredPage};
     let loadTask;
     let renderTask;
     let generation = 0;
@@ -100,6 +123,13 @@ export function createReadingList({ el, button, projectId, openSearch, onCite, o
       const state = el('select', { 'aria-label': 'Lesestatus' }, ...['Vorgemerkt', 'In Arbeit', 'Gelesen'].map(value => new Option(value)));
       state.value = item.status;
       state.onchange = () => { update({ status: state.value }); paintList(); };
+      const priority=el('select',{'aria-label':'Priorität'},...['Normal','Hoch','Niedrig'].map(v=>new Option(v)));
+      priority.value=item.priority || 'Normal';priority.onchange=()=>update({priority:priority.value});
+      const upload=el('input',{type:'file',accept:'application/pdf,.pdf','aria-label':'Eigenes PDF anhängen'});
+      upload.onchange=async()=>{const file=upload.files[0];if(!file)return;
+        try{if(new TextDecoder().decode(await file.slice(0,5).arrayBuffer())!=='%PDF-')throw Error('Bitte eine PDF-Datei auswählen.');
+          await devicePdf(storageKey+'|'+item.id,file);if(selected?.id!==item.id)return;update({devicePdf:true,page:1});paintReader();
+        }catch(e){resume.textContent=e.message;}};
       const notes = el('textarea', { rows: '3', 'aria-label': 'Lesenotizen', placeholder: 'Notizen zu dieser Quelle' });
       notes.value = item.notes;
       notes.onchange = () => update({ notes: notes.value });
@@ -109,6 +139,22 @@ export function createReadingList({ el, button, projectId, openSearch, onCite, o
       let pageCount = 0;
       const prev = button('Vorherige', () => void paintPage(pageNumber - 1), { disabled: true });
       const next = button('Nächste', () => void paintPage(pageNumber + 1), { disabled: true });
+      const zoom=el('select',{'aria-label':'PDF-Zoom'},...[[1,'Seitenbreite'],[1.25,'125 %'],[1.5,'150 %'],[2,'200 %']].map(([v,n])=>new Option(n,v)));
+      zoom.value=String(item.zoom || 1);zoom.onchange=()=>{update({zoom:Number(zoom.value)});void paintPage(pageNumber);};
+      const contents=el('select',{'aria-label':'PDF-Inhaltsverzeichnis'},new Option('Inhaltsverzeichnis',''));
+      contents.onchange=()=>{if(contents.value)void paintPage(Number(contents.value));};
+      const find=el('input',{type:'search',placeholder:'Text im PDF','aria-label':'Text im PDF suchen'});
+      const searchBtn=button('Weitersuchen',async()=>{
+        const doc=pdf,term=find.value.trim().toLocaleLowerCase();if(!doc||!term)return;
+        searchBtn.disabled=true;
+        try{for(let i=1;i<=pageCount;i++){const n=(pageNumber-1+i)%pageCount+1;
+          const page=await doc.getPage(n);const content=await page.getTextContent();
+          if(!dialog.open || selected?.id!==item.id)return;
+          if(content.items.map(t=>t.str).join(' ').toLocaleLowerCase().includes(term)){
+            await paintPage(n);resume.textContent='Treffer auf Seite '+n+'.';return;}}
+          resume.textContent='Kein Treffer im durchsuchbaren Text.';
+        }catch(e){resume.textContent=e.message;}finally{searchBtn.disabled=false;}
+      });
       const markBtn = button('Markierung speichern', () => {
         if (!pendingMark) return;
         update({ annotations: [...selected.annotations, { ...pendingMark, id: crypto.randomUUID(), note: '' }] });
@@ -129,13 +175,24 @@ export function createReadingList({ el, button, projectId, openSearch, onCite, o
           const note = el('textarea', { rows: '2', 'aria-label': `Notiz zur Markierung auf Seite ${mark.page}`, placeholder: 'Notiz zur Markierung' });
           note.value = mark.note;
           note.onchange = () => update({ annotations: selected.annotations.map(old => old.id === mark.id ? { ...old, note: note.value } : old) });
+          const tagInput=el('input',{'aria-label':'Schlagwörter zur Markierung',value:mark.tags||'',placeholder:'Schlagwörter'});
+          tagInput.onchange=()=>update({annotations:selected.annotations.map(old=>old.id===mark.id?{...old,tags:tagInput.value}:old)});
+          const visibility=el('select',{'aria-label':'Sichtbarkeit der Markierung'},new Option('Privat','private'),new Option('Im Projekt sichtbar','project'));
+          visibility.value=mark.shared?'project':'private';
+          visibility.onchange=async()=>{visibility.disabled=true;const share=visibility.value==='project';
+            try{const team=window.manuscriptShell?.firebaseSync;if(!team?.readingMarks)throw Error('Für die Freigabe im Projekt anmelden.');
+              await team.readingMarks(share?'publish':'remove',item.id,{...mark,note:note.value,tags:tagInput.value});
+              if(selected?.id===item.id)update({annotations:selected.annotations.map(m=>m.id===mark.id?{...m,shared:share}:m)});
+            }catch(e){visibility.value=mark.shared?'project':'private';resume.textContent=e.message;}
+            finally{visibility.disabled=false;paintAnnotations();}};
           return el('article', { class: 'reading-mark-card' },
             button(`Seite ${mark.page}`, () => void paintPage(mark.page)),
-            el('blockquote', { text: mark.quote }), note,
+            el('blockquote', { text: mark.quote }), note, tagInput,visibility,
             el('div', { class: 'tools' },
               button('KI dazu fragen', () => { dialog.close(); onAsk(selected, mark); }),
               button('Zitieren', () => void cite(mark.page)),
-              button('Entfernen', () => {
+              button('Entfernen', async () => {
+                if(mark.shared){try{await window.manuscriptShell.firebaseSync.readingMarks('remove',item.id,mark);}catch(e){resume.textContent=e.message;return;}}
                 update({ annotations: selected.annotations.filter(old => old.id !== mark.id) });
                 paintAnnotations();
                 paintHighlights();
@@ -151,15 +208,23 @@ export function createReadingList({ el, button, projectId, openSearch, onCite, o
       main.append(
         el('div', { class: 'reading-list-title' }, el('h3', { text: item.title }),
           el('p', { class: 'muted', text: [item.authors, item.year, item.journal].filter(Boolean).join(' · ') })),
-        el('div', { class: 'tools' }, state,
+        el('div', { class: 'tools' }, state, priority,
           button('Zitieren', () => void cite()),
           button('Mit KI besprechen', () => { dialog.close(); onAsk(selected); }),
           item.url ? el('a', { href: item.url, target: '_blank', rel: 'noopener noreferrer', text: 'Quelle öffnen' }) : null),
         el('div', { class: 'reading-page-controls' }, prev, locationText, next, markBtn),
         stage,
+        el('details',{},el('summary',{text:'PDF-Werkzeuge'}),el('div',{class:'tools'},contents,zoom,find,searchBtn),el('label',{},'PDF auf diesem Gerät speichern',upload)),
         el('details', { class: 'reading-list-notes', open: true }, el('summary', { text: 'Notizen und Markierungen · auf diesem Gerät' }), tags, notes, marks));
       paintAnnotations();
-
+      const teamMarks=el('div');
+      main.append(el('details',{},el('summary',{text:'Fundstellen im Projekt'}),button('Freigegebene Fundstellen laden',async()=>{
+        try{const team=window.manuscriptShell?.firebaseSync;if(!team?.readingMarks)throw Error('Bitte im Projekt anmelden.');
+          const shared=await team.readingMarks('list',item.id);
+          teamMarks.replaceChildren(...shared.map(m=>el('article',{class:'reading-mark-card'},button('Seite '+m.page,()=>void paintPage(m.page)),el('blockquote',{text:m.quote}),el('p',{text:[m.note,m.tags].filter(Boolean).join(' · ')}))));
+          if(!shared.length)teamMarks.textContent='Noch keine Fundstellen freigegeben.';
+        }catch(e){teamMarks.textContent=e.message;}
+      }),teamMarks));
       const pdfRequest = item.localPdf && item.bibkey
         ? '/references/pdf?' + new URLSearchParams({ cite: item.bibkey })
         : item.pdfUrl ? '/literature/pdf-proxy?' + new URLSearchParams({ url: item.pdfUrl }) : '';
@@ -177,7 +242,7 @@ export function createReadingList({ el, button, projectId, openSearch, onCite, o
           const pdfPage = await pdf.getPage(number);
           if (id !== generation) return;
           const original = pdfPage.getViewport({ scale: 1 });
-          const scale = Math.min(1.7, Math.max(240, stage.clientWidth - 24) / original.width);
+          const scale = Number(zoom.value)*Math.min(1.7, Math.max(240, stage.clientWidth - 24) / original.width);
           const viewport = pdfPage.getViewport({ scale });
           const sheet = el('div', { class: 'reading-pdf-sheet', style: `width:${viewport.width}px;height:${viewport.height}px;--total-scale-factor:${scale}` });
           const canvas = el('canvas');
@@ -215,7 +280,7 @@ export function createReadingList({ el, button, projectId, openSearch, onCite, o
         }
       }
 
-      if (!pdfRequest) {
+      if (!pdfRequest && !item.devicePdf) {
         stage.append(el('p', { class: 'muted', text: 'Für diese Quelle ist noch kein PDF hinterlegt.' }));
         if (item.doi) stage.append(button('Open-Access-PDF suchen', async event => {
           const trigger = event.currentTarget;
@@ -235,17 +300,23 @@ export function createReadingList({ el, button, projectId, openSearch, onCite, o
       }
       const id = generation;
       resume.textContent = 'PDF wird geladen …';
-      loadTask = getDocument({ url: scoped(pdfRequest), cMapUrl: '/assets/cmaps/', cMapPacked: true,
-        standardFontDataUrl: '/assets/standard_fonts/', wasmUrl: '/assets/wasm/', isEvalSupported: false });
-      loadTask.promise.then(documentPdf => {
-        if (id !== generation) return;
-        pdf = documentPdf;
-        pageCount = pdf.numPages;
-        resume.textContent = '';
-        return paintPage(Math.min(pageNumber, pageCount));
-      }).catch(() => {
-        if (id === generation) resume.textContent = 'Das PDF konnte nicht geladen werden. Öffne bei Bedarf die Quelle.';
-      });
+      (async()=>{
+        const local=item.devicePdf ? await devicePdf(storageKey+'|'+item.id) : null;
+        if(id!==generation)return;
+        if(item.devicePdf && !local)throw Error('Bitte die PDF-Datei erneut anhängen.');
+        const input=local ? {data:new Uint8Array(await local.arrayBuffer())} : {url:scoped(pdfRequest)};
+        if(id!==generation)return;
+        loadTask=getDocument({...input,cMapUrl:'/assets/cmaps/',cMapPacked:true,standardFontDataUrl:'/assets/standard_fonts/',wasmUrl:'/assets/wasm/',isEvalSupported:false});
+        const documentPdf=await loadTask.promise;if(id!==generation)return;
+        pdf=documentPdf;pageCount=pdf.numPages;resume.textContent='';
+        async function addOutline(items,depth=0){for(const node of items||[]){
+          const dest=typeof node.dest==='string'?await pdf.getDestination(node.dest):node.dest;
+          if(dest){const n=typeof dest[0]==='number'?dest[0]:await pdf.getPageIndex(dest[0]);contents.add(new Option('　'.repeat(depth)+node.title,n+1));}
+          if(node.items?.length)await addOutline(node.items,depth+1);
+        }}
+        addOutline(await pdf.getOutline()).catch(()=>{});contents.disabled=pageCount===0;
+        await paintPage(Math.min(pageNumber,pageCount));
+      })().catch(error=>{if(id===generation)resume.textContent=error.message||'PDF konnte nicht geladen werden.';});
     }
 
     filter.oninput = paintList;

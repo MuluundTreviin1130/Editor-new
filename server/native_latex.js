@@ -1910,6 +1910,14 @@ export async function compileNativeTemplatePdf({
 
   const logs = [];
   let blgText = '';
+  const bibliographyWarnings = [];
+  function recordBibRun(name,run) {
+    logs.push('=== '+name+' (exit='+run.code+') ===\n'+run.output);
+    if(!run.ok){
+      const detail=run.output.split(/\r?\n/).find(line=>/error|couldn.t|not found|missing|illegal|I found no/i.test(line));
+      bibliographyWarnings.push(name+' (Exit '+run.code+')'+(detail?' · '+detail.trim():''));
+    }
+  }
 
   // Pass 1 (fast draft pass to generate .aux/.bcf)
   const pass1 = await runExec(engine, draftArgs, buildDir, env, 90000);
@@ -1922,9 +1930,12 @@ export async function compileNativeTemplatePdf({
     const auxPath = path.join(buildDir, `${jobName}.aux`);
     const bcfPath = path.join(buildDir, `${jobName}.bcf`);
     const auxContent = fs.existsSync(auxPath) ? fs.readFileSync(auxPath, 'utf8') : '';
-    if (fs.existsSync(bcfPath) && tools.biber) {
+    if (fs.existsSync(bcfPath)) {
+      if(!tools.biber) bibliographyWarnings.push('Biber fehlt. Das Literaturverzeichnis ist unvollständig.');
+      else {
       const bibRun = await runExec('biber', [jobName], buildDir, env, 45000);
-      logs.push(`=== biber (exit=${bibRun.code}) ===\n${bibRun.output}`);
+      recordBibRun('Biber',bibRun);
+      }
     } else if (/\\bibdata\{/.test(auxContent) && tools.bibtex) {
       // Some classes write spaces after commas in citation lists that BibTeX rejects.
       const bibtexAux = auxContent.replace(/^\\citation\{([^{}\r\n]*)\}/gm, (_line, keys) => {
@@ -1932,9 +1943,11 @@ export async function compileNativeTemplatePdf({
       });
       if (bibtexAux !== auxContent) fs.writeFileSync(auxPath, bibtexAux, 'utf8');
       const bibRun = await runExec('bibtex', [jobName], buildDir, env, 45000);
-      logs.push(`=== bibtex (exit=${bibRun.code}) ===\n${bibRun.output}`);
+      recordBibRun('BibTeX',bibRun);
       const blgPath = path.join(buildDir, `${jobName}.blg`);
       if (fs.existsSync(blgPath)) blgText = fs.readFileSync(blgPath, 'utf8');
+    } else if (/\\bibdata\{/.test(auxContent)) {
+      bibliographyWarnings.push('BibTeX fehlt. Das Literaturverzeichnis ist unvollständig.');
     }
 
     // Pass 2 (fast draft pass to resolve bibliography citations & cross-refs in .aux)
@@ -1955,6 +1968,8 @@ export async function compileNativeTemplatePdf({
   const combinedLog = logs.join('\n\n');
   fs.writeFileSync(logPath, combinedLog, 'utf8');
 
+  const unresolved=texLogContent.split(/\r?\n/).filter(line=>/Warning: Citation .*undefined|There were undefined citations/.test(line));
+  bibliographyWarnings.push(...new Set(unresolved.slice(0,8)));
   const parsedDiag = parseLoadedClassAndErrors(texLogContent || combinedLog, blgText);
   const generatedPdf = path.join(buildDir, `${jobName}.pdf`);
   const pdfExists = fs.existsSync(generatedPdf) && fs.statSync(generatedPdf).size > 512;
@@ -1997,6 +2012,7 @@ export async function compileNativeTemplatePdf({
     texPath,
     logPath,
     pdfPath: outPdfPath,
+    bibliographyWarnings,
     loadedClassPath: parsedDiag.loadedClassPath,
     loadedBstPath: parsedDiag.loadedBstPath,
     journalOption: adaptMeta.journalOption || '',

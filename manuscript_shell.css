@@ -350,10 +350,7 @@ body.shell{
   --reading-glass:rgba(255,255,255,.90);--reading-glass-border:rgba(22,102,91,.18);
 }
 body.shell #project-rail{background:var(--rail-bg);color:var(--rail-text);border-right:1px solid var(--chrome-line,var(--line));box-shadow:none}
-body.shell #project-rail .rail-head strong,body.shell #project-rail h3{color:var(--rail-muted)}
-body.shell #project-rail :is(button,#rail-toggle){background:var(--rail-btn-bg);color:var(--rail-text);border:1px solid var(--rail-btn-border)}
-body.shell #project-rail button:hover{background:color-mix(in srgb,var(--rail-btn-bg) 72%,var(--accent));border-color:var(--chrome-active-bar,var(--accent));color:var(--rail-text)}
-body.shell #project-rail button[aria-current="true"]{background:color-mix(in srgb,var(--rail-btn-bg) 70%,#255c54);color:#ffffff;border-color:color-mix(in srgb,var(--rail-btn-border) 50%,var(--chrome-active-bar,#d4a359));box-shadow:inset 3px 0 0 var(--chrome-active-bar,var(--accent));font-weight:600}
+body.shell #project-rail .rail-head strong,body.shell #project-rail h3{color:var(--muted)}
 body.shell #rail-size{background:var(--chrome-line,var(--line))}
 body.shell > header{background:var(--paper);border-bottom:1px solid var(--line)}
 #tab-row{background:var(--chrome-bg);border-bottom:1px solid var(--chrome-line);padding:0 10px}
@@ -5038,3 +5035,12 @@ dialog.planning-dialog { width:min(820px,94vw); max-height:88dvh; overflow:auto;
 .planning-dialog>p[role=status] { padding:0 16px; }
 .meaning-comparison mark { background:#fae3aa; color:#352800; }
 @media(max-width:700px){body.shell #tab-row [role=tab] { padding-inline:9px; } .planning-dialog .tools{flex-wrap:wrap;} }
+
+.work-tabs {display:flex;flex-wrap:wrap;gap:.3rem;border-bottom:1px solid var(--border,#8894a633);margin:.5rem 0 1rem}
+.work-tabs [role=tab]{border:0;border-bottom:2px solid transparent;background:transparent;padding:.65rem .8rem}
+.work-tabs [aria-selected=true]{font-weight:650;border-bottom-color:currentColor;color:var(--accent,#286560)}
+#literature-dialog [role=tabpanel][hidden]{display:none}
+.lit-db-status{width:100%;display:grid;grid-template-columns:repeat(auto-fit,minmax(15rem,1fr));gap:.35rem 1rem;padding:0;list-style:none}
+
+body.shell #project-rail{color:var(--ink)}
+body.shell #project-list section{gap:2px}body.shell #project-list section h3{padding:.35rem .5rem .1rem;color:var(--muted)}

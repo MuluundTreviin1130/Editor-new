@@ -28,17 +28,17 @@ Die Liste hält Entscheidungen und offene Aufgaben für die Zusammenarbeit in Gi
 
 ### Aufbau der Literatursuche
 
-- [ ] Die Literatursuche mit Reitern am oberen Rand gliedern. Vorschlag: **Suche & Treffer** als Standardansicht, **Erweiterte Suche** für komplexe Abfragen und **Datenbanken & Zugang** für Quellenauswahl, Hochschulanmeldung und Zugriffsstatus. Suchfeld und wichtigste Filter in der Standardansicht belassen.
-- [ ] Suchbegriff, angewendete Filter und Treffer beim Reiterwechsel erhalten. Aus einem Treffer weiterhin direkt die Quelle öffnen, zitieren oder zur Leseliste hinzufügen können.
+- [x] Die Literatursuche mit Reitern am oberen Rand gliedern. Vorschlag: **Suche & Treffer** als Standardansicht, **Erweiterte Suche** für komplexe Abfragen und **Datenbanken & Zugang** für Quellenauswahl, Hochschulanmeldung und Zugriffsstatus. Suchfeld und wichtigste Filter in der Standardansicht belassen.
+- [x] Suchbegriff, angewendete Filter und Treffer beim Reiterwechsel erhalten. Aus einem Treffer weiterhin direkt die Quelle öffnen, zitieren oder zur Leseliste hinzufügen können.
 
 ### Leseliste
 
 - [x] Erste gerätebezogene Leseliste je Projekt. Quellen aus der Suche und dem Quellenfenster speichern und vorhandene PDFs lesen. Notizen, PDF-Markierungen, Seitenfortschritt und Schlagwörter lokal sichern. Zur markierten Passage einen Chat-Entwurf öffnen oder die Quelle an der Cursorstelle zitieren.
 
-- [ ] In Literaturdatenbank und Literatursuche „Zur Leseliste“ direkt am Treffer anbieten. DOI und andere stabile IDs zur Deduplizierung nutzen und den vorhandenen Eintrag anzeigen, wenn die Quelle bereits gespeichert ist. Zugängliche PDFs direkt übernehmen. Bei Paywall oder Link ohne PDF den Eintrag mit Link speichern und einen späteren Upload ermöglichen.
-- [ ] Eine ruhige PDF-Leseansicht mit Inhaltsverzeichnis, Seitenwechsel, Suche, Zoom und Lesefortschritt anbieten. Lesestatus „Vorgemerkt“, „In Arbeit“ oder „Gelesen“ und Priorität pro Projekt speichern.
+- [x] In Literaturdatenbank und Literatursuche „Zur Leseliste“ direkt am Treffer anbieten. DOI und andere stabile IDs zur Deduplizierung nutzen und den vorhandenen Eintrag anzeigen, wenn die Quelle bereits gespeichert ist. Zugängliche PDFs direkt übernehmen. Bei Paywall oder Link ohne PDF den Eintrag mit Link speichern und einen späteren Upload ermöglichen.
+- [x] Eine ruhige PDF-Leseansicht mit Inhaltsverzeichnis, Seitenwechsel, Suche, Zoom und Lesefortschritt anbieten. Lesestatus „Vorgemerkt“, „In Arbeit“ oder „Gelesen“ und Priorität pro Projekt speichern.
 - [ ] Textstellen im PDF markieren und Notizen sowie Schlagwörter an Markierung oder Quelle hängen. Markierungen mit Seitenzahl und Textzitat speichern. Für Freigaben „Privat“ oder „Im Projekt sichtbar“ anbieten und die vorhandenen Projektberechtigungen übernehmen. PDF-Zugriff und Freigabe von Notizen getrennt behandeln.
-- [ ] In der Leseansicht eine markierte Passage erklären lassen oder Fragen zum Paper stellen. Im Chat die verwendete Passage samt Seite zeigen. Eine Quelle oder einzelne Textstelle direkt zitieren und bei Bedarf denselben BibTeX-Eintrag der Projektbibliografie hinzufügen.
+- [x] In der Leseansicht eine markierte Passage erklären lassen oder Fragen zum Paper stellen. Im Chat die verwendete Passage samt Seite zeigen. Eine Quelle oder einzelne Textstelle direkt zitieren und bei Bedarf denselben BibTeX-Eintrag der Projektbibliografie hinzufügen.
 - [ ] Einen Einstieg „Ähnliche Arbeiten“ anbieten. Zitationsbeziehungen im Stil von ResearchRabbit erkunden, belegte Antworten wie bei Consensus mit Fundstellen verknüpfen und Literatur beim Schreiben ähnlich wie bei Jenni AI verfügbar machen. Die Beziehung zwischen zwei Quellen soll sich erklären lassen.
 
 ### Material für den ersten Entwurf ordnen
@@ -51,7 +51,7 @@ Die Liste hält Entscheidungen und offene Aufgaben für die Zusammenarbeit in Gi
 - [ ] Im Assistenten kontextbezogene Aktionen für die aktuell markierte Passage anbieten.
 - [x] Modell, Kontext und eine einzige Schaltfläche „Verbinden“ im Kopf des KI-Bereichs anzeigen. Die Team-Reiter gehören in den Bereich für Zusammenarbeit.
 - [ ] Erweiterte Optionen bei Bedarf anbieten. Vorschläge erst nach einer Aktion der Nutzerin oder des Nutzers in den Text übernehmen.
-- [ ] Im Dialog für Formulierungsvarianten Original und KI-Vorschlag nebeneinander zeigen. Vor dem Übernehmen die Wörter markieren, an denen sich die wissenschaftliche Aussage ändern könnte, und den Unterschied kurz benennen. Aus „hängt mit höherer Beitrittsabsicht zusammen“ kann etwa „erhöht die Teilnahme“ werden. Hier ändern sich sowohl die behauptete Ursache als auch das untersuchte Merkmal. Die vorgeschlagene Formulierung lässt sich anpassen, übernehmen oder verwerfen.
+- [x] Im Dialog für Formulierungsvarianten Original und KI-Vorschlag nebeneinander zeigen. Vor dem Übernehmen die Wörter markieren, an denen sich die wissenschaftliche Aussage ändern könnte, und den Unterschied kurz benennen. Aus „hängt mit höherer Beitrittsabsicht zusammen“ kann etwa „erhöht die Teilnahme“ werden. Hier ändern sich sowohl die behauptete Ursache als auch das untersuchte Merkmal. Die vorgeschlagene Formulierung lässt sich anpassen, übernehmen oder verwerfen.
 - [x] Beim Wechsel zwischen Reitern Eingaben und Verlauf erhalten und den Wechsel über die Tastatur unterstützen.
 - [x] Reiterwechsel, Tastaturbedienung und Erhalt des Entwurfs bei 768 und 1440 Pixeln Fensterbreite prüfen.
 

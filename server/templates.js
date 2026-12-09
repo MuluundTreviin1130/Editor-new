@@ -1795,6 +1795,7 @@ export function updateTemplatePreviewResult(token, result = {}) {
   entry.engine = result.engine || entry.engine;
   entry.loadedClassPath = result.loadedClassPath || '';
   entry.loadedBstPath = result.loadedBstPath || '';
+  entry.bibliographyWarnings = result.bibliographyWarnings || [];
   entry.texPath = result.texPath || '';
   entry.logPath = result.logPath || '';
   entry.log = result.log || '';

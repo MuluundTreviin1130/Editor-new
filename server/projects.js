@@ -178,12 +178,15 @@ export function setProjectName(sourcePath, name) {
 export function listProjects(currentSource) {
   const items = [];
   const seen = new Set();
+  const paths = new Set();
 
   const addProject = (srcPath, forcedId, group = 'Projekte', isDefault = false) => {
     if (!srcPath || !fs.existsSync(srcPath)) return;
     const key = forcedId || projectKey(srcPath);
-    if (seen.has(key)) return;
+    const canonical = fs.realpathSync(srcPath);
+    if (seen.has(key) || paths.has(canonical)) return;
     seen.add(key);
+    paths.add(canonical);
     const stat = fs.statSync(srcPath);
     items.push({
       key,
@@ -433,7 +436,8 @@ export async function compileProjectPdf(sourcePath, options = {}) {
     template: nativeRes?.template || builtMeta?.template || options.template || '',
     templateLabel: tplLabel,
     publisher: nativeRes?.publisher || builtMeta?.publisher || '',
-    message: `PDF aktuell${tplInfo}`,
+    bibliographyWarnings: nativeRes?.bibliographyWarnings || [],
+    message: 'PDF aktuell'+tplInfo+(nativeRes?.bibliographyWarnings?.length?' · Literaturverzeichnis prüfen: '+nativeRes.bibliographyWarnings[0]:''),
     log: combinedLog,
   };
 }

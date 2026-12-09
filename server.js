@@ -853,6 +853,7 @@ app.post('/project/template-preview', async (req, res) => {
             engine: compiled.engine || '',
             loadedClassPath: compiled.loadedClassPath || '',
             loadedBstPath: compiled.loadedBstPath || '',
+            bibliographyWarnings: compiled.bibliographyWarnings || [],
             journalOption: compiled.journalOption || entry.journalOption || '',
           },
         };
@@ -937,6 +938,7 @@ app.get('/project/template-status', (req, res) => {
     engine: entry.engine || '',
     loadedClassPath: entry.loadedClassPath || '',
     loadedBstPath: entry.loadedBstPath || '',
+    bibliographyWarnings: entry.bibliographyWarnings || [],
     journalOption: entry.journalOption || '',
   });
 });

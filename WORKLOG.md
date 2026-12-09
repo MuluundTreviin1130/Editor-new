@@ -86,20 +86,25 @@ Arbeitsbasis: GitHub `main` in `MuluundTreviin1130/Editor-new` (actual version).
 
 | Check | Ergebnis |
 | --- | --- |
-| App / GitHub main | Lauffähig; Cloud-Build-Check an `main` beobachtet |
+| App / GitHub main | Lauffähig; Stack Cleanup → Slim → Security/Publish nach `main` |
 | KI-Tiefenprüfung lokal | ok; UI zeigt Prüffrage, Bestätigen/Ausblenden, „Erneut prüfen“ |
-| KI-Tiefenprüfung live | OPENAI_API_KEY an App gebunden; VM ohne Key → Live erst auf published App |
+| KI-Tiefenprüfung live | OPENAI an published App gebunden; Lauf auf Live-URL noch offen |
 | Firestore Rules (lokal) | bestehendes Skript `scripts/check-reading-permissions.mjs` |
 | 2 echte Konten Freigabe | blockiert — Status `scripts/firebase-two-accounts-status.json` |
 | Hochschulzugang Browser vs API | Matrix finalisiert (`scripts/campus-access-matrix.json`); freie APIs ok; Live-Uni-Login + lizenzierte Keys offen |
 | Harness | `scripts/accept-paket-b.mjs` |
-| Repo-Sauberkeit | `main` = sole actual; Roadmap 8 Commits hinter `main`; Sample-PDFs/AI-Studio-Dump aus Git entfernt; Slim-Publish `apps/editor-hosted` |
+| Security/Publish | Auth für KI-/Content-Routen; OAuth-Allowlist + Callback-Origin; Sync scrubt Secrets; Preview live |
+| Startseite | Ordner `starting-page/` (Landing, klar vom Editor-Root getrennt) |
+| Repo-Sauberkeit | `main` = sole actual; Sample-PDFs/AI-Studio-Dump aus Git entfernt; Slim-Publish `apps/editor-hosted` |
+
+**Published Preview:** https://manuscript-editor.apps.grok.bot (privat). Weitere Provider-Secrets bewusst optional; Fallback lokal.
 
 **Offen für Paket B (mit externen Konten / Live-Modellen):**
 
 1. Projektfreigaben und PDF-Markierungen mit zwei echten angemeldeten Konten gegen Firebase Auth / Firestore prüfen (`scripts/firebase-two-accounts-status.json`).
 2. Hochschulzugänge je Anbieter mit einem real lizenzierten Konto: Browser-Volltext je Verlag (Editor-Suche freier Anbieter ist verifiziert).
 3. KI-Tiefenprüfung auf der published App mit gebundenem OPENAI ausführen (Zitat, Prüffrage, Bestätigen, Ausblenden, Erneut prüfen).
+4. Manuelles Repo-Rename `Editor-new` → `manuscript-editor` in GitHub Settings.
 
 ## Historischer Arbeitsstand vom 27. November 2026
 

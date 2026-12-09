@@ -27,6 +27,7 @@ const excludes = [
   '--exclude=node_modules',
   '--exclude=.git',
   '--exclude=apps',
+  '--exclude=starting-page',
   '--exclude=manuscript_projects',
   '--exclude=public/assets/aistudio',
   '--exclude=latex-publisher-packages',

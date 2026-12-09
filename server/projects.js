@@ -363,6 +363,7 @@ export async function compileProjectPdf(sourcePath, options = {}) {
 
   try {
     const tools = detectNativeTexTools();
+    const canBuiltin = hasBuiltinPdfEngine();
     if (tools.available || requireNativeOnly) {
       nativeRes = await compileNativeTemplatePdf({
         sourcePath,
@@ -375,7 +376,20 @@ export async function compileProjectPdf(sourcePath, options = {}) {
       });
       if (nativeRes.log) logs.push(nativeRes.log);
       ok = Boolean(nativeRes.ok);
-    } else if (hasBuiltinPdfEngine()) {
+      // If TinyTeX/TeX Live fails (missing packages, env), still serve a usable A4 preview.
+      if (!ok && !requireNativeOnly && canBuiltin) {
+        usedBuiltinFallback = true;
+        builtMeta = await compileBuiltInPdf(sourcePath, text, outPdf, {
+          template: options.template || '',
+          columns: options.columns,
+          citations: options.citations || {},
+          references: options.references || [],
+          resolveFigureFile,
+        });
+        if (builtMeta.log) logs.push(builtMeta.log);
+        ok = builtMeta.ok;
+      }
+    } else if (canBuiltin) {
       // Cloud/preview fallback when no native TeX binary (TeX Live / TinyTeX) is installed on the host
       usedBuiltinFallback = Boolean(strictNative);
       builtMeta = await compileBuiltInPdf(sourcePath, text, outPdf, {
@@ -399,6 +413,11 @@ export async function compileProjectPdf(sourcePath, options = {}) {
       });
       if (nativeRes.log) logs.push(nativeRes.log);
       ok = Boolean(nativeRes.ok);
+    } else {
+      logs.push(
+        'Kein PDF-Compiler verfügbar: weder nativer LaTeX (pdflatex/xelatex/lualatex) noch Chromium für den integrierten Renderer.',
+      );
+      ok = false;
     }
   } catch (err) {
     logs.push(`Compiler-Fehler: ${err?.message || String(err)}`);

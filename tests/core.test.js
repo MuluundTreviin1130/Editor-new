@@ -26,6 +26,8 @@ import {
   validateLatexSource,
   compileBuiltInPdf,
   closePdfBrowser,
+  hasBuiltinPdfEngine,
+  resolveChromiumExecutable,
 } from '../server/pdf_compiler.js';
 import {
   buildLiteratureLinks,
@@ -945,6 +947,9 @@ test('pdf_compiler: full manuscript HTML has zero LaTeX leaks and built-in compi
 
   assert.equal(resolveTemplateProfile(sourceText, 'mdpi').family, 'mdpi');
   assert.equal(resolveTemplateProfile(sourceText, 'revtex-reprint').sectionNumberStyle, 'roman');
+
+  assert.equal(hasBuiltinPdfEngine(), true, 'Chromium/Chrome muss für den integrierten PDF-Compiler gefunden werden');
+  assert.ok(resolveChromiumExecutable(), 'resolveChromiumExecutable sollte einen Browserpfad liefern');
 
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'manuscript-pdf-'));
   const outPdf = path.join(tmpDir, 'compiled.pdf');

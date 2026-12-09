@@ -31,6 +31,7 @@ var cachedPlaywright = null;
 var sharedBrowser = null;
 var browserLaunching = null;
 var idleCloseTimer = null;
+var cachedChromiumPath = undefined;
 
 function scheduleBrowserIdleClose() {
   if (idleCloseTimer) clearTimeout(idleCloseTimer);
@@ -52,12 +53,64 @@ export async function closePdfBrowser() {
   }
 }
 
-export function hasBuiltinPdfEngine() {
+function discoverPlaywrightChromium() {
+  for (const root of ['/ms-playwright', path.join(os.homedir(), '.cache', 'ms-playwright')]) {
+    try {
+      if (!fs.existsSync(root)) continue;
+      const entries = fs.readdirSync(root).filter((n) => /^chromium/i.test(n)).sort().reverse();
+      for (const dir of entries) {
+        for (const rel of [
+          'chrome-headless-shell-linux64/chrome-headless-shell',
+          'chrome-linux/chrome',
+          'chrome-linux64/chrome',
+        ]) {
+          const cand = path.join(root, dir, rel);
+          if (fs.existsSync(cand)) return cand;
+        }
+      }
+    } catch {}
+  }
+  return '';
+}
+
+/** Prefer system Chrome/Chromium before Playwright's optional download path. */
+export function resolveChromiumExecutable(playwrightMod = null) {
+  if (cachedChromiumPath !== undefined) return cachedChromiumPath;
+  const candidates = [
+    process.env.CHROMIUM_PATH,
+    '/usr/local/bin/google-chrome',
+    '/opt/google/chrome/chrome',
+    '/usr/bin/google-chrome',
+    '/usr/bin/google-chrome-stable',
+    '/usr/bin/chromium',
+    '/usr/bin/chromium-browser',
+    '/snap/bin/chromium',
+    discoverPlaywrightChromium(),
+  ];
+  if (playwrightMod?.chromium?.executablePath) {
+    try {
+      candidates.push(playwrightMod.chromium.executablePath());
+    } catch {}
+  }
+  const found = candidates.find((p) => p && fs.existsSync(p)) || '';
+  cachedChromiumPath = found;
+  return found;
+}
+
+function hasPlaywrightPackage() {
   if (cachedPlaywright) return true;
   for (const candidate of getPlaywrightCandidates()) {
     if (candidate.startsWith('/') && fs.existsSync(candidate)) return true;
   }
-  return ['playwright','playwright-core'].some(name=>fs.existsSync(path.join(process.cwd(),'node_modules',name)));
+  return ['playwright', 'playwright-core'].some((name) =>
+    fs.existsSync(path.join(process.cwd(), 'node_modules', name)),
+  );
+}
+
+export function hasBuiltinPdfEngine() {
+  if (!hasPlaywrightPackage()) return false;
+  // Require a real browser binary — package alone is not enough (Playwright may not have downloaded Chromium).
+  return Boolean(resolveChromiumExecutable());
 }
 
 async function loadPlaywright() {
@@ -88,32 +141,12 @@ async function getBrowser() {
     if (!pw) {
       throw new Error('Kein PDF-Renderer (Playwright/Chromium) gefunden.');
     }
-    const discoverPlaywrightChromium = () => {
-      for (const root of ['/ms-playwright', path.join(os.homedir(), '.cache', 'ms-playwright')]) {
-        try {
-          if (!fs.existsSync(root)) continue;
-          const entries = fs.readdirSync(root).filter((n) => /^chromium/i.test(n)).sort().reverse();
-          for (const dir of entries) {
-            for (const rel of [
-              'chrome-headless-shell-linux64/chrome-headless-shell',
-              'chrome-linux/chrome',
-              'chrome-linux64/chrome',
-            ]) {
-              const cand = path.join(root, dir, rel);
-              if (fs.existsSync(cand)) return cand;
-            }
-          }
-        } catch {}
-      }
-      return '';
-    };
-    const executablePath = [
-      process.env.CHROMIUM_PATH,
-      pw.chromium.executablePath(),
-      discoverPlaywrightChromium(),
-      '/usr/bin/chromium',
-      '/usr/bin/google-chrome',
-    ].find((p) => p && fs.existsSync(p));
+    const executablePath = resolveChromiumExecutable(pw);
+    if (!executablePath) {
+      throw new Error(
+        'Kein Chromium/Chrome für den PDF-Compiler gefunden. Setze CHROMIUM_PATH oder installiere chromium/google-chrome.',
+      );
+    }
     const browser = await pw.chromium.launch({
       executablePath,
       args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage'],

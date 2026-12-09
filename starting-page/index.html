@@ -1,210 +1,150 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="de">
 <head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>4writing — Wissenschaftlich schreiben im Web, am Desktop &amp; am Smartphone</title>
-  <meta name="description" content="Startseite / Landing für 4writing. Wissenschaftlicher Manuskript-Editor für Web, Desktop (Windows, macOS, Linux) und Smartphone (iOS, Android)." />
-  <meta name="theme-color" content="#0f3d36" />
-  <meta name="mobile-web-app-capable" content="yes" />
-  <meta name="apple-mobile-web-app-capable" content="yes" />
-  <meta name="apple-mobile-web-app-title" content="4writing" />
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="4writing verbindet wissenschaftliches Schreiben, Stilprüfung, Literaturarbeit und LaTeX in einem Editor.">
+  <title>4writing · Der Editor für wissenschaftliche Manuskripte</title>
+  <meta name="theme-color" content="#14312e" />
   <link rel="manifest" href="/manifest.webmanifest" />
   <link rel="icon" type="image/svg+xml" href="/public/icon.svg" />
   <link rel="apple-touch-icon" href="/public/apple-touch-icon.png" />
-  <link rel="stylesheet" href="/starting-page/landing.css" />
+  <link rel="stylesheet" href="/starting-page/landing.css">
 </head>
 <body>
   <div class="landing-ribbon" role="note">
     <span>Startseite · Landing · kein Editor</span>
     <a href="/starting-page/README.md">Ordner-README</a>
   </div>
-
+  <a class="skip-link" href="#main-content">Zum Inhalt</a>
   <header class="site-header">
-    <a class="brand" href="/start" aria-label="4writing Startseite">
-      <span class="brand-mark" aria-hidden="true">4w</span>
-      <span class="brand-name">4writing</span>
-    </a>
-    <nav class="top-nav" aria-label="Hauptnavigation">
-      <a href="#plattformen">Web · Desktop · Handy</a>
-      <a href="#arbeitsarten">Arbeitsarten</a>
-      <a href="#offline-sync">Offline &amp; Sync</a>
-    </nav>
+    <div class="header-inner">
+      <a class="brand" href="/start" aria-label="4writing Startseite"><span class="brand-mark" aria-hidden="true">4</span>4writing</a>
+      <nav aria-label="Hauptnavigation">
+        <a class="nav-features" href="#funktionen">Funktionen</a>
+        <a href="#apps">Apps</a>
+      </nav>
+      <div class="header-actions">
+        <a id="header-open-editor" class="secondary" href="/editor?from=start">Editor öffnen</a>
+      </div>
+    </div>
   </header>
-
-  <main>
+  <main id="main-content">
     <section class="hero" aria-labelledby="hero-title">
-      <div>
-        <p class="kicker">Wissenschaftliches Schreiben · LaTeX · Word · PDF</p>
-        <h1 id="hero-title">Ein Manuskript. Überall verfügbar — auch offline.</h1>
-        <p class="lede">
-          Schreibe Abschlussarbeiten, Fachartikel, Reviews, Skripte und Fachbücher mit paralleler
-          Word- und LaTeX-Ansicht, offiziellen Verlagsvorlagen und kostenlosem Sync über deine eigene Cloud.
-        </p>
-
-        <div class="hero-actions">
-          <a id="hero-open-editor" class="btn btn-primary" href="/editor?from=start">
-            Anmelden &amp; Editor öffnen
-          </a>
-          <button id="desktop-primary-btn" type="button" class="btn btn-secondary" data-open-desktop>
-            Desktop-App · Windows
-          </button>
-          <button type="button" class="btn btn-secondary" data-open-mobile>
-            Smartphone-App · iOS &amp; Android
-          </button>
-        </div>
-
-        <p class="hero-meta">
-          Web-Editor sofort im Browser · Desktop für Windows, macOS &amp; Linux · Smartphone für iOS, Android &amp; PWA
-        </p>
-      </div>
-
-      <aside class="signin-card" aria-labelledby="signin-title">
-        <h2 id="signin-title">Anmelden &amp; loslegen</h2>
-        <p class="hint">
-          Im Vorab-Zugang sind <strong>vorerst keine Zugangsdaten erforderlich</strong> — ein Klick führt dich direkt in den Editor.
-        </p>
-        <form id="signin-form" novalidate>
-          <div class="field">
-            <label for="signin-name">Anzeigename (optional)</label>
-            <input id="signin-name" name="name" type="text" autocomplete="name" placeholder="z. B. Dr. Anna Beispiel" />
+      <div class="hero-copy">
+        <p class="eyebrow">Der Editor für wissenschaftliche Manuskripte</p>
+        <h1 id="hero-title">Von der ersten Zeile <em>zum fertigen Paper.</em></h1>
+        <div class="hero-intro">
+          <p>Schreib dein Manuskript, prüfe Formulierungen und besprich Änderungen mit deinem Team. Mit LaTeX und deinen Werkzeugen für die Recherche.</p>
+          <div class="hero-actions">
+            <a id="hero-open-editor" class="primary" href="/editor?from=start">Editor öffnen</a>
+            <button id="desktop-primary-btn" type="button" class="secondary" data-open-desktop>Desktop-App</button>
+            <button type="button" class="secondary" data-open-mobile>Smartphone-App</button>
           </div>
-          <div id="passcode-wrap" class="field" hidden>
-            <label for="signin-passcode">Zugangscode</label>
-            <input id="signin-passcode" name="passcode" type="password" autocomplete="current-password" placeholder="Zugangscode eingeben" />
-          </div>
-          <button id="signin-submit-btn" type="submit" class="btn btn-primary signin-submit">
-            Anmelden &amp; zum Editor
-          </button>
           <p id="signin-status" class="signin-status" role="status" aria-live="polite"></p>
-        </form>
-
-        <hr class="signin-divider" />
-
-        <div class="quick-apps" aria-label="Direkte App-Zugänge">
-          <button type="button" class="btn btn-quiet" data-open-desktop>Desktop-App wählen</button>
-          <button type="button" class="btn btn-quiet" data-open-mobile>Handy-App &amp; QR-Code</button>
         </div>
-      </aside>
+      </div>
+      <figure class="hero-stage" aria-label="Beispielansicht eines Manuskripts mit Stilvorschlag">
+        <div class="hero-editor" aria-hidden="true">
+          <div class="hero-editor-bar">
+            <span class="editor-file"><span></span> review.tex</span>
+            <span class="editor-views"><b>Manuskript</b><span>LaTeX</span></span>
+          </div>
+          <div class="hero-ribbon"><span>Start</span><span>Einfügen</span><span>Referenzen</span><b>Überprüfen</b><span>Layout</span></div>
+          <div class="hero-editor-body">
+            <div class="hero-outline">
+              <span>Gliederung</span>
+              <div><b>Abstract</b><span>Introduction</span><span>Methods</span><span>References</span></div>
+            </div>
+            <div class="hero-page" lang="en">
+              <span class="hero-paper-type">Review article</span>
+              <p class="hero-paper-title">Designing resilient energy systems</p>
+              <p class="hero-abstract">Abstract</p>
+              <p class="hero-paper-text">This review examines how energy-system models handle uncertainty. The results <mark>are able to inform</mark> long-term planning decisions.</p>
+              <div class="hero-paper-lines"><span></span><span></span><span></span></div>
+            </div>
+            <div class="hero-sidebar">
+              <div class="hero-sidebar-title"><span></span> Schreibprüfung</div>
+              <div class="hero-suggestion">
+                <span>Stilvorschlag</span>
+                <del lang="en">are able to inform</del><b lang="en">can inform</b>
+                <p>Kürzer und direkter.</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </figure>
     </section>
 
-    <section id="plattformen" class="section" aria-labelledby="platforms-title">
-      <div class="section-head">
-        <h2 id="platforms-title">Eine Codebasis für Web, Desktop und Smartphone</h2>
-        <p>Starte direkt im Browser oder lade dir 4writing für deinen Rechner und dein Smartphone herunter.</p>
-      </div>
-
-      <div class="platform-grid">
-        <article class="platform-card">
-          <h3>Web-Editor</h3>
-          <p class="platform-subtitle">Ohne Installation im Browser</p>
-          <p>Direkt starten, im Word- oder LaTeX-Modus schreiben, Quellen prüfen und mit deiner Cloud abgleichen.</p>
-          <ul class="platform-list">
-            <li>Sofortiger Einstieg ohne Zugangsdaten-Zwang</li>
-            <li>Arbeits-PDF &amp; Word-Export direkt im Browser</li>
-            <li>Offline-Puffer via Service Worker &amp; IndexedDB</li>
-          </ul>
-          <div class="card-actions">
-            <a class="btn btn-primary" href="/editor?from=start">Web-Editor öffnen</a>
-          </div>
-        </article>
-
-        <article class="platform-card">
-          <h3>Desktop-App (Electron)</h3>
-          <p class="platform-subtitle">Windows · macOS · Linux · Dauerhaft offline</p>
-          <div class="os-switcher" role="group" aria-label="Betriebssystem wählen">
-            <button type="button" class="os-btn" data-os-pick="windows" aria-pressed="true">Windows</button>
-            <button type="button" class="os-btn" data-os-pick="macos" aria-pressed="false">macOS</button>
-            <button type="button" class="os-btn" data-os-pick="linux" aria-pressed="false">Linux</button>
-          </div>
-          <p id="desktop-os-note">
-            Alle offiziellen Verlagsvorlagen (~14,4 MB) sind bereits enthalten; Ein-Klick-TinyTeX schaltet dauerhaften Offline-LaTeX-PDF-Export frei.
-          </p>
-          <ul class="platform-list">
-            <li>Lokaler Server auf deinem Gerät (kein Upload nötig)</li>
-            <li>Direkter Sync mit iCloud, OneDrive &amp; Dropbox-Ordnern</li>
-            <li>Offline-Sprachpakete, Thesaurus &amp; optional lokales Ollama</li>
-          </ul>
-          <div class="card-actions">
-            <button id="desktop-card-btn" type="button" class="btn btn-primary" data-open-desktop>
-              Für Windows (.exe) laden
-            </button>
-          </div>
-        </article>
-
-        <article class="platform-card">
-          <h3>Smartphone-App (Capacitor &amp; PWA)</h3>
-          <p class="platform-subtitle">iOS · Android · Einhändig bedienbar</p>
-          <p>Unterwegs Manuskripte prüfen, Literatur lesen, Stellen markieren und Ideen festhalten — mit selektivem Offline-Speicher.</p>
-          <ul class="platform-list">
-            <li>4-Tab-Navigation für den Daumenbereich</li>
-            <li>Einzelne Projekte &amp; PDFs für unterwegs anpinnen</li>
-            <li>Optionales Pro-Abo für Verlags-LaTeX-Builds am Handy</li>
-          </ul>
-          <div class="card-actions">
-            <button id="mobile-pwa-btn" type="button" class="btn btn-primary">Als Web-App installieren</button>
-            <button type="button" class="btn btn-secondary" data-open-mobile>iOS / Android &amp; QR</button>
-          </div>
-        </article>
-      </div>
+    <section id="apps" class="download-strip" aria-label="Desktop- und Smartphone-App">
+      <article class="download-card">
+        <h3>Desktop-App</h3>
+        <p id="desktop-os-note">Windows, macOS und Linux — mit Verlagsvorlagen und lokalem Offline-PDF.</p>
+        <button id="desktop-card-btn" type="button" class="primary" data-open-desktop>Desktop-App laden</button>
+      </article>
+      <article class="download-card">
+        <h3>Smartphone-App</h3>
+        <p>iOS, Android und installierbare Web-App — Manuskripte unterwegs lesen und markieren.</p>
+        <button type="button" class="primary" data-open-mobile>Smartphone-App · iOS &amp; Android</button>
+      </article>
     </section>
 
-    <section id="arbeitsarten" class="section" aria-labelledby="worktypes-title">
-      <div class="section-head">
-        <h2 id="worktypes-title">Passt sich an jedes neue Projekt an</h2>
-        <p>Beim Anlegen eines neuen Projekts wählst du kurz die Arbeitsart — beim täglichen Weiterarbeiten landest du ohne Unterbrechung direkt im Text.</p>
+    <section id="funktionen" class="features" aria-labelledby="features-title">
+      <div class="section-intro">
+        <h2 id="features-title">Ein Manuskript. Der ganze Workflow.</h2>
       </div>
-
-      <div class="work-types">
-        <div class="work-item">
-          <strong>Abschlussarbeit</strong>
-          <span>Bachelorarbeit, Masterarbeit &amp; Dissertation mit Meilensteinen und Vorgaben.</span>
-        </div>
-        <div class="work-item">
-          <strong>Fachartikel / Paper</strong>
-          <span>Verlagsvorlagen (MDPI, IEEE, Elsevier, Springer, Nature) &amp; Reviewer-Check.</span>
-        </div>
-        <div class="work-item">
-          <strong>Literaturreview</strong>
-          <span>Systematisches Review, Screening, PRISMA-2020 und Evidenztabelle.</span>
-        </div>
-        <div class="work-item">
-          <strong>Lehrveranstaltungsskript</strong>
-          <span>Vorlesungsskripte, Übungsblätter und Handouts mit klarem Drucklayout.</span>
-        </div>
-        <div class="work-item">
-          <strong>Fachbuch / Lehrbuch</strong>
-          <span>Kapitelstruktur, Verzeichnisse und ruhige Langtext-Navigation.</span>
-        </div>
-        <div class="work-item">
-          <strong>Forschungs- / Förderantrag</strong>
-          <span>Arbeitspakete, Zeitplan, Seitenbudget und Impact-Struktur.</span>
-        </div>
-        <div class="work-item">
-          <strong>Technischer Bericht / Whitepaper</strong>
-          <span>Executive Summary, Kennzahlen und sauberes Berichts-PDF.</span>
-        </div>
-        <div class="work-item">
-          <strong>Seminararbeit / Exposé</strong>
-          <span>Aufgeräumter Einstieg für Hausarbeiten und Promotions-Exposés.</span>
-        </div>
-      </div>
-    </section>
-
-    <section id="offline-sync" class="section" aria-labelledby="offline-title">
-      <div class="section-head">
-        <h2 id="offline-title">Deine eigene Cloud gratis — Pro-Cloud optional</h2>
-        <p>
-          Verbinde Google Drive, OneDrive, iCloud Drive, Dropbox, Nextcloud oder GitHub ohne laufende Serverkosten.
-          Offline-Änderungen laufen automatisch in eine sichere Warteschlange und werden nie still überschrieben.
-        </p>
-      </div>
-      <div class="landing-note">
-        <span><strong>Abgrenzung:</strong> Dateien unter <code>starting-page/</code> sind rein statische Landing-Seiten — der Manuskript-Editor läuft getrennt unter <code>/editor</code>.</span>
-        <span>4writing · <a href="/editor?from=start">Direkt zum Editor</a></span>
+      <div class="feature-showcase">
+        <div class="feature-tabs" role="tablist" aria-label="Manuskript-Workflow" hidden></div>
+        <article class="feature" data-feature="Schreiben" id="feature-writing">
+          <div class="feature-visual feature-writing" aria-hidden="true" lang="en">
+            <div class="feature-example"><del>in order to compare</del><strong>to compare</strong></div>
+          </div>
+          <h3>Text überarbeiten</h3>
+          <p>Prüfe dein wissenschaftliches Englisch und entscheide Satz für Satz, welche Stil- und KI-Vorschläge du übernimmst.</p>
+        </article>
+        <article class="feature" data-feature="Quellen" id="feature-sources">
+          <div class="feature-visual feature-sources" aria-hidden="true">
+            <div class="feature-example"><small>Literatur</small><span class="example-lines"><span></span><span></span></span><strong>BibTeX</strong></div>
+          </div>
+          <h3>Mit Quellen arbeiten</h3>
+          <p>Recherchiere in OpenAlex und Crossref, übernimm Einträge in deine BibTeX-Bibliothek und öffne Belege direkt aus dem Text.</p>
+        </article>
+        <article class="feature" data-feature="Zusammenarbeit" id="feature-team">
+          <div class="feature-visual feature-team" aria-hidden="true">
+            <div class="showcase-comment">
+              <span class="comment-avatar">LK</span>
+              <div><strong>Kommentar zur Einleitung</strong><p>Kannst du die Forschungslücke hier genauer benennen?</p><span>Am Absatz verankert</span></div>
+            </div>
+          </div>
+          <h3>Feedback direkt am Manuskript</h3>
+          <p>Kommentiere markierte Textstellen, halte Aufgaben fest und prüfe nachverfolgte Änderungen. Teile Rückmeldungen mit deinen Co-Autor:innen.</p>
+        </article>
+        <article class="feature" data-feature="LaTeX und PDF" id="feature-layout">
+          <div class="feature-visual feature-layout" aria-hidden="true">
+            <div class="feature-example"><code>\section{Results}</code><span class="mini-pdf"><span></span><span></span></span></div>
+          </div>
+          <h3>In LaTeX setzen</h3>
+          <p>Wechsle vom Manuskript zum LaTeX-Quelltext und sieh in der PDF-Vorschau, wie dein Paper gesetzt ist.</p>
+        </article>
+        <article class="feature" data-feature="Anbindungen" id="feature-integrations">
+          <div class="feature-visual feature-integrations" aria-hidden="true">
+            <div class="showcase-tools">
+              <div><strong>Zotero</strong><span>Literatur</span></div>
+              <div><strong>Slack</strong><span>Feedback</span></div>
+              <div><strong>OpenAI</strong><span>Schreibassistenz</span></div>
+              <div><strong>Perplexity</strong><span>Quellen zur Textstelle</span></div>
+            </div>
+          </div>
+          <h3>Deine Werkzeuge am Text</h3>
+          <p>Greife auf deine Zotero-Bibliothek zu, teile Kommentare und binde KI-Dienste wie OpenAI, Gemini oder Perplexity ein.</p>
+        </article>
       </div>
     </section>
   </main>
+  <footer>
+    <a class="brand" href="/start"><span class="brand-mark" aria-hidden="true">4</span>4writing</a>
+    <a href="/editor?from=start">Editor öffnen</a>
+  </footer>
 
   <dialog id="desktop-modal" class="app-modal" aria-labelledby="desktop-modal-title">
     <h3 id="desktop-modal-title">4writing Desktop-App</h3>
@@ -214,34 +154,29 @@
       <button type="button" class="os-btn" data-os-pick="macos" aria-pressed="false">macOS (.dmg)</button>
       <button type="button" class="os-btn" data-os-pick="linux" aria-pressed="false">Linux (.AppImage)</button>
     </div>
-    <p>
-      Alle offiziellen Verlagsvorlagen sind im Paket enthalten. Beim ersten Verlags-PDF richtet die App auf Wunsch
-      einmalig TinyTeX lokal ein — danach arbeitest du dauerhaft offline.
-    </p>
+    <p>Alle offiziellen Verlagsvorlagen sind im Paket enthalten. Beim ersten Verlags-PDF richtet die App auf Wunsch einmalig TinyTeX lokal ein.</p>
     <div class="modal-actions">
-      <a id="desktop-modal-release-link" class="btn btn-primary" href="https://github.com/MuluundTreviin1130/Editor-new/releases/latest" target="_blank" rel="noopener noreferrer">
-        Installer laden
-      </a>
-      <button type="button" class="btn btn-secondary" data-close-modal>Schließen</button>
+      <a id="desktop-modal-release-link" class="primary" href="https://github.com/MuluundTreviin1130/Editor-new/releases/latest" target="_blank" rel="noopener noreferrer">Installer laden</a>
+      <button type="button" class="secondary" data-close-modal>Schließen</button>
     </div>
   </dialog>
 
   <dialog id="mobile-modal" class="app-modal" aria-labelledby="mobile-modal-title">
-    <h3 id="mobile-modal-title">4writing am Smartphone (iOS &amp; Android)</h3>
-    <p>Öffne 4writing direkt am Handy als installierbare Web-App (PWA) oder nutze die vorbereiteten Capacitor-Builds für iOS und Android.</p>
+    <h3 id="mobile-modal-title">4writing Smartphone-App</h3>
+    <p>Öffne 4writing am Handy als installierbare Web-App oder nutze die Capacitor-Builds für iOS und Android.</p>
     <div class="qr-wrap">
       <div id="mobile-qr-box" class="qr-box" aria-hidden="true"></div>
       <div>
         <strong>Direkt am Handy öffnen</strong>
         <p id="mobile-url-display" style="word-break: break-all;"></p>
         <p id="ios-install-hint" hidden>
-          <strong>iPhone / iPad (Safari):</strong> Tippe unten auf <em>Teilen</em> und wähle <em>Zum Home-Bildschirm</em>.
+          <strong>iPhone / iPad (Safari):</strong> Tippe auf <em>Teilen</em> und wähle <em>Zum Home-Bildschirm</em>.
         </p>
       </div>
     </div>
     <div class="modal-actions">
-      <a class="btn btn-primary" href="/editor?from=start">Mobil-Ansicht testen</a>
-      <button type="button" class="btn btn-secondary" data-close-modal>Schließen</button>
+      <a class="primary" href="/editor?from=start">Mobil-Ansicht testen</a>
+      <button type="button" class="secondary" data-close-modal>Schließen</button>
     </div>
   </dialog>
 

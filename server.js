@@ -1,6 +1,5 @@
 import os from 'node:os';
 import {createTemplateFixture} from './server/template_fixture.js';
-import {compileNativeTemplatePdf as compileTestPdf} from './server/native_latex.js';
 import {registerDocumentLayouts,applySelectedWordLayout} from './server/document_layouts.js';
 import {relatedPublications,explainSourceRelation,buildGroundedWritingAnswer} from './server/services.js';
 import { registerResearchGraphics } from './server/research_graphics.js';
@@ -288,6 +287,23 @@ const PORT = Number(
   process.env.APP_PORT || (process.env.STANDALONE === '1' ? process.env.PORT : 3000) || 3000
 );
 const HOST = process.env.HOST || '0.0.0.0';
+
+// Prefer a real system Chrome/Chromium when Playwright did not download its own browser.
+if (!process.env.CHROMIUM_PATH) {
+  for (const candidate of [
+    '/usr/local/bin/google-chrome',
+    '/opt/google/chrome/chrome',
+    '/usr/bin/google-chrome',
+    '/usr/bin/google-chrome-stable',
+    '/usr/bin/chromium',
+    '/usr/bin/chromium-browser',
+  ]) {
+    if (fs.existsSync(candidate)) {
+      process.env.CHROMIUM_PATH = candidate;
+      break;
+    }
+  }
+}
 
 const WRITING_FILES = {
   'grammar_worker.mjs': path.join(ROOT, 'manuscript_grammar.mjs'),
@@ -953,11 +969,29 @@ app.post('/project/template-test',requireAuthIfEnabled,async(req,res)=>{
     const fixtureDir=path.join(root,'fixture'),buildDir=path.join(root,'build');
     fs.mkdirSync(fixtureDir);fs.mkdirSync(buildDir);
     const {source,text}=await createTemplateFixture(fixtureDir);
-    const result=await compileTestPdf({sourcePath:source,sourceText:text,template,outPdfPath:path.join(buildDir,'proof.pdf')});
-    if(!result.ok)return res.status(422).json({message:result.errorSummary,missing:result.missingFiles||[]});
-    const bytes=fs.readFileSync(result.pdfPath);
+    // Same path as /update and template-preview: native TeX when available, otherwise built-in Chromium PDF.
+    const result=await compileProjectPdf(source,{
+      sourceText:text,
+      template:template.id,
+      templateObj:template,
+      outPdfPath:path.join(buildDir,'proof.pdf'),
+      citations:citationForms(source),
+      references:listReferences(source),
+    });
+    if(!result.ok)return res.status(422).json({message:result.errorSummary||result.message,missing:result.missingFiles||[],engine:result.engine||'',log:result.log||''});
+    const pdfPath=path.join(buildDir,'proof.pdf');
+    if(!fs.existsSync(pdfPath))return res.status(422).json({message:'PDF-Test erzeugte keine Ausgabedatei.',engine:result.engine||'',log:result.log||''});
+    const bytes=fs.readFileSync(pdfPath);
     const {PDFDocument}=await import('pdf-lib');const pdf=await PDFDocument.load(bytes);
-    res.json({engine:result.engine,loadedClass:result.loadedClassPath,bibliography:result.loadedBstPath,pages:pdf.getPageCount(),warnings:result.bibliographyWarnings,pdf:bytes.toString('base64')});
+    res.json({
+      engine:result.engine,
+      nativeFallback:Boolean(result.nativeFallback),
+      loadedClass:result.loadedClassPath,
+      bibliography:result.loadedBstPath,
+      pages:pdf.getPageCount(),
+      warnings:result.bibliographyWarnings,
+      pdf:bytes.toString('base64'),
+    });
   }catch(error){res.status(422).json({message:error.message});}
   finally{if(root)fs.rmSync(root,{recursive:true,force:true});}
 });

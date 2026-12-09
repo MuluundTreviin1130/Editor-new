@@ -1756,36 +1756,22 @@ function stageBibliographyCompatibility(buildDir, templateId, assetInfo) {
   fs.writeFileSync(staged, compatible, 'utf8');
 }
 
+const TEX_SECRET_ENV_RE =
+  /(?:^|_)(API[_-]?KEY|SECRET|TOKEN|PASSWORD|PASSCODE|PRIVATE[_-]?KEY|CREDENTIALS?|ACCESS[_-]?KEY|OPENAI|ANTHROPIC|GEMINI|FIREBASE|AWS)(_|$)/i;
+const TEX_SAFE_ENV_RE =
+  /^(PATH|PATHEXT|SystemRoot|HOME|USER|LOGNAME|USERNAME|LANG|LC_.*|TMPDIR|TEMP|TMP|OSFONTDIR|FONTCONFIG_.*|DISPLAY)$/i;
+const TEX_ENGINE_ENV_RE =
+  /^(TEX.*|BIB.*|BST.*|MF.*|MPOST.*|KPSE.*|openin_any|openout_any|shell_escape)$/i;
+
 /** Minimal child env for TeX: no host secrets, paranoid file open, shell-escape off. */
 export function buildTexChildEnv(searchPaths) {
-  const allow = new Set([
-    'PATH',
-    'PATHEXT',
-    'SystemRoot',
-    'HOME',
-    'USER',
-    'LOGNAME',
-    'USERNAME',
-    'LANG',
-    'LC_ALL',
-    'LC_CTYPE',
-    'LC_MESSAGES',
-    'TMPDIR',
-    'TEMP',
-    'TMP',
-    'TEXMFHOME',
-    'TEXMFVAR',
-    'TEXMFCONFIG',
-    'TEXMFCNF',
-    'TEXFORMATS',
-    'TFMFONTS',
-    'OSFONTDIR',
-    'FONTCONFIG_PATH',
-    'FONTCONFIG_FILE',
-  ]);
   const env = {};
-  for (const key of allow) {
-    if (process.env[key]) env[key] = process.env[key];
+  for (const [key, value] of Object.entries(process.env)) {
+    if (!value) continue;
+    if (TEX_SECRET_ENV_RE.test(key)) continue;
+    if (TEX_SAFE_ENV_RE.test(key) || TEX_ENGINE_ENV_RE.test(key)) {
+      env[key] = value;
+    }
   }
   const paths = String(searchPaths || '');
   env.TEXINPUTS = paths;

@@ -14,16 +14,21 @@ import {
 
 test('buildTexChildEnv keeps TeX paths but drops host secrets and sets paranoid open modes', () => {
   const prev = process.env.OPENAI_API_KEY;
+  const prevDist = process.env.TEXMFDIST;
   process.env.OPENAI_API_KEY = 'sk-test-should-not-leak';
+  process.env.TEXMFDIST = '/usr/share/texlive/texmf-dist';
   const env = buildTexChildEnv('/tmp/build:');
   assert.equal(env.openin_any, 'p');
   assert.equal(env.openout_any, 'p');
   assert.equal(env.shell_escape, 'f');
   assert.equal(env.TEXINPUTS, '/tmp/build:');
   assert.equal(env.OPENAI_API_KEY, undefined);
+  assert.equal(env.TEXMFDIST, '/usr/share/texlive/texmf-dist');
   assert.ok(env.PATH);
   if (prev === undefined) delete process.env.OPENAI_API_KEY;
   else process.env.OPENAI_API_KEY = prev;
+  if (prevDist === undefined) delete process.env.TEXMFDIST;
+  else process.env.TEXMFDIST = prevDist;
 });
 
 const MES_PATH = path.resolve(process.cwd(), 'editing-qa-review/main.tex');

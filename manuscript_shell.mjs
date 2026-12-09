@@ -1517,7 +1517,7 @@ export function installShell(ctx){
   const colors=['#2d7dd2','#e07a1f','#3c9d5d','#b0489a','#8a7a1c','#c0392b','#3aa7a0'];
   const colorOf=name=>{let sum=0;for(const ch of String(name||''))sum=(sum*31+ch.charCodeAt(0))%997;return colors[sum%colors.length];};
   let me=(localStorage.getItem('manuscript.reviewer')||'Ich').trim()||'Ich';
-  let hasLocalLatex=true;
+  let hasLocalLatex=false;
   let livePreviewMode=false;
   window.manuscriptLivePreviewActive=false;
   window.manuscriptPdfColumnsOverride=0;
@@ -1716,8 +1716,9 @@ export function installShell(ctx){
               );
               let tokenToDownload=canReuse?activeTemplateToken:'';
               if(!tokenToDownload){
-                hint('A4-PDF wird nativ kompiliert …');
-                window.manuscriptSetPdfCompilingState?.(true,'Natives LaTeX-PDF wird kompiliert …');
+                const dlLabel=hasLocalLatex?'Natives LaTeX-PDF wird kompiliert …':'A4-Vorschau-PDF wird erstellt …';
+                hint(dlLabel);
+                window.manuscriptSetPdfCompilingState?.(true,dlLabel);
                 const compileFn=window.manuscriptCompileTemplatePreview;
                 const prev=compileFn
                   ? await compileFn({text:editor.value,template:tpl,columns:cols,journalOption:journalOpt||undefined,persistPreview:true},'compile-download',activeTemplateLabel||tpl)
@@ -1735,8 +1736,9 @@ export function installShell(ctx){
               }
               href=ctx.scoped('/project/template.pdf?v='+encodeURIComponent(tokenToDownload)+'&download=1');
             }else{
-              hint('A4-PDF wird nativ kompiliert …');
-              window.manuscriptSetPdfCompilingState?.(true,'Natives LaTeX-PDF wird kompiliert …');
+              const dlLabel=hasLocalLatex?'Natives LaTeX-PDF wird kompiliert …':'A4-Vorschau-PDF wird erstellt …';
+              hint(dlLabel);
+              window.manuscriptSetPdfCompilingState?.(true,dlLabel);
               const compiled=await post('/update',{text:editor.value,columns:cols},'compile-download');
               window.manuscriptHideBuildError?.();
               const revKey=String(compiled?.revision||Date.now());
@@ -1752,13 +1754,13 @@ export function installShell(ctx){
             a.download=(document.title||'manuskript').replace(/[^A-Za-z0-9._-]+/g,'_')+'.pdf';
             document.body.append(a);a.click();a.remove();
             setTimeout(()=>URL.revokeObjectURL(blobUrl),10000);
-            hint('Natives LaTeX-PDF wurde heruntergeladen.');
+            hint(hasLocalLatex?'Natives LaTeX-PDF wurde heruntergeladen.':'A4-PDF wurde heruntergeladen.');
           }catch(error){
             window.manuscriptSetPdfCompilingState?.(false);
             hint(error.message||'PDF-Export fehlgeschlagen.');
             window.manuscriptShowBuildError?.({...(error.data||{}),message:error.message,template:activeTemplateId||$('#word-page-layout')?.value||''});
           }
-        },{id:'pdf-download-btn',title:'Aktuelles Manuskript in der gewählten Vorlage als natives LaTeX-PDF herunterladen'}));
+        },{id:'pdf-download-btn',title:'Aktuelles Manuskript als A4-PDF herunterladen'}));
     }
     if(!floatsPanel){
       floatsPanel=el('div',{id:'pdf-floats-panel',class:'pdf-floats-panel',hidden:true});
@@ -8305,10 +8307,12 @@ export function installShell(ctx){
   const hasDocDeepLink=Boolean(urlParams.get('doc'));
   const cameFromStart=urlParams.get('from')==='start';
   const hasSeenOnboarding=(()=>{try{return localStorage.getItem('4writing_onboarding_seen')==='1';}catch{return true;}})();
+  const hasStoredProfile=(()=>{try{return Boolean(localStorage.getItem('4writing_project_purpose')||localStorage.getItem('manuscript_workspace_preset'));}catch{return false;}})();
+  const hasActiveProject=Boolean(String(editor?.value||'').trim().length>80)||Boolean(window.manuscriptActiveProjectId);
   if(cameFromStart&&shouldPromptProjectPurpose({
     isNewProjectFlow:false,
-    hasActiveProject:false,
-    hasStoredProfile:false,
+    hasActiveProject,
+    hasStoredProfile,
     hasSeenOnboarding,
     isExistingDocDeepLink:hasDocDeepLink,
   })){

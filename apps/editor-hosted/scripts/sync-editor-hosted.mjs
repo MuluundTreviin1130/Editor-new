@@ -2,9 +2,12 @@
 /**
  * Builds apps/editor-hosted for Grok Build publish (50 MB pack limit).
  *
- * Intentional omissions:
- * - latex-publisher-packages (+ font/image binaries): native journal PDFs need
- *   the full Docker/TeX Live image; hosted publish uses the built-in PDF path.
+ * NOT the product build. Desktop/Web product ships latex-publisher-packages
+ * via the full repo / Docker image (SHA256SUMS in Dockerfile).
+ *
+ * Intentional omissions in this preview tree only:
+ * - latex-publisher-packages (+ font/image binaries): product keeps them;
+ *   this preview uses the built-in PDF path under the pack size limit.
  * - Sample projects, AI Studio dumps, WordNet, translation models.
  *
  * Never copies local secrets (see excludes + .dockerignore patterns).
@@ -97,13 +100,13 @@ fs.mkdirSync(path.join(dest, 'public', 'assets'), { recursive: true });
 fs.writeFileSync(
   path.join(dest, 'README.md'),
   [
-    '# Hosted Editor (Grok Build)',
+    '# Hosted Editor (Grok Build preview only)',
     '',
-    'Slim tree for Grok Build publish (size limit). Uses the **built-in PDF** path.',
-    'Native publisher templates (`latex-publisher-packages`) stay in the main repo / Docker image — not here.',
+    'Not the Desktop/Web product. Slim tree for Grok Build size limit (built-in PDF).',
+    'Product builds must ship `latex-publisher-packages` from the full repo / Docker image.',
     '',
     'Refresh: `node scripts/sync-editor-hosted.mjs`',
-    'Publish: `project_dir=apps/editor-hosted`',
+    'Publish preview: `project_dir=apps/editor-hosted`',
     '',
   ].join('\n')
 );

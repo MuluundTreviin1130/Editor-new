@@ -11,6 +11,7 @@
 - Weiterentwicklung nur hier auf `main` — siehe `actual-version.md` und `AGENTS.md`.
 - Branches wie `editor-roadmap-and-tex-fixes` und `codex/*` **nicht löschen**, aber **nicht** als Arbeitsbasis nutzen; sie sind Historie bzw. Nebenlinien.
 - Kein Force-Push auf `main`.
+- **Produkt** (Desktop + Web) liefert Verlagsvorlagen aus `latex-publisher-packages/` mit. Der Slim-Pfad `apps/editor-hosted` ist nur eine Größen-Preview für Grok Build, nicht die Produktauslieferung.
 
 ## Kurzstart
 

@@ -364,34 +364,8 @@ export async function compileProjectPdf(sourcePath, options = {}) {
   try {
     const tools = detectNativeTexTools();
     const canBuiltin = hasBuiltinPdfEngine();
-    if (tools.available || requireNativeOnly) {
-      nativeRes = await compileNativeTemplatePdf({
-        sourcePath,
-        sourceText: text,
-        template: options.templateObj || (isPublisherTemplate ? { id: options.template, label: options.template } : null),
-        outPdfPath: outPdf,
-        columns: options.columns,
-        journalOption: options.journalOption || '',
-        skipAdaptation: !isPublisherTemplate,
-      });
-      if (nativeRes.log) logs.push(nativeRes.log);
-      ok = Boolean(nativeRes.ok);
-      // If TinyTeX/TeX Live fails (missing packages, env), still serve a usable A4 preview.
-      if (!ok && !requireNativeOnly && canBuiltin) {
-        usedBuiltinFallback = true;
-        builtMeta = await compileBuiltInPdf(sourcePath, text, outPdf, {
-          template: options.template || '',
-          columns: options.columns,
-          citations: options.citations || {},
-          references: options.references || [],
-          resolveFigureFile,
-        });
-        if (builtMeta.log) logs.push(builtMeta.log);
-        ok = builtMeta.ok;
-      }
-    } else if (canBuiltin) {
-      // Cloud/preview fallback when no native TeX binary (TeX Live / TinyTeX) is installed on the host
-      usedBuiltinFallback = Boolean(strictNative);
+    const runBuiltin = async (asFallback) => {
+      usedBuiltinFallback = Boolean(asFallback);
       builtMeta = await compileBuiltInPdf(sourcePath, text, outPdf, {
         template: options.template || '',
         columns: options.columns,
@@ -399,8 +373,34 @@ export async function compileProjectPdf(sourcePath, options = {}) {
         references: options.references || [],
         resolveFigureFile,
       });
-      logs.push(builtMeta.log);
+      if (builtMeta.log) logs.push(builtMeta.log);
       ok = builtMeta.ok;
+    };
+
+    if (tools.available || requireNativeOnly) {
+      try {
+        nativeRes = await compileNativeTemplatePdf({
+          sourcePath,
+          sourceText: text,
+          template: options.templateObj || (isPublisherTemplate ? { id: options.template, label: options.template } : null),
+          outPdfPath: outPdf,
+          columns: options.columns,
+          journalOption: options.journalOption || '',
+          skipAdaptation: !isPublisherTemplate,
+        });
+        if (nativeRes.log) logs.push(nativeRes.log);
+        ok = Boolean(nativeRes.ok);
+      } catch (nativeErr) {
+        logs.push(`Nativer Compiler-Fehler: ${nativeErr?.message || String(nativeErr)}`);
+        ok = false;
+      }
+      // If TinyTeX/TeX Live fails or throws, still serve a usable A4 preview.
+      if (!ok && !requireNativeOnly && canBuiltin) {
+        await runBuiltin(true);
+      }
+    } else if (canBuiltin) {
+      // Cloud/preview fallback when no native TeX binary (TeX Live / TinyTeX) is installed on the host
+      await runBuiltin(Boolean(strictNative));
     } else if (strictNative) {
       nativeRes = await compileNativeTemplatePdf({
         sourcePath,
@@ -422,6 +422,22 @@ export async function compileProjectPdf(sourcePath, options = {}) {
   } catch (err) {
     logs.push(`Compiler-Fehler: ${err?.message || String(err)}`);
     ok = false;
+    if (!requireNativeOnly && hasBuiltinPdfEngine() && !builtMeta) {
+      try {
+        usedBuiltinFallback = true;
+        builtMeta = await compileBuiltInPdf(sourcePath, text, outPdf, {
+          template: options.template || '',
+          columns: options.columns,
+          citations: options.citations || {},
+          references: options.references || [],
+          resolveFigureFile,
+        });
+        if (builtMeta.log) logs.push(builtMeta.log);
+        ok = builtMeta.ok;
+      } catch (fallbackErr) {
+        logs.push(`Built-in-Fallback fehlgeschlagen: ${fallbackErr?.message || String(fallbackErr)}`);
+      }
+    }
   } finally {
     if (!options.outPdfPath) buildRunning.delete(key);
   }
@@ -454,26 +470,29 @@ export async function compileProjectPdf(sourcePath, options = {}) {
       log: combinedLog,
     };
   }
-  const tplLabel = nativeRes?.templateLabel || builtMeta?.templateLabel || '';
+  const tplLabel = (usedBuiltinFallback ? builtMeta?.templateLabel : null) || nativeRes?.templateLabel || builtMeta?.templateLabel || '';
   const tplInfo = tplLabel ? ` (${tplLabel})` : '';
+  const engineName = usedBuiltinFallback || builtMeta?.ok
+    ? 'built-in-pdf'
+    : (nativeRes?.engine || DETECTED_COMPILER || '');
   return {
     ...status,
     ok: true,
     queued: true,
-    engine: nativeRes?.engine || (builtMeta ? 'built-in-pdf' : DETECTED_COMPILER || ''),
+    engine: engineName,
     nativeFallback: usedBuiltinFallback,
-    loadedClassPath: nativeRes?.loadedClassPath || '',
-    loadedBstPath: nativeRes?.loadedBstPath || '',
-    texPath: nativeRes?.texPath || '',
-    logPath: nativeRes?.logPath || '',
+    loadedClassPath: usedBuiltinFallback ? '' : (nativeRes?.loadedClassPath || ''),
+    loadedBstPath: usedBuiltinFallback ? '' : (nativeRes?.loadedBstPath || ''),
+    texPath: usedBuiltinFallback ? '' : (nativeRes?.texPath || ''),
+    logPath: usedBuiltinFallback ? '' : (nativeRes?.logPath || ''),
     journalOption: nativeRes?.journalOption || options.journalOption || '',
-    columns: nativeRes?.columns || builtMeta?.columns || options.columns,
-    template: nativeRes?.template || builtMeta?.template || options.template || '',
+    columns: (usedBuiltinFallback ? builtMeta?.columns : null) || nativeRes?.columns || builtMeta?.columns || options.columns,
+    template: (usedBuiltinFallback ? builtMeta?.template : null) || nativeRes?.template || builtMeta?.template || options.template || '',
     templateLabel: tplLabel,
-    publisher: nativeRes?.publisher || builtMeta?.publisher || '',
-    bibliographyWarnings: nativeRes?.bibliographyWarnings || [],
+    publisher: (usedBuiltinFallback ? builtMeta?.publisher : null) || nativeRes?.publisher || builtMeta?.publisher || '',
+    bibliographyWarnings: usedBuiltinFallback ? [] : (nativeRes?.bibliographyWarnings || []),
     message: usedBuiltinFallback
-      ? `Vorschau-PDF aktuell${tplInfo} · integrierter Renderer (kein lokales LaTeX auf diesem Server)`
+      ? `Vorschau-PDF aktuell${tplInfo} · integrierter Renderer${nativeRes ? ' (natives LaTeX fehlgeschlagen)' : ' (kein lokales LaTeX auf diesem Server)'}`
       : 'PDF aktuell' + tplInfo + (nativeRes?.bibliographyWarnings?.length ? ' · Literaturverzeichnis prüfen: ' + nativeRes.bibliographyWarnings[0] : ''),
     log: combinedLog,
   };

@@ -1761,7 +1761,7 @@ const TEX_SECRET_ENV_RE =
 const TEX_SAFE_ENV_RE =
   /^(PATH|PATHEXT|SystemRoot|HOME|USER|LOGNAME|USERNAME|LANG|LC_.*|TMPDIR|TEMP|TMP|OSFONTDIR|FONTCONFIG_.*|DISPLAY)$/i;
 const TEX_ENGINE_ENV_RE =
-  /^(TEX.*|BIB.*|BST.*|MF.*|MPOST.*|KPSE.*|openin_any|openout_any|shell_escape)$/i;
+  /^(TEX.*|TFMFONTS|TTFONTS|OPENTYPEFONTS|BIB.*|BST.*|MF.*|MPOST.*|KPSE.*|openin_any|openout_any|shell_escape)$/i;
 
 /** Minimal child env for TeX: no host secrets, paranoid file open, shell-escape off. */
 export function buildTexChildEnv(searchPaths) {

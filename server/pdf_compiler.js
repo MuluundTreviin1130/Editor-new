@@ -75,7 +75,8 @@ function discoverPlaywrightChromium() {
 
 /** Prefer system Chrome/Chromium before Playwright's optional download path. */
 export function resolveChromiumExecutable(playwrightMod = null) {
-  if (cachedChromiumPath !== undefined) return cachedChromiumPath;
+  // Only cache successful lookups. An empty miss before Playwright is loaded must not stick forever.
+  if (cachedChromiumPath) return cachedChromiumPath;
   const candidates = [
     process.env.CHROMIUM_PATH,
     '/usr/local/bin/google-chrome',
@@ -93,7 +94,7 @@ export function resolveChromiumExecutable(playwrightMod = null) {
     } catch {}
   }
   const found = candidates.find((p) => p && fs.existsSync(p)) || '';
-  cachedChromiumPath = found;
+  if (found) cachedChromiumPath = found;
   return found;
 }
 
@@ -109,8 +110,9 @@ function hasPlaywrightPackage() {
 
 export function hasBuiltinPdfEngine() {
   if (!hasPlaywrightPackage()) return false;
-  // Require a real browser binary — package alone is not enough (Playwright may not have downloaded Chromium).
-  return Boolean(resolveChromiumExecutable());
+  if (resolveChromiumExecutable(cachedPlaywright)) return true;
+  // Package is present: getBrowser() will load Playwright and re-check chromium.executablePath().
+  return true;
 }
 
 async function loadPlaywright() {

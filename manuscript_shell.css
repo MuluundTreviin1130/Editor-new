@@ -5044,3 +5044,6 @@ dialog.planning-dialog { width:min(820px,94vw); max-height:88dvh; overflow:auto;
 
 body.shell #project-rail{color:var(--ink)}
 body.shell #project-list section{gap:2px}body.shell #project-list section h3{padding:.35rem .5rem .1rem;color:var(--muted)}
+
+.ribbon-format-more:popover-open{position:fixed;inset:auto;margin:0;display:flex;flex-wrap:wrap;align-items:center;gap:6px;max-width:min(275px,95vw);padding:10px;background:var(--paper);color:var(--ink);border:1px solid var(--line);border-radius:8px;box-shadow:0 6px 20px #0002}
+.layout-diff{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:10px}.layout-diff figure{margin:0}.layout-diff canvas,.graphic-stage svg{max-width:100%;height:auto}.graphic-stage svg{touch-action:none}

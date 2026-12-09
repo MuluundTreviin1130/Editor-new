@@ -14,10 +14,10 @@ Prüflauf vom 9. Dezember 2026: 42 Katalogvorlagen mit derselben Testdatei und 1
 
 ### Importierte Vorlagen – Vorschlag
 
-- [ ] Vorlagenpakete mit einer Vorschau importieren. Für LaTeX aus dem ZIP die Hauptdatei, Engine, Klasse, Stil- und Bibliografiedateien sowie Schriften und Assets erkennen. Ausgewählte Einstellungen und relative Pfade im Projekt speichern. Vor dem Anwenden ein Testdokument kompilieren und fehlende Dateien mit Pfad melden.
-- [ ] Den Inhalt genau einmal aufbereiten und über getrennte Exportwege ausgeben. LaTeX aus der nativen Vorlage kompilieren. Für Word eine DOCX-/DOTX-Vorlage öffnen und Manuskriptfelder auf deren Formatvorlagen für Titel, Überschriften, Fließtext, Beschriftungen und Zitate abbilden. Kopf-/Fußzeilen, Seitenränder und Abschnittswechsel aus der Vorlage übernehmen.
-- [ ] Bei PDF-Import zuerst unterscheiden, ob die Datei ausfüllbare Formularfelder enthält. Solche Felder zuordnen und befüllen. Statische PDF-Seiten als visuellen Vergleich oder Hintergrund für feste Layouts anbieten. Für frei umbrechenden Text eine geeignete Word- oder LaTeX-Vorlage als Layoutquelle nutzen.
-- [ ] Einen Preview-Test für jede Vorlage mit Titel, Tabelle, Abbildung, Gleichung und Literaturverzeichnis anbieten. Native Engine, geladene Klasse und Stil, Seitenzahl sowie fehlende Ressourcen pro Lauf anzeigen. Bei Konvertierungen den ersten sichtbaren Unterschied in einem Vergleich anzeigen.
+- [x] Vorlagenpakete mit einer Vorschau importieren. Für LaTeX aus dem ZIP die Hauptdatei, Engine, Klasse, Stil- und Bibliografiedateien sowie Schriften und Assets erkennen. Ausgewählte Einstellungen und relative Pfade im Projekt speichern. Vor dem Anwenden ein Testdokument kompilieren und fehlende Dateien mit Pfad melden.
+- [x] Den Inhalt genau einmal aufbereiten und über getrennte Exportwege ausgeben. LaTeX aus der nativen Vorlage kompilieren. Für Word eine DOCX-/DOTX-Vorlage öffnen und Manuskriptfelder auf deren Formatvorlagen für Titel, Überschriften, Fließtext, Beschriftungen und Zitate abbilden. Kopf-/Fußzeilen, Seitenränder und Abschnittswechsel aus der Vorlage übernehmen.
+- [x] Bei PDF-Import zuerst unterscheiden, ob die Datei ausfüllbare Formularfelder enthält. Solche Felder zuordnen und befüllen. Statische PDF-Seiten als visuellen Vergleich oder Hintergrund für feste Layouts anbieten. Für frei umbrechenden Text eine geeignete Word- oder LaTeX-Vorlage als Layoutquelle nutzen.
+- [x] Einen Preview-Test für jede Vorlage mit Titel, Tabelle, Abbildung, Gleichung und Literaturverzeichnis anbieten. Native Engine, geladene Klasse und Stil, Seitenzahl sowie fehlende Ressourcen pro Lauf anzeigen. Bei Konvertierungen den ersten sichtbaren Unterschied in einem Vergleich anzeigen.
 
 ## 2. Leseliste und Recherche
 
@@ -25,7 +25,7 @@ Prüflauf vom 9. Dezember 2026: 42 Katalogvorlagen mit derselben Testdatei und 1
 
 - [ ] Die Trefferqualität mit typischen Recherchefragen aus mehreren Fächern prüfen. Exakte Titel und DOIs zuverlässig finden, Suchbegriffe um Fachsynonyme erweitern, Treffer nach Relevanz ordnen und Dubletten zusammenführen. An bekannten relevanten Arbeiten messen, welche Trefferquellen und Suchstrategien die besten Ergebnisse liefern.
 - [x] Pro Suche anzeigen, welche Datenbanken tatsächlich abgefragt wurden und welche Treffer beigetragen haben. Offene Suche, erforderliche Anmeldung, fehlende Berechtigung und technische Fehler unterscheidbar machen. Bei jedem Treffer kenntlich machen, ob Metadaten, Abstract oder Volltext verfügbar sind. Die Herkunft auch bei zusammengeführten Treffern erhalten.
-- [ ] „Über Hochschule anmelden“ anbieten. Die Hochschule auswählen und zur offiziellen Anmeldung des Verlags oder der Bibliothek weiterleiten, etwa über Shibboleth, OpenAthens oder den von der Bibliothek vorgesehenen Proxy. Zugangsdaten ausschließlich auf der offiziellen Anmeldeseite eingeben. Für diesen Ablauf sollen Forschende keinen API-Schlüssel suchen müssen.
+- [x] „Über Hochschule anmelden“ anbieten. Die Hochschule auswählen und zur offiziellen Anmeldung des Verlags oder der Bibliothek weiterleiten, etwa über Shibboleth, OpenAthens oder den von der Bibliothek vorgesehenen Proxy. Zugangsdaten ausschließlich auf der offiziellen Anmeldeseite eingeben. Für diesen Ablauf sollen Forschende keinen API-Schlüssel suchen müssen.
 - [ ] Je Anbieter getrennt prüfen, ob der Hochschulzugang den Volltext im Browser öffnet und ob eine lizenzierte Schnittstelle die Suche im Editor erlaubt. Bei reinem Browserzugang den offiziellen Link und, falls unterstützt, den Import über DOI, RIS oder BibTeX anbieten. Falls für die integrierte Suche ein institutioneller API-Zugang nötig ist, soll ihn die Bibliothek oder Administration einmalig einrichten.
 
 ### Aufbau der Literatursuche
@@ -68,7 +68,7 @@ Prüflauf vom 9. Dezember 2026: 42 Katalogvorlagen mit derselben Testdatei und 1
 - [x] Suchprotokoll, Dubletten, Titel-/Abstract-Screening, Volltextprüfung und Ausschlussgründe erfassen. Das PRISMA-2020-Flussdiagramm aus diesen Entscheidungen erzeugen und die Zählungen gegen die Liste der Studien prüfen.
 - [x] Eine Evidenztabelle pro Studie für Population, Methode, Ergebnisse und Limitationen anbieten. Zusammenfassungen und Aussagen zur Evidenz mit konkreten Quellen verknüpfen.
 - [x] Mit Jahresverlauf, Balkendiagrammen für Zeitschriften oder Themen, einer Länder-Weltkarte und einer Keyword-Übersicht beginnen. Zählregeln, Zeitraum, Datenquelle und fehlende Metadaten direkt an der Grafik ausweisen.
-- [ ] Interaktive Zitations-, Koautorenschafts- und Keyword-Ko-Okkurrenz-Netzwerke ergänzen. Cluster filterbar machen und beim Anklicken von Knoten oder Kanten die zugehörigen Publikationen anzeigen.
+- [x] Interaktive Zitations-, Koautorenschafts- und Keyword-Ko-Okkurrenz-Netzwerke ergänzen. Cluster filterbar machen und beim Anklicken von Knoten oder Kanten die zugehörigen Publikationen anzeigen.
 - [x] Diagramme als SVG und PDF sowie zugrunde liegende Daten als CSV exportieren. Ergebnisse aus einem gespeicherten Datenstand und denselben Filtern reproduzieren können.
 
 ## 6. Wissenschaftliche Qualität und Konsistenz – Vorschläge zur Diskussion

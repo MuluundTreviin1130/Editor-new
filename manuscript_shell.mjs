@@ -436,9 +436,17 @@ export function installShell(ctx){
 
   // Compact 2-row Word group helper
   const twoRowGroup=(name,topItems,botItems,extraClass='')=>{
-    const box=el('div',{class:'word-2row'+(extraClass?' '+extraClass:'')},
-      el('div',{class:'word-row-top'},...topItems.filter(Boolean)),
-      el('div',{class:'word-row-bot'},...botItems.filter(Boolean)));
+    const top=topItems.filter(Boolean),bottom=botItems.filter(Boolean),extra=[];
+    if(name==='Schrift'||name==='Absatz')extra.push(...top.splice(3),...bottom.splice(3));
+    const box=el('div',{class:'word-2row '+extraClass},el('div',{class:'word-row-top'},...top),el('div',{class:'word-row-bot'},...bottom));
+    if(extra.length){
+      const pop=el('div',{class:'ribbon-format-more',popover:'auto','aria-label':name+' – weitere Werkzeuge'},...extra);
+      const toggle=button('Weitere …',()=>{if(pop.matches(':popover-open'))pop.hidePopover();else{
+        const r=toggle.getBoundingClientRect();pop.style.left=Math.max(6,Math.min(innerWidth-290,r.left))+'px';pop.style.top=Math.min(innerHeight-140,r.bottom+5)+'px';pop.showPopover();
+      }},{class:'word-compact-btn','aria-label':'Weitere Werkzeuge für '+name,'aria-expanded':'false'});
+      pop.addEventListener('toggle',()=>toggle.setAttribute('aria-expanded',String(pop.matches(':popover-open'))));
+      box.lastChild.append(toggle,pop);
+    }
     return el('div',{class:'group'},box,el('div',{class:'name',text:name}));
   };
 
@@ -898,6 +906,7 @@ export function installShell(ctx){
     const resolved=legacyTabMap[name]||name;
     if(!tabs[resolved])return;
     closeRibbonMenu();
+    document.querySelectorAll('.ribbon-format-more:popover-open').forEach(p=>p.hidePopover());
     currentTab=resolved;localStorage.setItem('shell-tab',resolved);
     for(const [key,node] of Object.entries(panels))node.hidden=key!==resolved;
     tabRow.querySelectorAll('[role=tab]').forEach(node=>node.setAttribute('aria-selected',String(node.dataset.tab===resolved)));
@@ -3310,6 +3319,7 @@ export function installShell(ctx){
       const key=item.bibkey||(await addHitToBib(item))?.key;
       if(!key||!/^[^\s{},\\]+$/.test(key))throw Error('Kein gültiger Zitierschlüssel für diese Quelle.');
       if(anchor.source!==editor.value)throw Error('Der Text hat sich geändert. Öffne die Leseliste erneut an der gewünschten Stelle.');
+      readingList.rememberCitation(item.id,key);
       const note=page?`[S. ${page}]`:'';
       const text=` \\cite${note}{${key}}`;
       const inserted=await setSource(editor.value.slice(0,anchor.end)+text+editor.value.slice(anchor.end),anchor.end+text.length);
@@ -3797,7 +3807,7 @@ export function installShell(ctx){
         const metaRow=el('div',{class:'lit-meta-line'});
         metaRow.append(document.createTextNode(metaParts.join(' · ')));
         if(hit.doi){
-          metaRow.append(document.createTextNode(' · '),el('a',{class:'lit-doi-link',href:'https://doi.org/'+encodeURIComponent(hit.doi),target:'_blank',rel:'noopener noreferrer',text:'DOI: '+hit.doi}));
+          metaRow.append(document.createTextNode(' · '),el('a',{class:'lit-doi-link',href:'https://doi.org/'+hit.doi.split('/').map(encodeURIComponent).join('/'),target:'_blank',rel:'noopener noreferrer',text:'DOI: '+hit.doi}));
         }
 
         const abstractEl=hit.abstract
@@ -3805,6 +3815,11 @@ export function installShell(ctx){
           :null;
 
         const tools=el('div',{class:'tools'});
+        const landing=hit.doi?'https://doi.org/'+hit.doi:hit.url;
+        if(/^https?:\/\//i.test(landing||'')){
+          const via=campusType.value==='univie'?'https://uaccess.univie.ac.at/login?'+new URLSearchParams({url:landing}):landing;
+          tools.append(el('a',{href:via,target:'_blank',rel:'noopener noreferrer',text:campusType.value==='univie'?'Mit u:access öffnen':campusType.value==='tuwien'?'Artikel über Campus/VPN öffnen':'Institutionellen Zugang beim Artikel öffnen'}));
+        }
         const citeBtn=button('Direkt zitieren',async()=>{
           citeBtn.disabled=true;
           const key=await citeHitDirectly(hit);
@@ -4050,12 +4065,19 @@ export function installShell(ctx){
     paintQuickLinks(query.value.trim());
     let searchVersion=0;
     const searchHead=el('div',{class:'panel-head lit-search-head'},query,sortSel,aiQueryBtn,button('Suchen',()=>{advModeActive=false;run(1,false);},{class:'primary'}));
+    const campusType=el('select',{'aria-label':'Hochschulzugang'},new Option('Verlagsportal','publisher'),new Option('Universität Wien · u:access','univie'),new Option('TU Wien · Campus/VPN','tuwien'),new Option('OpenAthens · Hochschule auswählen','athens'));
+    campusType.value=localStorage.getItem('editor.campus.access')||'publisher';
+    const campusPages={univie:'https://bibliothek.univie.ac.at/u-access-verbindung.html',tuwien:'https://www.tuwien.at/bibliothek/recherchieren-und-ausleihen/online-zugreifen',athens:'https://my.openathens.net'};
+    const campusLogin=el('a',{target:'_blank',rel:'noopener noreferrer'});
+    const setCampus=()=>{localStorage.setItem('editor.campus.access',campusType.value);
+      campusLogin.href=campusPages[campusType.value]||provider.value;campusLogin.textContent=campusType.value==='athens'?'Bei OpenAthens anmelden':campusType.value==='publisher'?'Institutionellen Zugang beim Verlag öffnen':'Offiziellen Bibliothekszugang öffnen';};
     const institution=el('input',{type:'search','aria-label':'Hochschule suchen',placeholder:'Name der Hochschule'});
     const sites=el('div',{role:'status'}), provider=el('select',{'aria-label':'Verlag'},...Object.entries({Springer:'https://link.springer.com',ScienceDirect:'https://www.sciencedirect.com',IEEE:'https://ieeexplore.ieee.org',Wiley:'https://onlinelibrary.wiley.com'}).map(([label,url])=>new Option(label,url)));
     const outbound=(title,url)=>el('a',{href:url,target:'_blank',rel:'noopener noreferrer',text:title});
     const publisherPage=outbound('Verlagsportal öffnen',provider.value);
-    provider.onchange=()=>{publisherPage.href=provider.value;};
-    const campus=el('section',{},el('h3',{text:'Über Hochschule anmelden'}),
+    provider.onchange=()=>{publisherPage.href=provider.value;setCampus();};
+    campusType.onchange=()=>{setCampus();paintHits();};setCampus();
+    const campus=el('section',{},el('h3',{text:'Über Hochschule anmelden'}),el('div',{class:'tools'},campusType,campusLogin),
       el('p',{text:'Öffne die Website deiner Hochschule oder den Artikel beim Verlag und wähle dort den institutionellen Zugang. Die Anmeldung und der Zugriff auf den Volltext erfolgen dort.'}),
       el('div',{class:'tools'},institution,button('Hochschule finden',async()=>{
         try{const response=await fetch('/svc/institutions?'+new URLSearchParams({q:institution.value}));const data=await response.json();

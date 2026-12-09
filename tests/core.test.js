@@ -2654,21 +2654,14 @@ test('i18n: zh-CN provides 100% native Chinese coverage of all UI_PHRASES_EN key
   }
 });
 
-test('templates: 38 official publisher catalog marks 7 open native TeX variants honestly and splits Medical Physics export', () => {
-  assert.ok(TEMPLATES.length >= 42, `Expected >= 42 templates (38 official + base layouts), got ${TEMPLATES.length}`);
-  const openIds = TEMPLATES.filter((t) => t.verified === false).map((t) => t.id).sort();
-  assert.deepEqual(openIds, [
-    'acl-lualatex',
-    'acmart-acmsmall',
-    'acmart-acmsmall-submission',
-    'acmart-manuscript',
-    'acmart-sigconf',
-    'revtex-sor',
-    'wiley-njd-v5',
-  ]);
-  for (const id of openIds) {
-    const tpl = TEMPLATES.find((t) => t.id === id);
-    assert.equal(tpl.nativeCompileStatus, 'needs_native_check');
+test('templates: catalog verification agrees with the native PDF matrix and preserves separate Medical Physics exports', () => {
+  const report=JSON.parse(fs.readFileSync(new URL('../scripts/template-validation.json',import.meta.url),'utf8'));
+  const fixtures=new Map(report.checks.filter(row=>row.input==='fixture').map(row=>[row.template,row]));
+  assert.equal(fixtures.size,TEMPLATES.length);
+  for(const tpl of TEMPLATES){
+    const row=fixtures.get(tpl.id);assert.ok(row,'Missing matrix entry for '+tpl.id);
+    const verified=Boolean(row.pdf && row.pages>0 && !row.warnings.length && Object.values(row.contents).every(Boolean));
+    assert.equal(tpl.verified,verified,tpl.id);
   }
   const medphys = TEMPLATES.find((t) => t.id === 'medphys-2021');
   assert.ok(medphys && medphys.verified === true, 'Medical Physics 2021 official package must be marked verified');

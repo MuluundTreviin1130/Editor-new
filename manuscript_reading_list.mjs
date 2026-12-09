@@ -174,9 +174,15 @@ export function createReadingList({ el, button, projectId, openSearch, onCite, o
         marks.replaceChildren(...selected.annotations.map(mark => {
           const note = el('textarea', { rows: '2', 'aria-label': `Notiz zur Markierung auf Seite ${mark.page}`, placeholder: 'Notiz zur Markierung' });
           note.value = mark.note;
-          note.onchange = () => update({ annotations: selected.annotations.map(old => old.id === mark.id ? { ...old, note: note.value } : old) });
-          const tagInput=el('input',{'aria-label':'Schlagwörter zur Markierung',value:mark.tags||'',placeholder:'Schlagwörter'});
-          tagInput.onchange=()=>update({annotations:selected.annotations.map(old=>old.id===mark.id?{...old,tags:tagInput.value}:old)});
+          const tagInput=el('input',{'aria-label':'Schlagwörter zur Markierung',value:mark.tags||'',placeholder:'Schlagwörter',maxLength:500});
+          note.maxLength=5000;
+          note.onchange=tagInput.onchange=async()=>{
+            const change={...mark,note:note.value,tags:tagInput.value};
+            try{if(mark.shared)await window.manuscriptShell.firebaseSync.readingMarks('publish',item.id,change);
+              if(selected?.id===item.id)update({annotations:selected.annotations.map(old=>old.id===mark.id?change:old)});
+              Object.assign(mark,change);
+            }catch(e){resume.textContent=e.message;}
+          };
           const visibility=el('select',{'aria-label':'Sichtbarkeit der Markierung'},new Option('Privat','private'),new Option('Im Projekt sichtbar','project'));
           visibility.value=mark.shared?'project':'private';
           visibility.onchange=async()=>{visibility.disabled=true;const share=visibility.value==='project';
@@ -344,5 +350,6 @@ export function createReadingList({ el, button, projectId, openSearch, onCite, o
     paintReader();
   }
 
-  return { add, open, items: read };
+  function rememberCitation(id,bibkey){write(read().map(r=>r.id===id?{...r,bibkey}:r));}
+  return { add, open, items: read, rememberCitation };
 }

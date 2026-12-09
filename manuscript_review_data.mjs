@@ -102,10 +102,11 @@ export function installReviewData({el,button,projectId,readingList}){
         mode.value=data.mode||'year';
         const from=el('input',{type:'number',placeholder:'Von',value:data.from||'','aria-label':'Von Jahr'}),to=el('input',{type:'number',placeholder:'Bis',value:data.to||'','aria-label':'Bis Jahr'});
         const cluster=el('select',{'aria-label':'Themenfilter'},new Option('Alle Themen',''),...freq(data.records,'keywords').map(([k])=>new Option(k)));cluster.value=data.cluster||'';
+        const component=el('select',{'aria-label':'Netzwerkgruppe'},new Option('Alle Netzwerkgruppen',''));let wantedComponent=data.component||'';
         const graph=el('div'),detail=el('div'),downloads=el('div',{class:'tools'}),meta=el('p',{class:'muted'});let seq=0;
-        pane.append(el('div',{class:'tools'},mode,from,to,cluster,action('Auswahl speichern',async()=>{Object.assign(data,{mode:mode.value,from:from.value,to:to.value,cluster:cluster.value});await save();})),graph,meta,downloads,detail);
+        pane.append(el('div',{class:'tools'},mode,from,to,cluster,component,action('Auswahl speichern',async()=>{Object.assign(data,{mode:mode.value,from:from.value,to:to.value,cluster:cluster.value,component:component.value});await save();})),graph,meta,downloads,detail);
         async function render(){
-          const ticket=++seq;const field=mode.value;
+          const ticket=++seq;const field=mode.value;component.hidden=!['citations','authors','coKeywords'].includes(field);
           const rows=data.records.filter(r=>(!from.value||Number(r.year)>=Number(from.value))&&(!to.value||r.year&&Number(r.year)<=Number(to.value))&&(!cluster.value||values(r,'keywords').includes(cluster.value)));
           const name=mode.selectedOptions[0].text,svg=chart(800,490,name);label(svg,16,25,name,20);
           const missing=rows.filter(r=>!values(r,({citations:'workId',coKeywords:'keywords'})[field]||field).length).length;
@@ -127,11 +128,18 @@ export function installReviewData({el,button,projectId,readingList}){
               if(field==='citations'){if(!r.workId)continue;addNode(r.workId,r);for(const ref of r.references||[]){const other=rows.find(x=>x.workId===ref);if(other){addNode(ref,other);edge(r.workId,ref,r);}}}
               else {const ns=values(r,field==='authors'?'authors':'keywords');ns.forEach(n=>addNode(n,r));for(let i=0;i<ns.length;i++)for(let j=i+1;j<ns.length;j++)edge(ns[i],ns[j],r);}
             }
-            const nodes=[...byNode].sort((a,b)=>b[1].size-a[1].size||a[0].localeCompare(b[0])).slice(0,22);const points=new Map(nodes.map(([n],i)=>[n,[400+270*Math.cos(2*Math.PI*i/nodes.length),226+165*Math.sin(2*Math.PI*i/nodes.length)]]));
+            const parents=new Map([...byNode.keys()].map(n=>[n,n]));
+            function root(n){let r=n;while(parents.get(r)!==r)r=parents.get(r);while(n!==r){const next=parents.get(n);parents.set(n,r);n=next;}return r;}
+            for(const e of edges.values()){const [a,b]=e.pair,ra=root(a),rb=root(b);if(ra!==rb)parents.set(rb,ra);}
+            const parts=new Map();for(const n of byNode.keys()){const r=root(n);if(!parts.has(r))parts.set(r,[]);parts.get(r).push(n);}
+            const groups=[...parts.values()].map(ns=>ns.sort()).sort((a,b)=>b.length-a.length||a[0].localeCompare(b[0]));
+            component.replaceChildren(new Option('Alle Netzwerkgruppen',''),...groups.map(ns=>new Option(ns[0]+' · '+ns.length+' Knoten',ns[0])));component.value=groups.find(ns=>ns[0]===wantedComponent)?.[0]||'';
+            const allowed=component.value?new Set(groups.find(ns=>ns[0]===component.value)):null;
+            const nodes=[...byNode].filter(([n])=>!allowed||allowed.has(n)).sort((a,b)=>b[1].size-a[1].size||a[0].localeCompare(b[0])).slice(0,22);const points=new Map(nodes.map(([n],i)=>[n,[400+270*Math.cos(2*Math.PI*i/nodes.length),226+165*Math.sin(2*Math.PI*i/nodes.length)]]));
             for(const e of edges.values()){const [a,b]=e.pair;if(!points.has(a)||!points.has(b))continue;const [x,y]=points.get(a),[xx,yy]=points.get(b);const link=svgNode('line',{x1:x,y1:y,x2:xx,y2:yy,stroke:'#84a59a','stroke-width':Math.min(7,2+e.rows.size)});link.append(svgNode('title',{},a+(field==='citations'?' zitiert ':' · ')+b));clickable(link,a+' / '+b,()=>show([...new Set([...e.rows,...(field==='citations'?byNode.get(b):[])])]));svg.append(link);}
             for(const [n,list] of nodes){const [x,y]=points.get(n);const g=svgNode('g');g.append(svgNode('circle',{cx:x,cy:y,r:6+Math.min(7,list.size),fill:'#286b59'}),svgNode('text',{x:x+9,y:y-8,'font-size':10,fill:'#183d33'},String(n).slice(0,25)));clickable(g,n,()=>show([...list]));svg.append(g);}
-            meta.textContent+=' · Die Grafik zeigt bis zu 22 Knoten. Eine Kante entspricht einer belegten Verknüpfung.';
-            table=[['Von','Nach','Anzahl','Publikationen'],...[...edges.values()].map(e=>[...e.pair,e.rows.size,[...e.rows].map(r=>r.doi||r.title).join(' | ')])];
+            meta.textContent+=' · Gruppen sind zusammenhängende Komponenten. Die Grafik zeigt bis zu 22 Knoten. Eine Kante entspricht einer belegten Verknüpfung.';
+            table=[['Von','Nach','Anzahl','Publikationen'],...[...edges.values()].filter(e=>!allowed||allowed.has(e.pair[0])).map(e=>[...e.pair,e.rows.size,[...e.rows].map(r=>r.doi||r.title).join(' | ')])];
           }else{
             let groups=freq(rows,field);if(field==='year')groups.sort(([a],[b])=>a.localeCompare(b));const visible=groups.slice(0,18),max=Math.max(1,...visible.map(([,a])=>a.length));const step=Math.min(32,390/Math.max(1,visible.length));
             visible.forEach(([key,list],i)=>{const y=45+i*step,g=svgNode('g');g.append(svgNode('text',{x:14,y:y+11,'font-size':12},key.slice(0,32)),svgNode('rect',{x:260,y,width:Math.max(2,list.length/max*470),height:Math.min(18,step-3),fill:'#387c6c'}),svgNode('text',{x:735,y:y+11,'font-size':12},String(list.length)));clickable(g,key,()=>show(list));svg.append(g);});
@@ -141,7 +149,7 @@ export function installReviewData({el,button,projectId,readingList}){
           graph.replaceChildren(svg);
           downloads.replaceChildren(...['svg','pdf'].map(f=>action(f.toUpperCase(),()=>exportChart(svg,f,'bibliometrie-'+field))),action('CSV',()=>download(csv(table),'bibliometrie-'+field+'.csv')),action('Datenstand als JSON',()=>download(new Blob([JSON.stringify({...data,filters:{mode:field,from:from.value,to:to.value,cluster:cluster.value}},null,2)],{type:'application/json'}),'review-datenstand.json')));
         }
-        for(const c of [mode,from,to,cluster])c.onchange=()=>render().catch(e=>status.textContent=e.message);
+        for(const c of [mode,from,to,cluster,component])c.onchange=()=>{wantedComponent=c===component?component.value:'';render().catch(e=>status.textContent=e.message);};
         await render();
       }
       function paint(){

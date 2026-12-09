@@ -55,13 +55,22 @@ node scripts/check-literature-search.mjs ../literatur-test.json
 
 Für die browserbasierten PDF-Tests muss ein ausführbares Chromium vorhanden sein. Ein abweichender Installationspfad lässt sich über `CHROMIUM_PATH` setzen. Die TeX-Matrix schreibt PDFs und Logs in das angegebene Ausgabeverzeichnis. Die Live-Recherche verwendet öffentliche Literaturabfragen. Sie protokolliert Trefferposition und Status pro Dienst.
 
+### Nachprüfung des Vorlagenimports
+
+Bei der Abnahme fiel eine veraltete Testannahme auf. Sie erwartete weiterhin sieben offene Vorlagen. Der Katalog und der zugehörige Test verwenden jetzt die Ergebnisse der 42 Referenzläufe. Alle 94 automatisierten Tests bestanden. Vier gezielte Regressionstests decken verschachtelte LaTeX-Pakete, die XML-Beziehungen im Word-Export, PDF-Felder und exakte Textpositionen bei Zahlenbefunden ab. [Regressionstests](tests/roadmap.test.js)
+
+Im Browser wurden der native Katalog-Test samt echtem PDF-Download, DOTX-Import und Word-Export mit Kopfzeile, ein ausgefülltes PDF-Formular und der gerenderte Vergleich eines statischen PDF-Hintergrunds getestet. Für diesen Lauf waren TeX Live, Chromium, Poppler und LibreOffice Writer verfügbar. Der Test legt ein eigenes temporäres Projektverzeichnis an.
+
+~~~sh
+node scripts/check-editor-workflows.mjs
+node scripts/check-editor-workflows.mjs --layouts
+~~~
+
 ### Wiedereinstieg und offene Abnahme
 
-1. Die vollständige Testsuite am aktuellen Vorlagenimport erneut ausführen. Für Word Abschnittswechsel, Kopf- und Fußzeilen, eine Abbildung und den Export mit zugeordneten Formatvorlagen prüfen. Für PDF Formularfelder und ein überlagertes Textfeld im gerenderten Vergleich prüfen. Ein LaTeX-Paket mit verschachtelter Hauptdatei und namensgleichen Assets in verschiedenen Unterordnern testen.
-2. Native Vorschau aus dem Katalog über die laufende App aufrufen und den PDF-Download prüfen. Das Repository enthält die Einzelergebnisse der separaten Kompilierung.
-3. Die drei Fachgebiete im Recherchebenchmark vergleichen. Im ersten Lauf standen zwei der drei bekannten Publikationen bei DOI-Suche auf Rang 1. Bei der dritten meldeten alle offenen Anbieter technische Fehler. Anbieterstatus und fachliche Treffergüte getrennt beurteilen.
-4. Eine authentifizierte Projektfreigabe mit zwei Konten und einen tatsächlich lizenzierten Volltextzugang unter einem Hochschulkonto prüfen. Details zu weiteren offenen Kriterien, Netzwerken und wissenschaftlicher Prüfung stehen in der TODO.
-5. Beim nächsten GitHub-Checkpoint diese Abnahme mit konkretem Ergebnis und gegebenenfalls dem noch offenen Fehler aktualisieren.
+1. Recherchebenchmark je Fach, Suchstrategie und Anbieter auswerten. Im ersten Lauf standen zwei von drei bekannten Arbeiten bei DOI-Suche auf Rang 1. Für die dritte meldeten alle offenen Anbieter technische Fehler. Anbieterstatus und fachliche Trefferqualität getrennt beurteilen.
+2. Projektfreigaben mit unterschiedlichen Rollen und einem zweiten Konto prüfen. Bei Hochschulzugängen den technischen Weg zur Bibliothek und die tatsächliche Lizenz der Einrichtung getrennt verifizieren.
+3. Die verbleibenden Akzeptanzkriterien in der [Produkt-TODO](TODO.md) betreffen unter anderem Fachsynonyme, die Einordnung von Forschungslücken und verankerte KI-Rückfragen. Auch einen Import mit fehlenden Abhängigkeiten über die Oberfläche vervollständigen und gegenprüfen.
 
 ## Historischer Arbeitsstand vom 27. November 2026
 

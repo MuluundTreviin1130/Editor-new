@@ -8,7 +8,7 @@ import { compileBuiltInPdf, hasBuiltinPdfEngine } from './pdf_compiler.js';
 import { compileNativeTemplatePdf, detectNativeTexTools } from './native_latex.js';
 
 export const ROOT = process.cwd();
-export const PROJECTS_ROOT = path.join(ROOT, 'manuscript_projects');
+export const PROJECTS_ROOT = process.env.MANUSCRIPT_PROJECTS_DIR ? path.resolve(process.env.MANUSCRIPT_PROJECTS_DIR) : path.join(ROOT, 'manuscript_projects');
 export const DEFAULT_SOURCE = path.join(ROOT, 'editing-qa-review', 'main.tex');
 export const DEFAULT_PROJECT_ID = 'bf2d932438bc2f3d669482ff';
 export const FALLBACK_ASSET_PROJECT_ID = 'a6d0af4a85e13920fe506dcd';

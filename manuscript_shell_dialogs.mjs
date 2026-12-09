@@ -340,7 +340,7 @@ export function installDialogs(api){
     view.open();
   }
   async function openOrCreateProject(mode='open'){
-    const view=sheet('project-dialog',mode==='new'?'Neues Manuskript anlegen':'Projekt öffnen oder hochladen');
+    const view=sheet('project-dialog',mode==='new'?'Neues Projekt — Woran möchtest du arbeiten?':'Projekt öffnen oder hochladen');
     const nameInput=el('input',{type:'text',placeholder:'z. B. Energiewende 2040'});
     const fileInput=el('input',{type:'file',multiple:true,accept:'.tex,.bib,.docx,.zip,.png,.jpg,.jpeg'});
     const readAsDataUrl=file=>new Promise((resolve,reject)=>{
@@ -349,22 +349,72 @@ export function installDialogs(api){
       reader.onload=()=>resolve(String(reader.result||''));
       reader.readAsDataURL(file);
     });
-    const kind=el('select',{'aria-label':'Arbeitsart'},new Option('Ohne Projektprofil',''),...['Bachelorarbeit','Masterarbeit','Fachartikel','Literaturreview'].map(k=>new Option(k)));
-    const newSection=el('div',{},
-      el('h3',{text:'Neues leeres LaTeX-Manuskript'}),
-      field('Projektname',nameInput,true),field('Projektprofil (optional)',kind),
-      el('div',{class:'tools',style:'margin-top:6px'},button('Leeres Manuskript erstellen',async()=>{
-        const name=nameInput.value.trim()||'Neues Manuskript';
+    const presetsMod=await import('./workspace_presets.mjs'+(window.__ASSET_V__?'?v='+window.__ASSET_V__:''));
+    const presets=presetsMod.WORKSPACE_PRESETS||[];
+    let selectedPreset=presets[0]||{id:'paper',label:'Fachartikel / Paper',subTypes:['Journal-Artikel'],defaultSubType:'Journal-Artikel',defaultLanguage:'de'};
+    const subTypeSelect=el('select',{'aria-label':'Genauere Form'});
+    const langSelect=el('select',{'aria-label':'Sprache des Manuskripts'},new Option('Deutsch','de'),new Option('English','en'));
+    const presetGuide=el('p',{class:'muted',style:'margin:6px 0 8px'});
+    const presetGrid=el('div',{class:'purpose-preset-grid',role:'radiogroup','aria-label':'Arbeitsart für das neue Projekt'});
+    const syncPresetUi=()=>{
+      subTypeSelect.replaceChildren(...(selectedPreset.subTypes||[selectedPreset.label]).map(s=>new Option(s,s)));
+      subTypeSelect.value=selectedPreset.defaultSubType||subTypeSelect.options[0]?.value||'';
+      langSelect.value=selectedPreset.defaultLanguage||'de';
+      presetGuide.textContent=selectedPreset.guide||selectedPreset.summary||'';
+      presetGrid.querySelectorAll('button.purpose-card').forEach(btn=>{
+        const active=btn.dataset.presetId===selectedPreset.id;
+        btn.setAttribute('aria-checked',String(active));
+        btn.classList.toggle('is-selected',active);
+      });
+    };
+    for(const p of presets){
+      const card=el('button',{
+        type:'button',
+        class:'purpose-card',
+        role:'radio',
+        'aria-checked':'false',
+        'data-preset-id':p.id,
+      },el('strong',{text:p.label}),el('span',{text:p.summary}));
+      card.addEventListener('click',()=>{selectedPreset=p;syncPresetUi();});
+      presetGrid.append(card);
+    }
+    syncPresetUi();
+    const newSection=el('div',{class:'purpose-new-section'},
+      el('p',{class:'muted',text:'Wähle kurz aus, wofür dieses Projekt gedacht ist. Alle Werkzeuge bleiben jederzeit erreichbar und die Auswahl erscheint nur bei neuen Projekten.'}),
+      presetGrid,
+      presetGuide,
+      el('div',{class:'purpose-meta-row'},
+        field('Projektname',nameInput,true),
+        field('Format / Typ',subTypeSelect),
+        field('Sprache',langSelect)
+      ),
+      el('div',{class:'tools',style:'margin-top:8px'},button('Projekt anlegen & öffnen',async()=>{
+        const name=nameInput.value.trim()||`${selectedPreset.shortLabel||'Manuskript'} – Entwurf`;
+        const subType=subTypeSelect.value||selectedPreset.defaultSubType||selectedPreset.label;
+        const language=langSelect.value||selectedPreset.defaultLanguage||'de';
         view.status.textContent='Projekt wird erstellt …';
         try{
           if(api.isDirty())await api.saveAll();
-          const created=await post('/project/new',{name},'new-project');
+          const starterTex=presetsMod.buildPresetStarterTex({
+            title:name,
+            presetId:selectedPreset.id,
+            subType,
+            language,
+          });
+          const created=await post('/project/new',{
+            name,
+            tex:starterTex,
+            workProfile:selectedPreset.id,
+            subType,
+            language,
+          },'new-project');
+          try{localStorage.setItem('4writing_onboarding_seen','1');}catch{}
           view.close();
-          location.assign('/?ansicht=manuskript&doc='+encodeURIComponent(created.project)+(kind.value?'&profil='+encodeURIComponent(kind.value):'')+(wordMode()?'&mode=word':''));
+          location.assign('/editor?ansicht=manuskript&doc='+encodeURIComponent(created.project)+(wordMode()?'&mode=word':''));
         }catch(error){view.status.textContent=error.message;}
       },{class:mode==='new'?'primary':''})));
-    const uploadSection=el('div',{style:'margin-top:12px'},
-      el('h3',{text:'Dateien hochladen (.tex, .bib, .docx, .zip, Bilder)'}),
+    const uploadSection=el('div',{style:'margin-top:14px;padding-top:12px;border-top:1px solid #d5e0dc'},
+      el('h3',{text:'Bestehende Dateien hochladen (.tex, .bib, .docx, .zip, Bilder)'}),
       el('p',{class:'muted',text:'Wähle eine .tex-Datei (optional samt .bib und Bildern), ein .docx-Dokument oder ein Projekt-.zip.'}),
       fileInput,
       el('div',{class:'tools',style:'margin-top:8px'},button('Hochladen & öffnen',async()=>{
@@ -378,8 +428,9 @@ export function installDialogs(api){
             files.push({name:f.name,base64:dataUrl});
           }
           const uploaded=await post('/project/upload',{name:nameInput.value.trim(),files},'upload-project');
+          try{localStorage.setItem('4writing_onboarding_seen','1');}catch{}
           view.close();
-          location.assign('/?ansicht=manuskript&doc='+encodeURIComponent(uploaded.project)+(wordMode()?'&mode=word':''));
+          location.assign('/editor?ansicht=manuskript&doc='+encodeURIComponent(uploaded.project)+(wordMode()?'&mode=word':''));
         }catch(error){view.status.textContent=error.message;}
       },{class:mode==='new'?'':'primary'})));
     view.body.append(mode==='new'?newSection:uploadSection,mode==='new'?uploadSection:newSection);

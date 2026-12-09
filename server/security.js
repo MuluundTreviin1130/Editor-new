@@ -153,6 +153,12 @@ export function isPasscodeEnabled() {
   return Boolean(String(process.env.MANUSCRIPT_ACCESS_PASSCODE || '').trim());
 }
 
+export function isQuickSignInAllowed() {
+  if (isPasscodeEnabled()) return false;
+  if (String(process.env.MANUSCRIPT_DISABLE_QUICK_SIGNIN || '').trim() === '1') return false;
+  return true;
+}
+
 /** Sensitive routes require a passcode session unless local insecure mode is explicit. */
 export function isAuthRequired() {
   if (allowsInsecureLocalAccess()) return false;
@@ -176,18 +182,19 @@ function signToken(payload) {
   return `${encoded}.${sig}`;
 }
 
-function verifyToken(token) {
-  if (!token || typeof token !== 'string' || !token.includes('.')) return false;
+function decodeVerifiedToken(token) {
+  if (!token || typeof token !== 'string' || !token.includes('.')) return null;
   const [encoded, sig] = token.split('.');
   const expected = crypto.createHmac('sha256', SESSION_SECRET).update(encoded).digest('base64url');
   const a = Buffer.from(sig || '', 'utf8');
   const b = Buffer.from(expected, 'utf8');
-  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return false;
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
   try {
     const data = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8'));
-    return Number(data.exp) > Date.now();
+    if (Number(data.exp) <= Date.now()) return null;
+    return data;
   } catch {
-    return false;
+    return null;
   }
 }
 
@@ -207,47 +214,120 @@ function parseCookies(header) {
     if (idx < 0) continue;
     const key = part.slice(0, idx).trim();
     const val = part.slice(idx + 1).trim();
-    if (key) out[key] = decodeURIComponent(val);
+    if (key) {
+      try {
+        out[key] = decodeURIComponent(val);
+      } catch {
+        out[key] = val;
+      }
+    }
   }
   return out;
 }
 
+export function getSessionPayload(req) {
+  const cookies = parseCookies(req?.headers?.cookie);
+  const fromCookie = decodeVerifiedToken(cookies[COOKIE_NAME]);
+  if (fromCookie) return fromCookie;
+  const bearer = String(req?.headers?.authorization || '').replace(/^Bearer\s+/i, '').trim();
+  if (bearer && bearer.includes('.')) {
+    return decodeVerifiedToken(bearer);
+  }
+  return null;
+}
+
 export function isAuthenticatedRequest(req) {
   if (!isAuthRequired()) return true;
-  if (!isPasscodeEnabled()) return false;
-  const cookies = parseCookies(req.headers.cookie);
-  if (verifyToken(cookies[COOKIE_NAME])) return true;
-  const bearer = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '').trim();
-  if (bearer && verifyPasscode(bearer)) return true;
+  const session = getSessionPayload(req);
+  if (isPasscodeEnabled()) {
+    if (session && session.mode === 'passcode') return true;
+    const bearer = String(req?.headers?.authorization || '').replace(/^Bearer\s+/i, '').trim();
+    if (bearer && verifyPasscode(bearer)) return true;
+    return false;
+  }
+  if (isQuickSignInAllowed() && session && session.mode === 'quick') {
+    return true;
+  }
   return false;
 }
 
-export function issueSessionCookie(res) {
-  const token = signToken({ exp: Date.now() + 7 * 24 * 60 * 60 * 1000 });
-  res.setHeader(
-    'Set-Cookie',
-    `${COOKIE_NAME}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${7 * 24 * 3600}`
-  );
+function isHttpsRequest(req) {
+  if (!req) return false;
+  if (req.secure) return true;
+  const proto = String(req.headers?.['x-forwarded-proto'] || '').split(',')[0].trim().toLowerCase();
+  return proto === 'https';
 }
 
-export function clearSessionCookie(res) {
+export function isSameOriginOrActionHeader(req) {
+  if (!req) return true;
+  const actionHeader = String(req.headers?.['x-requested-with'] || req.headers?.['x-editor-action'] || '').trim();
+  if (actionHeader) return true;
+  const origin = String(req.headers?.origin || '').trim();
+  if (!origin) return true;
+  const expectedHost = String(req.headers?.['x-forwarded-host'] || req.headers?.host || '').split(',')[0].trim().toLowerCase();
+  if (!expectedHost) return false;
+  try {
+    return new URL(origin).host.toLowerCase() === expectedHost;
+  } catch {
+    return false;
+  }
+}
+
+export function createSessionToken({ mode = 'passcode', displayName = '' } = {}) {
+  const cleanName = String(displayName || '').replace(/[\r\n<>]/g, '').trim().slice(0, 64);
+  return signToken({
+    mode: mode === 'quick' ? 'quick' : 'passcode',
+    user: cleanName || undefined,
+    exp: Date.now() + 7 * 24 * 60 * 60 * 1000,
+  });
+}
+
+export function issueSessionCookie(res, req = null, { mode = 'passcode', displayName = '' } = {}) {
+  const token = createSessionToken({ mode, displayName });
+  const secureAttrs = isHttpsRequest(req) ? '; Secure; SameSite=None; Partitioned' : '; SameSite=Lax';
   res.setHeader(
     'Set-Cookie',
-    `${COOKIE_NAME}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`
+    `${COOKIE_NAME}=${encodeURIComponent(token)}; Path=/; HttpOnly${secureAttrs}; Max-Age=${7 * 24 * 3600}`
+  );
+  return token;
+}
+
+export function clearSessionCookie(res, req = null) {
+  const secureAttrs = isHttpsRequest(req) ? '; Secure; SameSite=None; Partitioned' : '; SameSite=Lax';
+  res.setHeader(
+    'Set-Cookie',
+    `${COOKIE_NAME}=; Path=/; HttpOnly${secureAttrs}; Max-Age=0`
   );
 }
 
 export function requireAuthIfEnabled(req, res, next) {
   if (!isAuthRequired()) return next();
+  if (isAuthenticatedRequest(req)) {
+    const method = String(req.method || 'GET').toUpperCase();
+    if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(method) && !isSameOriginOrActionHeader(req)) {
+      return res.status(403).json({
+        authRequired: true,
+        message: 'Ungültige Anfragequelle (CSRF-Schutz).',
+      });
+    }
+    return next();
+  }
   if (!isPasscodeEnabled()) {
+    if (isQuickSignInAllowed()) {
+      return res.status(401).json({
+        authRequired: true,
+        quickSignInAvailable: true,
+        message: 'Bitte kurz über die Startseite anmelden (vorerst ohne Zugangsdaten).',
+      });
+    }
     return res.status(503).json({
       authRequired: true,
       message: 'Geschützter Modus: bitte MANUSCRIPT_ACCESS_PASSCODE setzen (oder lokal MANUSCRIPT_ALLOW_INSECURE=1).',
     });
   }
-  if (isAuthenticatedRequest(req)) return next();
   return res.status(401).json({
     authRequired: true,
+    passcodeConfigured: true,
     message: 'Zugangscode erforderlich. Bitte zuerst anmelden.',
   });
 }

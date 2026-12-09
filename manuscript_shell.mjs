@@ -15,6 +15,10 @@ import {installReviewData} from './review_data.mjs';
 import {installGraphics} from './graphics.mjs';
 import {installPlanning,projectStore} from './planning.mjs';
 import {createReadingList} from './reading_list.mjs';
+import {shouldPromptProjectPurpose} from './workspace_presets.mjs';
+import {createPwaInstallController} from './platform_bridge.mjs';
+import {installOfflineAndSyncController} from './offline.mjs';
+import {installMobileTouchShell} from './mobile.mjs';
 
 export const $=selector=>document.querySelector(selector);
 export function el(tag,props={},...kids){
@@ -1739,10 +1743,15 @@ export function installShell(ctx){
               ctx.showPdf(revKey,ctx.scoped('/preview.pdf?v='+encodeURIComponent(revKey)),true).catch(()=>{});
               href=ctx.scoped('/preview.pdf?download=1&v='+encodeURIComponent(revKey));
             }
+            const dlResp=await fetch(href,{credentials:'same-origin',cache:'no-store'});
+            if(!dlResp.ok)throw new Error('PDF-Download fehlgeschlagen (HTTP '+dlResp.status+').');
+            const blob=await dlResp.blob();
+            const blobUrl=URL.createObjectURL(blob);
             const a=document.createElement('a');
-            a.href=href;
-            a.download='';
+            a.href=blobUrl;
+            a.download=(document.title||'manuskript').replace(/[^A-Za-z0-9._-]+/g,'_')+'.pdf';
             document.body.append(a);a.click();a.remove();
+            setTimeout(()=>URL.revokeObjectURL(blobUrl),10000);
             hint('Natives LaTeX-PDF wurde heruntergeladen.');
           }catch(error){
             window.manuscriptSetPdfCompilingState?.(false);
@@ -1946,8 +1955,11 @@ export function installShell(ctx){
     const journalOpt=opts.journalOption!==undefined?opts.journalOption:(tpl==='mdpi'?(window.manuscriptMdpiJournal||mdpiSel?.value||'journal'):'');
     const cols=opts.columns||(activeColumnsOverride||detectColumns(editor.value));
     syncColumnsUi(cols);
-    window.manuscriptSetPdfCompilingState?.(true,tpl?`Natives LaTeX-PDF wird erstellt (${activeTemplateLabel||tpl}) …`:'Natives LaTeX-PDF wird erstellt …');
-    hint('Natives LaTeX-PDF wird erstellt …');
+    const compileLabel=hasLocalLatex
+      ? (tpl?`Natives LaTeX-PDF wird erstellt (${activeTemplateLabel||tpl}) …`:'Natives LaTeX-PDF wird erstellt …')
+      : (tpl?`Vorschau-PDF wird erstellt (${activeTemplateLabel||tpl}) …`:'A4-Vorschau-PDF wird erstellt …');
+    window.manuscriptSetPdfCompilingState?.(true,compileLabel);
+    hint(compileLabel);
     try{
       if(tpl){
         const compileFn=window.manuscriptCompileTemplatePreview;
@@ -2063,7 +2075,7 @@ export function installShell(ctx){
   }
 
   get('/health').then(h=>{
-    hasLocalLatex=Boolean(h?.compiler&&h.compiler!=='prebuilt');
+    hasLocalLatex=Boolean(h?.native_tex ?? (h?.compiler&&h.compiler!=='prebuilt'&&h.compiler!=='built-in-pdf'));
     ensureInitialPdf();
   }).catch(()=>{
     ensureInitialPdf();
@@ -5549,12 +5561,33 @@ export function installShell(ctx){
   get('/svc/review').then(data=>{reviewLoaded=true;notes.load(data);tasksApi.load(data);talkApi.load(data);track.load(data);}).catch(()=>{notes.paint();tasksApi.paint();talkApi.paint();track.paint();});
   get('/auth/status').then(auth=>{
     if(!auth?.protected||auth.authenticated)return;
-    const pass=el('input',{type:'password',placeholder:'Zugangscode eingeben','aria-label':'Zugangscode',autocomplete:'current-password'});
     const msg=el('p',{class:'muted',role:'status'});
+    if(auth.quickSignInAvailable&&!auth.passcodeConfigured){
+      const nameField=el('input',{type:'text',placeholder:'Anzeigename (optional)','aria-label':'Anzeigename',autocomplete:'name'});
+      const dlg=el('dialog',{id:'auth-gate'},
+        el('h2',{text:'4writing · Vorab-Anmeldung'}),
+        el('p',{class:'muted',text:'Im Vorab-Zugang sind noch keine Zugangsdaten erforderlich. Ein Klick startet deine Sitzung.'}),
+        nameField,msg,
+        el('div',{class:'actions'},
+          button('Zur Startseite',()=>{location.assign('/start');}),
+          button('Ohne Zugangsdaten fortfahren',async()=>{
+            try{
+              const res=await post('/auth/quick',{name:nameField.value.trim()},'auth-quick');
+              if(res?.token)window.__SESSION_TOKEN__=res.token;
+              dlg.close();
+              const check=await get('/auth/status').catch(()=>null);
+              if(check?.authenticated){location.reload();}
+            }catch(error){msg.textContent=error.message||'Anmeldung fehlgeschlagen.';}
+          },{class:'primary'})));
+      document.body.append(dlg);dlg.showModal();
+      return;
+    }
+    const pass=el('input',{type:'password',placeholder:'Zugangscode eingeben','aria-label':'Zugangscode',autocomplete:'current-password'});
     const dlg=el('dialog',{id:'auth-gate'},el('h2',{text:'Geschützte Instanz'}),el('p',{class:'muted',text:'Bitte den Zugangscode dieser Manuskript-Instanz eingeben.'}),pass,msg,
-      el('div',{class:'actions'},button('Anmelden',async()=>{
+      el('div',{class:'actions'},button('Zur Startseite',()=>{location.assign('/start');}),button('Anmelden',async()=>{
         try{
-          await post('/auth/login',{passcode:pass.value},'auth-login');
+          const res=await post('/auth/login',{passcode:pass.value},'auth-login');
+          if(res?.token)window.__SESSION_TOKEN__=res.token;
           dlg.close();location.reload();
         }catch(error){msg.textContent=error.message||'Falscher Code.';}
       },{class:'primary'})));
@@ -8229,6 +8262,64 @@ export function installShell(ctx){
     wrappedQueueReview();
   });
 
+  const pwaController=createPwaInstallController();
+  pwaController.registerServiceWorker().catch(()=>{});
+  const offlineController=installOfflineAndSyncController({
+    el,button,get,post,hint,editor,ctx,pwaController,
+  });
+  const mobileShell=installMobileTouchShell({
+    el,
+    button,
+    offlineController,
+    pwaController,
+    openNewProject:()=>dialogs.openOrCreateProject('new'),
+  });
+
+  // Compact status-bar access to Offline-Paket-Manager, Cloud-Sync/Pins, and Startseite
+  const statusBar=$('#status-bar');
+  if(statusBar){
+    const syncBtn=button('Sync & Offline',()=>offlineController.openSyncAndPinsDialog(),{
+      id:'status-sync-offline-btn',
+      class:'status-journal-chip',
+      title:'Cloud-Sync, selektive Offline-Pins & PWA-Installation',
+    });
+    const packBtn=button('Offline-Pakete',()=>offlineController.openOfflinePackageManager(),{
+      id:'status-offline-packs-btn',
+      class:'status-journal-chip',
+      title:'Offline-Sprachpakete, Thesaurus, TinyTeX & Ollama verwalten',
+    });
+    const startLink=el('a',{
+      id:'status-start-link',
+      class:'status-journal-chip',
+      href:'/start',
+      text:'Startseite',
+      title:'Zur 4writing-Startseite (Desktop- & Smartphone-App)',
+      style:'text-decoration:none',
+    });
+    statusBar.append(syncBtn,packBtn,startLink);
+  }
+
+  // Strict one-time onboarding check: ONLY when arriving fresh from Startseite without an active doc deep link
+  // and never again on normal reloads or opening existing projects!
+  const urlParams=new URLSearchParams(location.search);
+  const hasDocDeepLink=Boolean(urlParams.get('doc'));
+  const cameFromStart=urlParams.get('from')==='start';
+  const hasSeenOnboarding=(()=>{try{return localStorage.getItem('4writing_onboarding_seen')==='1';}catch{return true;}})();
+  if(cameFromStart&&shouldPromptProjectPurpose({
+    isNewProjectFlow:false,
+    hasActiveProject:false,
+    hasStoredProfile:false,
+    hasSeenOnboarding,
+    isExistingDocDeepLink:hasDocDeepLink,
+  })){
+    try{localStorage.setItem('4writing_onboarding_seen','1');}catch{}
+    setTimeout(()=>{
+      if(!document.querySelector('#auth-gate[open]')){
+        dialogs.openOrCreateProject('new');
+      }
+    },320);
+  }
+
   window.manuscriptOpenLiteratureWithQuery=(q)=>openLiterature(q);
   window.manuscriptEditorial=editorial;
   window.manuscriptWorkspace=workspace;
@@ -8236,6 +8327,7 @@ export function installShell(ctx){
     ...api,dialogs,side,find,openTab,toggleReadingMode,openWebResearch,openAiDetector,openConnectionsHub,openUploadsHub,
     openOrInsertFloatList,openOrInsertBibliography,openAccessibleHtmlPreview,openSourceResearchDialog,openFindCitationDialog,
     getLiveSelection,jumpToOffset,setZoom,setPdfZoom,refreshModelsEverywhere,workspace,firebaseSync,reviewMode,editorial,
+    pwaController,offlineController,mobileShell,
   };
   initI18n().catch(()=>{});
   document.dispatchEvent(new CustomEvent('shell-ready'));

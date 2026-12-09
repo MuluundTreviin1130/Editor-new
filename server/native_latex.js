@@ -1,9 +1,29 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { execFile, execFileSync } from 'node:child_process';
 import { closeBrace } from './projection.js';
 
 const ROOT = process.cwd();
+
+export function getTinyTexBinDirs() {
+  const home = os.homedir();
+  const dirs = [];
+  const custom = String(process.env.MANUSCRIPT_TINYTEX_DIR || '').trim();
+  if (custom) dirs.push(custom);
+  if (process.platform === 'win32') {
+    const appData = process.env.APPDATA || path.join(home, 'AppData', 'Roaming');
+    dirs.push(path.join(appData, 'TinyTeX', 'bin', 'windows'));
+    dirs.push(path.join(appData, 'TinyTeX', 'bin', 'win32'));
+  } else if (process.platform === 'darwin') {
+    dirs.push(path.join(home, 'Library', 'TinyTeX', 'bin', 'universal-darwin'));
+    dirs.push(path.join(home, '.TinyTeX', 'bin', 'universal-darwin'));
+  } else {
+    dirs.push(path.join(home, '.TinyTeX', 'bin', 'x86_64-linux'));
+    dirs.push(path.join(home, '.TinyTeX', 'bin', 'aarch64-linux'));
+  }
+  return dirs;
+}
 
 const PUBLISHER_PACKAGE_CANDIDATE_ROOTS = [
   process.env.LATEX_PUBLISHER_PACKAGES_DIR || '',
@@ -72,10 +92,19 @@ function commandPath(cmd) {
       stdio: ['ignore', 'pipe', 'ignore'],
       timeout: 2500,
     }).trim();
-    return out.split(/\r?\n/)[0] || '';
+    const first = out.split(/\r?\n/)[0] || '';
+    if (first) return first;
   } catch {
-    return '';
+    // Fall through to portable TinyTeX lookup
   }
+  const suffix = process.platform === 'win32' ? '.exe' : '';
+  for (const dir of getTinyTexBinDirs()) {
+    const candidate = path.join(dir, `${cmd}${suffix}`);
+    try {
+      if (fs.existsSync(candidate)) return candidate;
+    } catch {}
+  }
+  return '';
 }
 
 export function detectNativeTexTools() {
@@ -621,6 +650,7 @@ export function parseManuscriptStructure(rawTex) {
   bodyClean = removeAllBracedCommands(bodyClean, /\\cortext(?:\[([^\]]*)\])?\s*\{/);
   bodyClean = removeAllBracedCommands(bodyClean, /\\keywords?\s*\{/);
   bodyClean = bodyClean.replace(/\\cormark(?:\[[^\]]*\])?/g, '');
+  bodyClean = bodyClean.replace(/\\chapter(\*?)\s*(?:\[[^\]]*\])?\s*\{/g, '\\section$1{');
   bodyClean = bodyClean.replace(/^\s+/, '');
 
   return {
@@ -889,6 +919,7 @@ export function adaptManuscriptForTemplate(rawTex, tpl, options = {}) {
       next = next.replace(/^[ \t]*\\usepackage(?:\[[^\]]*\])?\{geometry\}\s*\r?\n?/gm, '');
       next = promoteWideFloatsForTwoColumn(next, true);
     }
+    next = next.replace(/\\chapter(\*?)\s*(?:\[[^\]]*\])?\s*\{/g, '\\section$1{');
     next = ensureSafeMicrotype(next);
     next = normalizeBibliographySection(next, tpl.bibstyle || 'elsarticle-num');
     return { tex: next, meta };
@@ -1824,6 +1855,7 @@ export async function compileNativeTemplatePdf({
   columns,
   journalOption = '',
   skipAdaptation = false,
+  _retriedAdapted = false,
 }) {
   const tools = detectNativeTexTools();
   const buildDir = path.dirname(outPdfPath);
@@ -1858,8 +1890,40 @@ export async function compileNativeTemplatePdf({
     };
   }
 
+  // Infer built-in publisher spec when compiling raw source directly (e.g. projects created from a template or after applyTemplate)
+  const sourceStr = String(sourceText || '');
+  const rawDocClass = /\\documentclass(?:\[[^\]]*\])?\s*\{([\w./-]+)\}/.exec(sourceStr)?.[1] || '';
+  const rawBibStyle = /\\bibliographystyle\s*\{([\w./-]+)\}/.exec(sourceStr)?.[1] || '';
+  const inferredId = (() => {
+    const clsLower = rawDocClass.toLowerCase();
+    if (clsLower === 'definitions/mdpi' || clsLower === 'mdpi') return 'mdpi';
+    if (clsLower === 'wileynjdv5') return 'wiley-njd-v5';
+    if (clsLower === 'elsarticle') return rawBibStyle === 'elsarticle-harv' ? 'elsarticle-harv' : 'elsarticle-num';
+    if (clsLower === 'cas-sc') return 'cas-sc';
+    if (clsLower === 'cas-dc') return 'cas-dc';
+    if (clsLower === 'ieeetran') return 'ieee-journal';
+    if (clsLower === 'sn-jnl') return rawBibStyle === 'sn-nature' ? 'nature-portfolio' : 'sn-jnl-1col';
+    if (clsLower === 'llncs') return 'llncs';
+    if (clsLower === 'revtex4-2') return /aipauth4-2|sor4-2/.test(sourceStr) ? 'revtex-sor' : 'revtex-aps';
+    if (clsLower === 'achemso') return 'achemso';
+    if (clsLower === 'aastex701') return 'aastex-701';
+    if (clsLower === 'aastex702') return 'aastex-702';
+    if (clsLower === 'oup-authoring-template') return 'oup-authoring';
+    if (clsLower === 'uai2026') return 'uai-2026';
+    if (clsLower === 'colt2026') return 'colt-2026';
+    if (clsLower === 'acmart') return 'acmart-sigconf';
+    if (/\\usepackage(?:\[[^\]]*\])?\{icml2026\}/.test(sourceStr)) return 'icml-2026';
+    if (/\\usepackage(?:\[[^\]]*\])?\{acl\}/.test(sourceStr)) return 'acl-pdflatex';
+    if (/\\usepackage(?:\[[^\]]*\])?\{usenix2019_v3\}/.test(sourceStr)) return 'usenix-2019';
+    if (rawBibStyle === 'plos2025') return 'plos-one';
+    if (rawBibStyle === 'medphy') return 'medphys-2021';
+    return '';
+  })();
+  const effectiveTemplateId = template?.id || inferredId || '';
+
   // Resolve preferred engine
-  const wantedEngine = template?.nativeCompiler || 'pdflatex';
+  const inferredEngine = effectiveTemplateId === 'wiley-njd-v5' ? 'xelatex' : 'pdflatex';
+  const wantedEngine = template?.nativeCompiler || inferredEngine;
   let engine = wantedEngine;
   if (engine === 'xelatex' && !tools.xelatex) engine = tools.pdflatex ? 'pdflatex' : tools.primary;
   else if (engine === 'lualatex' && !tools.lualatex) engine = tools.pdflatex ? 'pdflatex' : tools.primary;
@@ -1870,14 +1934,18 @@ export async function compileNativeTemplatePdf({
   let assetInfo;
   if (usePublisherTemplate) {
     assetInfo = findPublisherAssetsForTemplate(template);
+  } else if (inferredId && TEMPLATE_ASSET_SPECS[inferredId]) {
+    assetInfo = findPublisherAssetsForTemplate({
+      id: inferredId,
+      docclassName: rawDocClass,
+      bibstyle: rawBibStyle,
+      filesDir: path.dirname(sourcePath),
+    });
   } else {
     // The source can reference bundled publisher files without a template override.
-    const source = String(sourceText || '');
-    const docclassName = /\\documentclass(?:\[[^\]]*\])?\s*\{([\w.-]+)\}/.exec(source)?.[1];
-    const bibstyle = /\\bibliographystyle\s*\{([\w.-]+)\}/.exec(source)?.[1];
     assetInfo = findPublisherAssetsForTemplate({
-      docclassName: docclassName && !kpseFind(`${docclassName}.cls`) ? docclassName : '',
-      bibstyle: bibstyle && !kpseFind(`${bibstyle}.bst`) ? bibstyle : '',
+      docclassName: rawDocClass && !kpseFind(`${rawDocClass}.cls`) ? rawDocClass : '',
+      bibstyle: rawBibStyle && !kpseFind(`${rawBibStyle}.bst`) ? rawBibStyle : '',
       filesDir: path.dirname(sourcePath),
     });
   }
@@ -1911,7 +1979,7 @@ export async function compileNativeTemplatePdf({
 
   // Stage isolated build directory with project assets + publisher package files
   stageBuildDirectory(buildDir, sourcePath, assetInfo);
-  stageBibliographyCompatibility(buildDir, template?.id, assetInfo);
+  stageBibliographyCompatibility(buildDir, effectiveTemplateId, assetInfo);
 
   // Generate adapted native LaTeX source (or keep as-is when compiling current manuscript directly)
   let finalTex = '';
@@ -1933,7 +2001,7 @@ export async function compileNativeTemplatePdf({
   // Wiley bundles listings.sty without its companion files. Use the complete
   // TeX Live listings package so LaTeX does not mix incompatible versions.
   // The Wiley class calls the pre-2015 allocator even when its bundled etex package omits it.
-  if(template?.id==='wiley-njd-v5' && engine==='xelatex'){
+  if(effectiveTemplateId==='wiley-njd-v5' && engine==='xelatex'){
     const wileyPath=path.join(buildDir,'WileyNJDv5.cls');
     if(fs.existsSync(wileyPath)){
       const cls=fs.readFileSync(wileyPath,'utf8');
@@ -1942,7 +2010,7 @@ export async function compileNativeTemplatePdf({
       fs.renameSync(copy,wileyPath);
     }
   }
-  const listings = template?.id === 'wiley-njd-v5' ? kpseFind('listings.sty') : '';
+  const listings = effectiveTemplateId === 'wiley-njd-v5' ? kpseFind('listings.sty') : '';
   const preferredPackageDirs = listings ? [path.dirname(listings)] : [];
   const importedSearch=template?.origin==='imported' && template.filesDir ? [path.dirname(path.join(template.filesDir,template.starterTexFile||'')),template.filesDir+'//'] : [];
   const searchPaths = [buildDir, ...importedSearch, ...preferredPackageDirs, ...(assetInfo?.packageDirs || []), path.dirname(sourcePath), ''].join(path.delimiter);
@@ -1988,7 +2056,7 @@ export async function compileNativeTemplatePdf({
       const bibRun = await runExec('biber', [jobName], buildDir, env, 45000);
       recordBibRun('Biber',bibRun);
       }
-    } else if (/\\bibdata\{/.test(auxContent) && tools.bibtex) {
+    } else if (/\\bibdata\{/.test(auxContent) && /\\citation\{/.test(auxContent) && tools.bibtex) {
       // Some classes write spaces after commas in citation lists that BibTeX rejects.
       const bibtexAux = auxContent.replace(/^\\citation\{([^{}\r\n]*)\}/gm, (_line, keys) => {
         return `\\citation{${keys.split(',').map((key) => key.trim()).join(',')}}`;
@@ -1998,7 +2066,14 @@ export async function compileNativeTemplatePdf({
       recordBibRun('BibTeX',bibRun);
       const blgPath = path.join(buildDir, `${jobName}.blg`);
       if (fs.existsSync(blgPath)) blgText = fs.readFileSync(blgPath, 'utf8');
-    } else if (/\\bibdata\{/.test(auxContent)) {
+      const bblPath = path.join(buildDir, `${jobName}.bbl`);
+      if (fs.existsSync(bblPath)) {
+        const bblText = fs.readFileSync(bblPath, 'utf8');
+        if (/\\begin\{thebibliography\}/.test(bblText) && !/\\bibitem\b/.test(bblText)) {
+          fs.unlinkSync(bblPath);
+        }
+      }
+    } else if (/\\bibdata\{/.test(auxContent) && /\\citation\{/.test(auxContent)) {
       bibliographyWarnings.push('BibTeX fehlt. Das Literaturverzeichnis ist unvollständig.');
     }
 
@@ -2034,6 +2109,27 @@ export async function compileNativeTemplatePdf({
       } catch {
         // ignore
       }
+    }
+    const diagText = `${parsedDiag.errorSummary || ''}\n${combinedLog}`;
+    const diagUnwrapped = diagText.replace(/\r?\n/g, '');
+    const isTemplateSwitchClash = /Option clash for package|Environment frontmatter undefined|Environment keyword undefined|File `lettersp\.sty' not found|Command \\.+ already defined/i.test(diagUnwrapped);
+    if (
+      (skipAdaptation || !template || template.current) &&
+      inferredId &&
+      TEMPLATE_ASSET_SPECS[inferredId] &&
+      isTemplateSwitchClash &&
+      !_retriedAdapted
+    ) {
+      return compileNativeTemplatePdf({
+        sourcePath,
+        sourceText,
+        template: { id: inferredId, label: inferredId, nativeCompiler: inferredEngine },
+        outPdfPath,
+        columns,
+        journalOption,
+        skipAdaptation: false,
+        _retriedAdapted: true,
+      });
     }
     return {
       ok: false,

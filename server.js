@@ -36,6 +36,7 @@ import {
 import {
   ROOT,
   DETECTED_COMPILER,
+  NATIVE_TEX_COMPILER,
   projectKey,
   getProjectForRequest,
   setActiveProject,
@@ -264,13 +265,24 @@ import {
   assertPathWithin,
   sanitizeSlug,
   isPasscodeEnabled,
+  isQuickSignInAllowed,
   isAuthRequired,
   isAuthenticatedRequest,
+  isSameOriginOrActionHeader,
+  getSessionPayload,
   verifyPasscode,
   issueSessionCookie,
   clearSessionCookie,
   requireAuthIfEnabled,
 } from './server/security.js';
+import {
+  getOfflineCapabilitiesStatus,
+  installOfflinePackageLocal,
+} from './server/offline_packages.js';
+import {
+  evaluateProjectSync,
+  applySyncQueueItems,
+} from './server/sync_engine.js';
 
 const PORT = Number(
   process.env.APP_PORT || (process.env.STANDALONE === '1' ? process.env.PORT : 3000) || 3000
@@ -304,6 +316,10 @@ const WRITING_FILES = {
   'editorial_suite.mjs': path.join(ROOT, 'manuscript_editorial_suite.mjs'),
   'shell.css': path.join(ROOT, 'manuscript_shell.css'),
   'latexsource.mjs': path.join(ROOT, 'manuscript_latexsource.mjs'),
+  'workspace_presets.mjs': path.join(ROOT, 'manuscript_workspace_presets.mjs'),
+  'platform_bridge.mjs': path.join(ROOT, 'manuscript_platform_bridge.mjs'),
+  'offline.mjs': path.join(ROOT, 'manuscript_offline.mjs'),
+  'mobile.mjs': path.join(ROOT, 'manuscript_mobile.mjs'),
   'index.js': path.join(ROOT, 'manuscript_harper', 'index.js'),
   'BinaryModule-DTTQwokQ.js': path.join(ROOT, 'manuscript_harper', 'BinaryModule-DTTQwokQ.js'),
   'slimBinary.js': path.join(ROOT, 'manuscript_harper', 'slimBinary.js'),
@@ -337,6 +353,7 @@ function buildWordHtml() {
 }
 
 const app = express();
+app.set('trust proxy', 1);
 app.use(express.json({ limit: '35mb' }));
 registerWorkspace(app);
 registerResearchGraphics(app);
@@ -344,16 +361,43 @@ registerDocumentLayouts(app);
 
 // Health check for Docker / reverse proxies
 app.get('/health', (_req, res) => {
-  res.json({ ok: true, compiler: DETECTED_COMPILER || 'prebuilt' });
+  res.json({
+    ok: true,
+    compiler: DETECTED_COMPILER || 'prebuilt',
+    native_tex: Boolean(NATIVE_TEX_COMPILER),
+  });
 });
 
-// Passcode auth: required by default; local open access only with MANUSCRIPT_ALLOW_INSECURE=1
+// Passcode auth: required by default; pre-launch quick sign-in allowed only when no passcode is configured
 app.get('/auth/status', (req, res) => {
+  const session = getSessionPayload(req);
   res.json({
     protected: isAuthRequired(),
     passcodeConfigured: isPasscodeEnabled(),
+    quickSignInAvailable: isQuickSignInAllowed(),
     authenticated: isAuthenticatedRequest(req),
+    user: session?.user || '',
   });
+});
+
+app.post('/auth/quick', (req, res) => {
+  if (!isAuthRequired()) {
+    return res.json({ ok: true, protected: false, authenticated: true });
+  }
+  if (!isQuickSignInAllowed()) {
+    return res.status(401).json({
+      ok: false,
+      protected: true,
+      passcodeConfigured: isPasscodeEnabled(),
+      message: 'Für diese Instanz ist ein Zugangscode erforderlich.',
+    });
+  }
+  if (!isSameOriginOrActionHeader(req)) {
+    return res.status(403).json({ ok: false, message: 'Ungültige Anfragequelle.' });
+  }
+  const displayName = String(req.body?.name || '').trim().slice(0, 64);
+  const token = issueSessionCookie(res, req, { mode: 'quick', displayName });
+  return res.json({ ok: true, protected: true, authenticated: true, mode: 'quick', user: displayName, token });
 });
 
 app.post('/auth/login', (req, res) => {
@@ -371,16 +415,16 @@ app.post('/auth/login', (req, res) => {
   if (!verifyPasscode(passcode)) {
     return res.status(401).json({ ok: false, message: 'Ungültiger Zugangscode.' });
   }
-  issueSessionCookie(res);
-  return res.json({ ok: true, protected: true, authenticated: true });
+  const token = issueSessionCookie(res, req, { mode: 'passcode' });
+  return res.json({ ok: true, protected: true, authenticated: true, token });
 });
 
-app.post('/auth/logout', (_req, res) => {
-  clearSessionCookie(res);
+app.post('/auth/logout', (req, res) => {
+  clearSessionCookie(res, req);
   res.json({ ok: true });
 });
 
-// Static assets (PDF.js)
+// Static assets (PDF.js, PWA public icons, and strictly separated starting-page/)
 const pdfjsRoot = path.join(ROOT, 'node_modules', 'pdfjs-dist');
 app.use(
   '/assets',
@@ -394,6 +438,28 @@ app.use(
     },
   })
 );
+
+const publicDir = path.join(ROOT, 'public');
+app.use('/public', express.static(publicDir, { maxAge: '1d' }));
+
+const startingPageDir = path.join(ROOT, 'starting-page');
+app.use('/starting-page', express.static(startingPageDir, { maxAge: 0 }));
+
+app.get('/manifest.webmanifest', (_req, res) => {
+  const file = path.join(publicDir, 'manifest.webmanifest');
+  if (!fs.existsSync(file)) return res.sendStatus(404);
+  res.setHeader('Content-Type', 'application/manifest+json; charset=utf-8');
+  res.sendFile(file);
+});
+
+app.get('/sw.js', (_req, res) => {
+  const file = path.join(publicDir, 'sw.js');
+  if (!fs.existsSync(file)) return res.sendStatus(404);
+  res.setHeader('Content-Type', 'text/javascript; charset=utf-8');
+  res.setHeader('Service-Worker-Allowed', '/');
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+  res.sendFile(file);
+});
 
 function getUiAssetVersion() {
   const files = [
@@ -409,6 +475,10 @@ function getUiAssetVersion() {
     'manuscript_editorial_suite.mjs',
     'manuscript_writing_review.mjs',
     'manuscript_style_rules.mjs',
+    'manuscript_workspace_presets.mjs',
+    'manuscript_platform_bridge.mjs',
+    'manuscript_offline.mjs',
+    'manuscript_mobile.mjs',
   ];
   let maxMtime = 0;
   for (const name of files) {
@@ -420,16 +490,71 @@ function getUiAssetVersion() {
   return String(Math.floor(maxMtime || Date.now()));
 }
 
-// Editor frontend entry points
-app.get('/', (_req, res) => {
+function renderEditorHtml(req, res) {
   const ver = getUiAssetVersion();
   const rawHtml = fs.readFileSync(path.join(ROOT, 'latex_split.html'), 'utf8');
-  const html = rawHtml
-    .replace('<script type="module">', `<script>window.__ASSET_V__=${JSON.stringify(ver)};</script>\n<script type="module">`)
+  let sessionToken = null;
+  if (isAuthRequired() && isQuickSignInAllowed()) {
+    sessionToken = issueSessionCookie(res, req, { mode: 'quick' });
+  }
+  const bootstrapScript = [
+    `<script>`,
+    `window.__ASSET_V__=${JSON.stringify(ver)};`,
+    `window.__SESSION_TOKEN__=${JSON.stringify(sessionToken)};`,
+    `(function(){`,
+    `  const origFetch=window.fetch.bind(window);`,
+    `  window.fetch=function(input,init){`,
+    `    const urlStr=typeof input==='string'?input:(input&&typeof input.url==='string'?input.url:'');`,
+    `    const sameOrigin=urlStr.startsWith('/')||urlStr.startsWith(window.location.origin);`,
+    `    if(sameOrigin&&(window.__SESSION_TOKEN__||init?.method)){`,
+    `      const nextInit=Object.assign({},init||{});`,
+    `      const headers=new Headers(nextInit.headers||(typeof input!=='string'&&input?.headers?input.headers:undefined));`,
+    `      if(window.__SESSION_TOKEN__&&!headers.has('Authorization')){headers.set('Authorization','Bearer '+window.__SESSION_TOKEN__);}`,
+    `      if(!headers.has('X-Requested-With')){headers.set('X-Requested-With','4writing-editor');}`,
+    `      nextInit.headers=headers;`,
+    `      return origFetch(input,nextInit);`,
+    `    }`,
+    `    return origFetch(input,init);`,
+    `  };`,
+    `})();`,
+    `</script>\n<script type="module">`,
+  ].join('');
+  return rawHtml
+    .replace('<script type="module">', bootstrapScript)
     .replace(/(['"])(\/writing\/[a-zA-Z0-9_.-]+\.mjs)\1/g, `$1$2?v=${ver}$1`);
+}
+
+function sendStartingPage(res) {
+  const landingHtml = path.join(startingPageDir, 'index.html');
   res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
   res.setHeader('Pragma', 'no-cache');
-  res.type('html').send(html);
+  return res.sendFile(landingHtml);
+}
+
+// Startseite (strictly separated in starting-page/) & Editor entry points
+app.get('/start', (_req, res) => sendStartingPage(res));
+
+app.get('/editor', (req, res) => {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+  res.setHeader('Pragma', 'no-cache');
+  res.type('html').send(renderEditorHtml(req, res));
+});
+
+app.get('/', (req, res) => {
+  const hasEditorDeepLink = Boolean(
+    req.query?.doc ||
+      req.query?.ansicht ||
+      req.query?.mode ||
+      req.query?.profil ||
+      req.query?.editor ||
+      req.query?.desktop
+  );
+  if (hasEditorDeepLink) {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+    res.setHeader('Pragma', 'no-cache');
+    return res.type('html').send(renderEditorHtml(req, res));
+  }
+  return sendStartingPage(res);
 });
 
 app.get('/word', (_req, res) => {
@@ -479,6 +604,9 @@ app.post('/project/new', requireAuthIfEnabled, (req, res) => {
       name: req.body?.name || 'Neues Manuskript',
       tex: req.body?.tex,
       bib: req.body?.bib,
+      workProfile: req.body?.workProfile || '',
+      subType: req.body?.subType || '',
+      language: req.body?.language || '',
     });
     res.json(result);
   } catch (error) {
@@ -3336,6 +3464,52 @@ app.post('/api/uploads/:id/to-bib', requireAuthIfEnabled, (req, res) => {
     res.json(out);
   } catch (error) {
     res.status(400).json({ ok: false, message: error.message || 'BibTeX-Import fehlgeschlagen.' });
+  }
+});
+
+// Offline Package Manager & BYO-Cloud / Pro-Cloud Sync APIs
+app.get('/api/offline/status', requireAuthIfEnabled, async (_req, res) => {
+  try {
+    const data = await getOfflineCapabilitiesStatus();
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(data);
+  } catch (error) {
+    res.status(500).json({ ok: false, message: error.message || 'Offline-Status konnte nicht geprüft werden.' });
+  }
+});
+
+app.post('/api/offline/packages/install', requireAuthIfEnabled, (req, res) => {
+  try {
+    const packageId = String(req.body?.packageId || '').trim();
+    const out = installOfflinePackageLocal(packageId);
+    res.json(out);
+  } catch (error) {
+    res.status(400).json({ ok: false, message: error.message || 'Offline-Paket konnte nicht eingerichtet werden.' });
+  }
+});
+
+app.get('/api/sync/status', requireAuthIfEnabled, (req, res) => {
+  try {
+    const sourcePath = getProjectForRequest(req);
+    const out = evaluateProjectSync(sourcePath, { provider: String(req.query?.provider || '') });
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(out);
+  } catch (error) {
+    res.status(400).json({ ok: false, message: error.message || 'Sync-Status konnte nicht geladen werden.' });
+  }
+});
+
+app.post('/api/sync/flush', requireAuthIfEnabled, (req, res) => {
+  try {
+    const sourcePath = getProjectForRequest(req);
+    const out = applySyncQueueItems(sourcePath, {
+      items: req.body?.items || [],
+      resolution: String(req.body?.resolution || 'detect'),
+      deviceId: String(req.body?.deviceId || 'web'),
+    });
+    res.json(out);
+  } catch (error) {
+    res.status(400).json({ ok: false, message: error.message || 'Sync-Warteschlange konnte nicht verarbeitet werden.' });
   }
 });
 

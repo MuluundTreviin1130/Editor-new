@@ -8,12 +8,29 @@ export function escapeProse(s) {
   const special={'\\':'\\textbackslash{}','~':'\\textasciitilde{}','^':'\\textasciicircum{}'};
   return String(s).replace(/[\\{}%$#&_~^]/g,c=>special[c]||'\\'+c);
 }
-export const projectKinds=['Bachelorarbeit','Masterarbeit','Fachartikel','Literaturreview'];
+export const projectKinds=[
+  'Bachelorarbeit',
+  'Masterarbeit',
+  'Dissertation / PhD',
+  'Fachartikel',
+  'Literaturreview',
+  'Lehrveranstaltungsskript',
+  'Fachbuch / Lehrbuch',
+  'Förderantrag',
+  'Technischer Bericht',
+  'Seminararbeit / Exposé',
+];
 const chapters={
   Bachelorarbeit:['Einleitung','Forschungsstand','Methodik','Ergebnisse','Diskussion','Fazit'],
   Masterarbeit:['Einleitung','Theoretischer Rahmen','Forschungsfragen','Methodik','Ergebnisse','Diskussion','Fazit'],
+  'Dissertation / PhD':['Einleitung','Forschungsstand und Theorie','Forschungsdesign','Empirische Studien','Synthese und Diskussion','Ausblick'],
   Fachartikel:['Introduction','Methods','Results','Discussion','Conclusions'],
   Literaturreview:['Forschungsfrage','Suchstrategie','Auswahl der Studien','Synthese','Limitationen','Fazit'],
+  Lehrveranstaltungsskript:['Lernziele und Überblick','Grundlagen und Definitionen','Zentrale Konzepte','Anwendungsbeispiele','Übungsaufgaben','Weiterführende Literatur'],
+  'Fachbuch / Lehrbuch':['Vorwort','Grundlagen','Vertiefung und Methoden','Praxis und Fallstudien','Ausblick'],
+  'Förderantrag':['Zusammenfassung','Stand der Forschung und Vorarbeiten','Ziele und Arbeitspakete','Zeit- und Ressourcenplan','Risikomanagement und Impact'],
+  'Technischer Bericht':['Executive Summary','Ausgangslage und Zielsetzung','Methodik und Datengrundlage','Ergebnisse und Kennzahlen','Handlungsempfehlungen'],
+  'Seminararbeit / Exposé':['Einleitung und Fragestellung','Theoretischer Hintergrund','Analyse','Fazit'],
 };
 export async function projectStore(project,section) {
   if (!project) {
@@ -52,16 +69,18 @@ export function installPlanning({el,button,hint,editor,setSource,projectId,readi
     const {body,status,action}=workDialog(el,button,'Projektprofil und Meilensteine');
     try{
       const store=await projectStore(projectId,'profile'),p=store.value || {};
-      const kind=kindSelect();kind.value=p.kind||initialKind||'Fachartikel';
+      const kind=kindSelect();kind.value=projectKinds.includes(p.kind)?p.kind:(projectKinds.includes(initialKind)?initialKind:'Fachartikel');
       const fields={}; const grid=el('div',{class:'work-grid'},field('Arbeitsart',kind));
       for(const [key,title] of Object.entries({institution:'Hochschule / Fach',language:'Sprache',style:'Zitierstil',method:'Methode',deadline:'Abgabe',guidelines:'Vorgaben der Hochschule'})){
         const control=input(p[key]||'');if(key==='deadline')control.type='date';fields[key]=control;grid.append(field(title,control));
       }
       const plan=el('textarea',{rows:6}), milestones=el('textarea',{rows:5});
-      plan.value=p.outline || chapters[kind.value].join('\n');
+      plan.value=p.outline || (chapters[kind.value]||chapters.Fachartikel).join('\n');
       function plannedMilestones(){
         const due=fields.deadline.value?new Date(fields.deadline.value+'T12:00:00'):null,now=new Date();
         const steps=kind.value==='Literaturreview'?['Suchstrategie festlegen','Screening abschließen','Evidenz synthetisieren','Überarbeiten und einreichen']:
+          kind.value==='Lehrveranstaltungsskript'?['Lernziele & Modulstruktur festlegen','Einheiten mit Beispielen schreiben','Übungsaufgaben ergänzen','Druck- und PDF-Layout prüfen']:
+          kind.value==='Förderantrag'?['Ausschreibung & Seitenbudget prüfen','State of the Art & Ziele schärfen','Arbeitspakete & Ressourcenplan ausarbeiten','Formalprüfung & Einreichung']:
           ['Forschungsfrage eingrenzen','Literatur und Methode festlegen','Ergebnisse ausarbeiten','Überarbeiten und einreichen'];
         return steps.map((step,i)=>{if(!due || due<now)return step;
           const day=new Date(now.getTime()+(due-now)*[.15,.4,.75,1][i]);return day.toLocaleDateString('de-AT')+' · '+step;
@@ -69,17 +88,28 @@ export function installPlanning({el,button,hint,editor,setSource,projectId,readi
       }
       milestones.value=p.milestones||plannedMilestones();
       const guide=el('p',{class:'muted'});
-      const guides={Literaturreview:'Lege vor der Suche die Forschungsfrage, Datenbanken und Einschlusskriterien fest.',Fachartikel:'Formuliere Forschungsfrage, Methode und Beitrag in je einem Satz.',Bachelorarbeit:'Grenze die Frage so ein, dass sie mit deiner Methode und dem verfügbaren Material beantwortbar ist.',Masterarbeit:'Leite deine Frage aus dem Forschungsstand ab und erkläre, welchen eigenständigen Beitrag deine Methode ermöglicht.'};
-      const showGuide=()=>{guide.textContent=guides[kind.value]+' Verknüpfe jedes Argument mit einer Fundstelle und verwende den vorgegebenen Zitierstil.';};
+      const guides={
+        Literaturreview:'Lege vor der Suche die Forschungsfrage, Datenbanken und Einschlusskriterien fest.',
+        Fachartikel:'Formuliere Forschungsfrage, Methode und Beitrag in je einem Satz.',
+        Bachelorarbeit:'Grenze die Frage so ein, dass sie mit deiner Methode und dem verfügbaren Material beantwortbar ist.',
+        Masterarbeit:'Leite deine Frage aus dem Forschungsstand ab und erkläre, welchen eigenständigen Beitrag deine Methode ermöglicht.',
+        'Dissertation / PhD':'Verbinde den roten Faden aller Teilstudien klar mit dem übergeordneten theoretischen und methodischen Beitrag.',
+        Lehrveranstaltungsskript:'Gliedere jede Einheit nach Lernziel, Definition, Beispiel und Übungsaufgabe für klare Nachvollziehbarkeit.',
+        'Fachbuch / Lehrbuch':'Achte auf konsistente Terminologie, Kapitelübergänge sowie vollständige Abbildungs- und Stichwortverweise.',
+        'Förderantrag':'Ordne jedes Forschungsziel einem messbaren Arbeitspaket, Meilenstein und realistischen Ressourcenbudget zu.',
+        'Technischer Bericht':'Stelle zentrale Kennzahlen und Handlungsempfehlungen prägnant in der Executive Summary voran.',
+        'Seminararbeit / Exposé':'Fokussiere dich auf eine eng gefasste Fragestellung, nachvollziehbare Struktur und saubere Belege.',
+      };
+      const showGuide=()=>{guide.textContent=(guides[kind.value]||guides.Fachartikel)+' Verknüpfe jedes Argument mit einer Fundstelle und verwende den vorgegebenen Zitierstil.';};
       kind.onchange=()=>{showGuide();};showGuide();
-      const save=async()=>{const v=Object.fromEntries(Object.entries(fields).map(([k,c])=>[k,c.value]));await store.save({...v,kind:kind.value,outline:plan.value,milestones:milestones.value});status.textContent='Projektprofil gespeichert.';};
+      const save=async()=>{const v=Object.fromEntries(Object.entries(fields).map(([k,c])=>[k,c.value]));await store.save({...p,...v,kind:kind.value,outline:plan.value,milestones:milestones.value});status.textContent='Projektprofil gespeichert.';};
       const sections=outline(editor.value), progress=el('ul');
       sections.forEach((s,i)=>{const part=editor.value.slice(s.body,sections[i+1]?.start??editor.value.length);
         const words=(part.replace(/\\[a-zA-Z]+/g,' ').match(/\p{L}{2,}/gu)||[]).length;
         const gaps=(part.match(/\[(?:Quelle fehlt|citation needed)\]|\\todo\{[^}]*[Qq]uelle/gi)||[]).length;
         progress.append(el('li',{text:s.name+' · '+words+' Wörter · '+gaps+' offene Quellenmarker'}));});
       body.append(grid,guide,field('Geplante Kapitel, eine Überschrift pro Zeile',plan),
-        button('Gliederung für diese Arbeitsart laden',()=>{plan.value=chapters[kind.value].join('\n');}),field('Meilensteine',milestones),button('Meilensteine aus Arbeitsart und Abgabedatum ableiten',()=>{milestones.value=plannedMilestones();}),
+        button('Gliederung für diese Arbeitsart laden',()=>{plan.value=(chapters[kind.value]||chapters.Fachartikel).join('\n');}),field('Meilensteine',milestones),button('Meilensteine aus Arbeitsart und Abgabedatum ableiten',()=>{milestones.value=plannedMilestones();}),
         el('div',{class:'tools'},action('Profil speichern',save,{class:'primary'}),action('Fehlende Kapitel in Entwurf einfügen',async()=>{
           const src=editor.value, at=src.search(/\\bibliograph(?:y|ystyle)\b|\\printbibliography\b|\\end\{document\}/);
           if(at<0)throw Error('Die Dokumentgrenze fehlt.');

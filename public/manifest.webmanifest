@@ -1,0 +1,33 @@
+{
+  "id": "/",
+  "name": "4writing — Wissenschaftlicher Editor",
+  "short_name": "4writing",
+  "description": "Wissenschaftlicher Manuskript-Editor für Web, Desktop und Smartphone mit Word-, LaTeX- und PDF-Ansicht sowie Offline-Sync.",
+  "start_url": "/editor",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "theme_color": "#0f3d36",
+  "background_color": "#f7f3ea",
+  "lang": "de",
+  "icons": [
+    {
+      "src": "/public/pwa-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/public/pwa-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/public/pwa-maskable-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

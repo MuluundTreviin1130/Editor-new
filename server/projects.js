@@ -355,13 +355,15 @@ export async function compileProjectPdf(sourcePath, options = {}) {
       !String(options.template).startsWith('current:') &&
       !options.templateObj?.current,
   );
+  const requireNativeOnly = Boolean(options.requireNativeOnly);
   const strictNative = Boolean(options.strictNative || isPublisherTemplate);
   const text = typeof options.sourceText === 'string' ? options.sourceText : readSourceText(sourcePath);
   const outPdf = options.outPdfPath || path.join(PROJECTS_ROOT, key, 'compiled', 'preview.pdf');
+  let usedBuiltinFallback = false;
 
   try {
     const tools = detectNativeTexTools();
-    if (tools.available || strictNative) {
+    if (tools.available || requireNativeOnly) {
       nativeRes = await compileNativeTemplatePdf({
         sourcePath,
         sourceText: text,
@@ -373,8 +375,9 @@ export async function compileProjectPdf(sourcePath, options = {}) {
       });
       if (nativeRes.log) logs.push(nativeRes.log);
       ok = Boolean(nativeRes.ok);
-    } else if (!strictNative && hasBuiltinPdfEngine()) {
-      // Non-publisher fallback only when no native TeX Live binary is installed at all
+    } else if (hasBuiltinPdfEngine()) {
+      // Cloud/preview fallback when no native TeX binary (TeX Live / TinyTeX) is installed on the host
+      usedBuiltinFallback = Boolean(strictNative);
       builtMeta = await compileBuiltInPdf(sourcePath, text, outPdf, {
         template: options.template || '',
         columns: options.columns,
@@ -384,6 +387,18 @@ export async function compileProjectPdf(sourcePath, options = {}) {
       });
       logs.push(builtMeta.log);
       ok = builtMeta.ok;
+    } else if (strictNative) {
+      nativeRes = await compileNativeTemplatePdf({
+        sourcePath,
+        sourceText: text,
+        template: options.templateObj || (isPublisherTemplate ? { id: options.template, label: options.template } : null),
+        outPdfPath: outPdf,
+        columns: options.columns,
+        journalOption: options.journalOption || '',
+        skipAdaptation: !isPublisherTemplate,
+      });
+      if (nativeRes.log) logs.push(nativeRes.log);
+      ok = Boolean(nativeRes.ok);
     }
   } catch (err) {
     logs.push(`Compiler-Fehler: ${err?.message || String(err)}`);
@@ -426,7 +441,8 @@ export async function compileProjectPdf(sourcePath, options = {}) {
     ...status,
     ok: true,
     queued: true,
-    engine: nativeRes?.engine || DETECTED_COMPILER || '',
+    engine: nativeRes?.engine || (builtMeta ? 'built-in-pdf' : DETECTED_COMPILER || ''),
+    nativeFallback: usedBuiltinFallback,
     loadedClassPath: nativeRes?.loadedClassPath || '',
     loadedBstPath: nativeRes?.loadedBstPath || '',
     texPath: nativeRes?.texPath || '',
@@ -437,7 +453,9 @@ export async function compileProjectPdf(sourcePath, options = {}) {
     templateLabel: tplLabel,
     publisher: nativeRes?.publisher || builtMeta?.publisher || '',
     bibliographyWarnings: nativeRes?.bibliographyWarnings || [],
-    message: 'PDF aktuell'+tplInfo+(nativeRes?.bibliographyWarnings?.length?' · Literaturverzeichnis prüfen: '+nativeRes.bibliographyWarnings[0]:''),
+    message: usedBuiltinFallback
+      ? `Vorschau-PDF aktuell${tplInfo} · integrierter Renderer (kein lokales LaTeX auf diesem Server)`
+      : 'PDF aktuell' + tplInfo + (nativeRes?.bibliographyWarnings?.length ? ' · Literaturverzeichnis prüfen: ' + nativeRes.bibliographyWarnings[0] : ''),
     log: combinedLog,
   };
 }
@@ -487,7 +505,7 @@ export function setBuildLog(sourcePath, text) {
   buildLogs.set(projectKey(sourcePath), text);
 }
 
-export function createNewProject({ name, tex, bib = '' }) {
+export function createNewProject({ name, tex, bib = '', workProfile = '', subType = '', language = '' }) {
   const slug = sanitizeSlug(name, 'manuskript');
   const suffix = crypto.randomBytes(4).toString('hex');
   const folder = path.join(PROJECTS_ROOT, `custom-${slug}-${suffix}`, 'files');
@@ -525,8 +543,29 @@ export function createNewProject({ name, tex, bib = '' }) {
   const pDir = path.join(PROJECTS_ROOT, key);
   writeJsonSafe(path.join(pDir, 'source.json'), texPath);
   writeJsonSafe(path.join(pDir, 'name.json'), { name: String(name || 'Neues Manuskript').trim().slice(0, 120) });
+  if (workProfile || subType) {
+    const profileValue = {
+      workProfile: String(workProfile || 'custom').slice(0, 48),
+      subType: String(subType || '').slice(0, 80),
+      kind: String(subType || workProfile || 'Fachartikel').slice(0, 80),
+      language: String(language || 'de').slice(0, 16),
+      createdFromOnboarding: true,
+      uiPresetVersion: 1,
+    };
+    writeJsonSafe(path.join(pDir, 'profile.json'), {
+      version: crypto.randomUUID(),
+      value: profileValue,
+    });
+  }
   setActiveProject(texPath);
-  return { ok: true, project: key, name: getProjectName(texPath), path: path.relative(ROOT, texPath) };
+  return {
+    ok: true,
+    project: key,
+    name: getProjectName(texPath),
+    path: path.relative(ROOT, texPath),
+    workProfile: String(workProfile || ''),
+    subType: String(subType || ''),
+  };
 }
 
 export async function uploadProjectBundle({ name, files = [] }) {

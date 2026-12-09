@@ -170,6 +170,7 @@ import {
   DEFAULT_SOURCE,
   PROJECTS_ROOT,
   ROOT,
+  projectKey,
 } from '../server/projects.js';
 import {
   SUPPORTED_LANGUAGES,
@@ -903,7 +904,9 @@ test('templates: all major scientific publisher templates, float span controls, 
 
   // Cleanup test template and project artifacts
   const tplDir = path.join(ROOT, '.manuscript-templates', imported.id);
+  const projectTplDir = path.join(PROJECTS_ROOT, projectKey(DEFAULT_SOURCE), '.manuscript', 'templates', imported.id);
   fs.rmSync(tplDir, { recursive: true, force: true });
+  fs.rmSync(projectTplDir, { recursive: true, force: true });
   fs.rmSync(path.dirname(path.dirname(createdMain)), { recursive: true, force: true });
   fs.rmSync(path.join(PROJECTS_ROOT, created.key), { recursive: true, force: true });
 });

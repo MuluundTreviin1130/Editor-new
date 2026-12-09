@@ -1,25 +1,8 @@
-# Startseite (Landing) — 4writing
+# Startseite / Landing (`starting-page/`)
 
-**Dies ist die Marketing-/Einstiegs-Startseite**, nicht der Manuskript-Editor.
+**Hinweis:** Dieser Ordner enthält **ausschließlich die statische Startseite / Landing** für **4writing**, **nicht** den Manuskript-Editor.
 
-| | |
-|---|---|
-| Ordner | `starting-page/` in diesem Repo auf Branch `main` |
-| Einstieg | [`index.html`](index.html) |
-| Editor | Repo-Root (`latex_split.html`, `server.js`, …) — getrennt von diesem Ordner |
-| Design-Referenz | privates Tour-Repo `MuluWrites-Startseite-Tour` (nur Inspiration; Quelle der Wahrheit für die ausgelieferte Startseite ist dieser Ordner) |
-
-## Abgrenzung
-
-- Keine Editor-Logik, keine LaTeX-/KI-Routen, keine `server/`-Imports hier.
-- Änderungen an der App gehören **nicht** hierher, sondern in den Editor-Root.
-- Der Slim-Publish-Baum `apps/editor-hosted` ist der Editor-Preview und enthält die Startseite nicht als Produkt-Landing.
-
-## Lokal ansehen
-
-Statisch öffnen oder kurz ausliefern:
-
-```bash
-python3 -m http.server 4173 --bind 127.0.0.1 --directory starting-page
-# http://127.0.0.1:4173/
-```
+- Der **Manuskript-Editor** liegt getrennt im Repo-Root (`latex_split.html`, `server.js`, `server/`, `manuscript_*.mjs`) und ist unter `/editor` erreichbar.
+- Die Startseite wird unter `/` (ohne Editor-Parameter) sowie unter `/start` und `/starting-page/` ausgeliefert.
+- Keine Editor-Logik, keine `server/`-Imports, keine Secrets und keine Firebase-Produktionsdaten in diesem Ordner.
+- Enthält sichtbare Einstiege für **Anmelden & Editor öffnen** (vorerst ohne Zugangsdaten-Zwang), **Desktop-App (Windows, macOS, Linux)** und **Smartphone-App (iOS, Android & PWA)**.

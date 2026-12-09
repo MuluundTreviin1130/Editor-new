@@ -6,6 +6,7 @@ import JSZip from 'jszip';
 import { closeBrace } from './projection.js';
 import { ROOT, PROJECTS_ROOT, projectKey, projectMetaDir, setActiveProject } from './projects.js';
 import { assertPathWithin, sanitizeSlug } from './security.js';
+import { adaptManuscriptForTemplate } from './native_latex.js';
 
 // Verified catalog of scientific publisher LaTeX templates based on official uploaded bundles (38 variants + Standard LaTeX)
 export const TEMPLATES = [
@@ -1538,6 +1539,38 @@ export function resetTemplate(sourcePath) {
 }
 
 function buildStarterTexFromTemplate(tpl, title) {
+  const cleanTitle = title || 'Neues Manuskript';
+  if (tpl?.origin === 'publisher' && tpl?.id) {
+    const genericStarter = [
+      '\\documentclass[11pt,a4paper]{article}',
+      '\\usepackage[utf8]{inputenc}',
+      '\\usepackage{graphicx}',
+      '\\usepackage{amsmath,amssymb}',
+      '\\usepackage{booktabs}',
+      `\\title{${cleanTitle}}`,
+      '\\author{Autorin / Autor}',
+      '\\begin{document}',
+      '\\maketitle',
+      '',
+      '\\begin{abstract}',
+      'Kurze Zusammenfassung des Beitrags.',
+      '\\end{abstract}',
+      '',
+      '\\section{Introduction}',
+      'Beginne hier direkt in der Word-Ansicht zu schreiben. Alle Formatierungen, Tabellen, Formeln und Zitate werden automatisch im Format deiner gewählten wissenschaftlichen LaTeX-Vorlage gespeichert.',
+      '',
+      '\\bibliographystyle{plain}',
+      '\\bibliography{references}',
+      '\\end{document}',
+      '',
+    ].join('\n');
+    try {
+      const adapted = adaptManuscriptForTemplate(genericStarter, tpl);
+      if (adapted?.tex) return adapted.tex;
+    } catch {
+      // fall back to generic template skeleton
+    }
+  }
   const docline = tpl.docclass || `\\documentclass{${tpl.docclassName || 'article'}}`;
   const bibline = tpl.bibstyle ? `\\bibliographystyle{${tpl.bibstyle}}` : '';
   return [
@@ -1550,7 +1583,7 @@ function buildStarterTexFromTemplate(tpl, title) {
     '',
     '\\begin{document}',
     '',
-    `\\title{${title || 'Neues Manuskript'}}`,
+    `\\title{${cleanTitle}}`,
     '\\author{Autorin / Autor}',
     '\\maketitle',
     '',

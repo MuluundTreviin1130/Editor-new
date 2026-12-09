@@ -126,15 +126,25 @@ export function initFirebaseTeamSync({
   async function ensureFirebase() {
     if (sdkPromise) return sdkPromise;
     sdkPromise = (async () => {
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        throw new Error('Offline-Modus: Firebase-Team-Sync benötigt eine Internetverbindung. Lokales Arbeiten bleibt voll verfügbar.');
+      }
       const cfg = await get('/api/firebase/config');
       if (!cfg?.ok || !cfg.configured || !cfg.firebaseConfig) {
         throw new Error('Firebase ist noch nicht konfiguriert.');
       }
-      const [appMod, authMod, fsMod] = await Promise.all([
-        import('https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js'),
-        import('https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js'),
-        import('https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js'),
-      ]);
+      let appMod;
+      let authMod;
+      let fsMod;
+      try {
+        [appMod, authMod, fsMod] = await Promise.all([
+          import('https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js'),
+          import('https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js'),
+          import('https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js'),
+        ]);
+      } catch {
+        throw new Error('Firebase-SDK konnte offline nicht geladen werden. Lokaler Offline-Modus bleibt aktiv.');
+      }
       const apps = appMod.getApps();
       const app = apps.length ? apps[0] : appMod.initializeApp(cfg.firebaseConfig);
       const auth = authMod.getAuth(app);

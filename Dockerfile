@@ -20,6 +20,7 @@ RUN if [ "$INSTALL_TEXLIVE" = "true" ]; then \
         texlive-font-utils \
         texlive-xetex \
         texlive-luatex \
+        texlive-lang-german \
         biber \
         latexmk \
         ghostscript \

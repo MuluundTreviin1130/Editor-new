@@ -1,5 +1,9 @@
 # Manuskript-Editor – Worklog
 
+## Übergabe am 9. Dezember 2026 (Multi-Platform, Startseite & Offline-Sync)
+
+Auf Basis des abgeglichenen `main`-Standes (`089a94e`) wurden die getrennte Startseite (`starting-page/`), der Vorab-Anmeldefluss zum Editor (`/editor`), die Projektart-Auswahl für neue Projekte (9 Arbeitsarten inkl. Abschlussarbeit, Fachartikel, Literaturreview, Lehrveranstaltungsskript, Fachbuch/Lehrbuch, Förderantrag, Technischer Bericht, Seminararbeit/Exposé), die mobile 4-Tab-Touch-Oberfläche (`<= 768px`), PWA-Manifest + Service Worker + Icons, der Offline-Paket-Manager inkl. selektivem Offline-Pinning & 3-Wege-Sync-Konfliktschutz sowie die Electron- (Desktop inkl. Verlagsvorlagen & TinyTeX-Erkennung) und Capacitor-Konfigurationen (iOS/Android + GitHub Actions Workflows) umgesetzt und verifiziert (110/110 Tests + Live-Playwright-Browserprüfung).
+
 ## Übergabe am 9. Dezember 2026
 
 Der aktuelle Zwischenstand ergänzt die Einleitungsprüfung um profilabhängige Fragen, prüft Übergänge von Forschungslücke zu Forschungsfrage und verankert KI-Tiefenbefunde nur bei eindeutigem Originalzitat und konkreter Prüffrage. Die Rollen- und Freigabeprüfung für PDF-Markierungen lief erfolgreich gegen den lokalen Firestore-Emulator. Der Browserlauf bleibt auf Geräten mit vorhandenem Chromium wiederholbar.

@@ -1,0 +1,59 @@
+appId: app.fourwriting.desktop
+productName: 4writing
+copyright: Copyright © 2026 4writing
+directories:
+  output: dist-desktop
+  buildResources: public
+files:
+  - electron/**/*
+  - server.js
+  - server/**/*
+  - starting-page/**/*
+  - public/**/*
+  - latex_split.html
+  - manuscript_word.html
+  - manuscript_*.mjs
+  - manuscript_*.css
+  - manuscript_harper/**/*
+  - editing-qa-review/**/*
+  - container-welcome.tex
+  - package.json
+  # Mandatory in Desktop product per actual-version.md (~14.4 MB without heavy sample PDFs)
+  - latex-publisher-packages/**/*
+  - "!latex-publisher-packages/**/*.pdf"
+  - "!apps/**"
+  - "!tests/**"
+  - "!dist-desktop/**"
+  - "!mobile-dist/**"
+asarUnpack:
+  - latex-publisher-packages/**/*
+  - node_modules/harper.js/**/*
+  - node_modules/pdfjs-dist/**/*
+win:
+  target:
+    - target: nsis
+      arch:
+        - x64
+  artifactName: 4writing-Setup-${version}.${ext}
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+mac:
+  category: public.app-category.productivity
+  target:
+    - target: dmg
+      arch:
+        - universal
+  artifactName: 4writing-Universal-${version}.${ext}
+linux:
+  category: Office
+  target:
+    - AppImage
+    - deb
+  artifactName: 4writing-${version}-${arch}.${ext}
+publish:
+  provider: github
+  owner: MuluundTreviin1130
+  repo: Editor-new

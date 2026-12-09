@@ -103,4 +103,7 @@ manuscript_projects/**/.manuscript/templates/
 
 # Generated slim publish tree (publish-only branch; not on main)
 apps/editor-hosted/
-# Generated slim publish tree (local / publish-only; not committed on main)
+# Generated desktop/mobile build outputs and local offline package caches
+dist-desktop/
+mobile-dist/
+.manuscript-offline-packs/

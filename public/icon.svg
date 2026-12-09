@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="4writing">
+  <rect width="512" height="512" rx="96" fill="#0f3d36"/>
+  <rect x="34" y="34" width="444" height="444" rx="72" fill="none" stroke="#c45c26" stroke-width="14"/>
+  <text x="256" y="318" text-anchor="middle" font-family="Georgia, 'Palatino Linotype', serif" font-size="224" font-weight="700" fill="#f7f3ea" letter-spacing="-8">4w</text>
+</svg>

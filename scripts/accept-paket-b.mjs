@@ -87,15 +87,23 @@ try {
     body: JSON.stringify({text: manuscript, strictness: 'strict', profileKind: 'Fachartikel'}),
   });
   const findings = Array.isArray(deep.body?.findings) ? deep.body.findings : [];
-  const anchored = findings.filter((f) => f.quote && Number.isInteger(f.start) && f.end > f.start);
-  const withQuestion = findings.filter((f) => f.source === 'ai' ? String(f.question || '').endsWith('?') : true);
+  const anchored = findings.filter((f) => f.quote && Number.isInteger(f.start) && Number.isInteger(f.end) && f.end > f.start);
+  const aiFindings = findings.filter((f) => f.source === 'ai');
+  const aiAnchoredWithQuestion = aiFindings.filter((f) =>
+    f.quote &&
+    Number.isInteger(f.start) &&
+    Number.isInteger(f.end) &&
+    f.end > f.start &&
+    String(f.question || '').trim().endsWith('?')
+  );
   report.checks.deepReviewLocal = {
-    pass: deep.ok && deep.body?.ok === true && findings.length >= 1,
+    pass: deep.ok && deep.body?.ok === true && findings.length >= 1 && anchored.length >= 1,
     model: deep.body?.model || '',
     notes: deep.body?.notes || '',
     findings: findings.length,
     anchored: anchored.length,
-    aiFindingsWithQuestion: findings.filter((f) => f.source === 'ai' && String(f.question || '').endsWith('?')).length,
+    aiFindings: aiFindings.length,
+    aiFindingsWithQuestion: aiAnchoredWithQuestion.length,
   };
   if (!report.checks.deepReviewLocal.pass) fatal = true;
   if (!deep.body?.model) {
@@ -105,11 +113,24 @@ try {
       reason: 'Kein Live-Modell verbunden — lokale Stufe ok, KI-Stufe offen.',
     };
   } else {
+    const livePass = report.checks.deepReviewLocal.pass && aiAnchoredWithQuestion.length >= 1;
     report.checks.deepReviewLive = {
-      pass: report.checks.deepReviewLocal.pass && withQuestion.length >= 0,
+      pass: livePass,
       model: deep.body.model,
-      note: 'Live-Modell antwortete. UI-Abnahme Bestätigen/Ausblenden/Erneut prüfen weiterhin im Browser prüfen.',
+      aiFindings: aiFindings.length,
+      aiAnchoredWithQuestion: aiAnchoredWithQuestion.length,
+      note: livePass
+        ? 'Live-Modell lieferte mindestens einen verankerten Befund mit Prüffrage. UI-Abnahme Bestätigen/Ausblenden/Erneut prüfen weiterhin im Browser prüfen.'
+        : 'Live-Modell antwortete, aber ohne verankerte KI-Befunde mit Prüffrage — Abnahme fehlgeschlagen.',
     };
+    if (!livePass) {
+      fatal = true;
+      report.blockers.push({
+        id: 'live-deep-review-unanchored',
+        item: 'KI-Tiefenprüfung Live-Verankerung',
+        reason: 'Modell verbunden, aber keine AI-Findings mit eindeutigem Manuskriptzitat und Prüffrage.',
+      });
+    }
   }
 } catch (error) {
   report.checks.deepReviewLocal = {pass: false, error: error.message};

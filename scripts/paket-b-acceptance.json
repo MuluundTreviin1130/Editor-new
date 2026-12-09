@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-09T20:43:53.779Z",
+  "generatedAt": "2026-12-09T20:50:35.511Z",
   "appUrl": "http://127.0.0.1:3000",
   "github": {
     "repo": "https://github.com/MuluundTreviin1130/Editor-new",
@@ -25,6 +25,7 @@
       "notes": "Verbinde ein KI-Modell, um die lokale Prüfung um ein KI-Gutachten zu ergänzen.",
       "findings": 1,
       "anchored": 1,
+      "aiFindings": 0,
       "aiFindingsWithQuestion": 0
     },
     "deepReviewLive": {

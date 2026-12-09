@@ -2,6 +2,20 @@
 
 Die Liste hält Entscheidungen und offene Aufgaben für die Zusammenarbeit in Git fest. Die Reihenfolge ist ein Vorschlag.
 
+## Abnahmestand nach dem aktuellen Gesamtauftrag
+
+Die großen UX-Arbeiten sind umgesetzt. Dazu gehören die aufgabenorientierte Top-Navigation mit **Ansicht**, die klare Trennung von **Prüfen**, **Feedback bearbeiten** und **Einreichen**, kompaktere Untermenüs, die integrierte linke Seitenleiste, Recherche- und Review-Bereiche, der Graphical-Abstract-Editor sowie die getesteten LaTeX-, Word- und PDF-Exportwege.
+
+Die folgenden offenen Punkte sind teilweise bereits technisch vorbereitet. Offen ist jeweils die fachliche oder reale Abnahme:
+
+- Vorlagenimport mit absichtlich fehlenden TeX-Dateien, Paketen oder Schriften über die Oberfläche vervollständigen und den Lauf dokumentieren.
+- Recherchebenchmark mit typischen Fragen aus mehreren Fächern auswerten. Synonymerweiterung, Ranking, DOI-Treffer und Dubletten zusammen beurteilen.
+- Hochschulzugänge je Anbieter mit einem tatsächlich lizenzierten Konto prüfen. Den offiziellen Browserzugang und die integrierte Suche getrennt bewerten.
+- PDF-Markierungen und projektweite Freigaben zusätzlich mit zwei echten angemeldeten Konten prüfen. Die lokale Firestore-Rollenprüfung ist bereits vorhanden.
+- Ähnliche Arbeiten fachlich ausbauen. Beziehungen zwischen Quellen erklären und belegte Antworten mit Passage und Seitenangabe beim Schreiben verwenden.
+- Die Einleitungsprüfung an einem echten Manuskript abnehmen und Fehlalarme bei Übergängen und Forschungsbeiträgen nachschärfen.
+- Die KI-Tiefenprüfung mit einem verbundenen Modell ausführen. Zitatverankerung, konkrete Prüffrage, Bestätigen, Ausblenden und erneute Prüfung nach einer Überarbeitung kontrollieren.
+
 ## 1. Native PDF-Kompilierung
 
 - [x] Alle im Editor angebotenen Vorlagen mit demselben Testmanuskript prüfen. Formel, Tabelle, Abbildung, Zitat und Literaturverzeichnis müssen im erzeugten PDF überprüfbar sein.

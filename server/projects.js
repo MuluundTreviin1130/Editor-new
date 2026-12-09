@@ -103,7 +103,7 @@ function findLatestPreviewPdf(dir) {
   return latest;
 }
 
-function resolveProjectSource(key) {
+export function resolveProjectSource(key) {
   if (!key || key === DEFAULT_PROJECT_ID || key === FALLBACK_ASSET_PROJECT_ID) {
     if (fs.existsSync(DEFAULT_SOURCE)) return DEFAULT_SOURCE;
   }
@@ -213,7 +213,7 @@ export function listProjects(currentSource) {
       const resolved = resolveProjectSource(key);
       if (resolved && fs.existsSync(resolved) && !resolved.includes(`${path.sep}layout-preview${path.sep}`)) {
         const isUploaded = resolved.includes(path.join(PROJECTS_ROOT, key, 'files'));
-        addProject(resolved, key, isUploaded ? 'Eigene Projekte' : 'Projekte', false);
+        addProject(resolved, projectKey(resolved), isUploaded ? 'Eigene Projekte' : 'Projekte', false);
       }
     }
   }

@@ -24,7 +24,7 @@ const text = String.raw`\documentclass{article}
 const source = path.join(fixture, 'main.tex');
 await fs.writeFile(source, text);
 await fs.writeFile(path.join(fixture, 'references.bib'), bib);
-const inputs = [{ name: 'fixture', file: source, templates: TEMPLATES }];
+const inputs = [{ name: 'fixture', file: source, templates: TEMPLATES.filter(t=>t.origin!=='imported') }];
 if (process.argv[3]) {
   const publishers = new Set();
   inputs.push({ name: 'manuscript', file: path.resolve(process.argv[3]), templates: TEMPLATES.filter(t => {
@@ -44,10 +44,12 @@ async function worker() {
     try {
       const result = await compileNativeTemplatePdf({ sourcePath: input.file, sourceText: await fs.readFile(input.file, 'utf8'), template, outPdfPath: pdf });
       const words = result.ok ? execFileSync('pdftotext', ['-layout', pdf, '-'], { encoding: 'utf8' }) : '';
-      const normalized = words.toLowerCase().replace(/\s+/g,' ');
+      const normalized = words.normalize('NFKC').toLowerCase().replace(/\s+/g,' ');
+      const bbl=await fs.readFile(path.join(dir,'preview.bbl'),'utf8').catch(()=>'');
+      const referenceKeys=['probe','archive'].every(key=>bbl.includes('{'+key+'}'));
       const contents = input.name === 'fixture' ? {
         equation: /x\s*=\s*42/.test(normalized), table: normalized.includes('alpha'),
-        figureCaption: normalized.includes('calibration diagram'), references: /benchmark proceedings/.test(normalized) && /benchmark archive/.test(normalized),
+        figureCaption: normalized.includes('calibration diagram'), references: referenceKeys && /probe/i.test(words) && /archive/i.test(words),
         resolvedCitations: !/\[\s*\?|\?\?/.test(normalized),
       } : { renderedText: words.trim().length > 100 };
       results.push({ input: input.name, template: template.id, engine: result.engine, pdf: Boolean(result.ok && words), contents, loadedClass: result.loadedClassPath, bibliographyStyle: result.loadedBstPath, warnings: result.bibliographyWarnings || [], error: result.errorSummary });

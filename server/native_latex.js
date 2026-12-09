@@ -37,7 +37,7 @@ const TEMPLATE_ASSET_SPECS = {
   'medphys-2021': { requiredFiles: ['article.cls', 'medphy.bst'], folderHints: ['MedicalPhysics', 'medphys', 'AAPM'] },
   'revtex-aps': { requiredFiles: ['revtex4-2.cls', 'apsrev4-2.bst'], folderHints: ['REVTeX', 'revtex'] },
   'revtex-aip': { requiredFiles: ['revtex4-2.cls', 'aipnum4-2.bst'], folderHints: ['REVTeX', 'revtex'] },
-  'revtex-sor': { requiredFiles: ['revtex4-2.cls', 'sornum4-2.bst'], folderHints: ['REVTeX', 'revtex'] },
+  'revtex-sor': { requiredFiles: ['revtex4-2.cls', 'sor4-2.rtx', 'aipauth4-2.bst'], folderHints: ['REVTeX', 'revtex'] },
   achemso: { requiredFiles: ['achemso.cls', 'achemso.bst'], folderHints: ['ACS', 'achemso'] },
   'aastex-701': { requiredFiles: ['aastex701.cls', 'aasjournalv7.bst'], folderHints: ['AAS', 'aastex'] },
   'aastex-702': { requiredFiles: ['aastex702.cls', 'aasjournalv7.bst'], folderHints: ['AAS', 'aastex'] },
@@ -1887,6 +1887,16 @@ export async function compileNativeTemplatePdf({
 
   // Wiley bundles listings.sty without its companion files. Use the complete
   // TeX Live listings package so LaTeX does not mix incompatible versions.
+  // The Wiley class calls the pre-2015 allocator even when its bundled etex package omits it.
+  if(template?.id==='wiley-njd-v5' && engine==='xelatex'){
+    const wileyPath=path.join(buildDir,'WileyNJDv5.cls');
+    if(fs.existsSync(wileyPath)){
+      const cls=fs.readFileSync(wileyPath,'utf8');
+      const copy=wileyPath+'.build-tmp';
+      fs.writeFileSync(copy,cls.replace(/^\\reserveinserts\{28\}/m,'\\ifdefined\\reserveinserts\\reserveinserts{28}\\fi'),'utf8');
+      fs.renameSync(copy,wileyPath);
+    }
+  }
   const listings = template?.id === 'wiley-njd-v5' ? kpseFind('listings.sty') : '';
   const preferredPackageDirs = listings ? [path.dirname(listings)] : [];
   const searchPaths = [buildDir, ...preferredPackageDirs, ...(assetInfo?.packageDirs || []), path.dirname(sourcePath), ''].join(path.delimiter);

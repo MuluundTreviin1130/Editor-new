@@ -59,10 +59,18 @@ export function installPlanning({el,button,hint,editor,setSource,projectId,readi
       }
       const plan=el('textarea',{rows:6}), milestones=el('textarea',{rows:5});
       plan.value=p.outline || chapters[kind.value].join('\n');
-      milestones.value=p.milestones || ['Forschungsfrage eingrenzen','Literatur und Methode festlegen','Ergebnisse ausarbeiten','Überarbeiten und einreichen'].join('\n');
+      function plannedMilestones(){
+        const due=fields.deadline.value?new Date(fields.deadline.value+'T12:00:00'):null,now=new Date();
+        const steps=kind.value==='Literaturreview'?['Suchstrategie festlegen','Screening abschließen','Evidenz synthetisieren','Überarbeiten und einreichen']:
+          ['Forschungsfrage eingrenzen','Literatur und Methode festlegen','Ergebnisse ausarbeiten','Überarbeiten und einreichen'];
+        return steps.map((step,i)=>{if(!due || due<now)return step;
+          const day=new Date(now.getTime()+(due-now)*[.15,.4,.75,1][i]);return day.toLocaleDateString('de-AT')+' · '+step;
+        }).join('\n');
+      }
+      milestones.value=p.milestones||plannedMilestones();
       const guide=el('p',{class:'muted'});
       const guides={Literaturreview:'Lege vor der Suche die Forschungsfrage, Datenbanken und Einschlusskriterien fest.',Fachartikel:'Formuliere Forschungsfrage, Methode und Beitrag in je einem Satz.',Bachelorarbeit:'Grenze die Frage so ein, dass sie mit deiner Methode und dem verfügbaren Material beantwortbar ist.',Masterarbeit:'Leite deine Frage aus dem Forschungsstand ab und erkläre, welchen eigenständigen Beitrag deine Methode ermöglicht.'};
-      const showGuide=()=>{guide.textContent=guides[kind.value];};
+      const showGuide=()=>{guide.textContent=guides[kind.value]+' Verknüpfe jedes Argument mit einer Fundstelle und verwende den vorgegebenen Zitierstil.';};
       kind.onchange=()=>{showGuide();};showGuide();
       const save=async()=>{const v=Object.fromEntries(Object.entries(fields).map(([k,c])=>[k,c.value]));await store.save({...v,kind:kind.value,outline:plan.value,milestones:milestones.value});status.textContent='Projektprofil gespeichert.';};
       const sections=outline(editor.value), progress=el('ul');
@@ -71,7 +79,7 @@ export function installPlanning({el,button,hint,editor,setSource,projectId,readi
         const gaps=(part.match(/\[(?:Quelle fehlt|citation needed)\]|\\todo\{[^}]*[Qq]uelle/gi)||[]).length;
         progress.append(el('li',{text:s.name+' · '+words+' Wörter · '+gaps+' offene Quellenmarker'}));});
       body.append(grid,guide,field('Geplante Kapitel, eine Überschrift pro Zeile',plan),
-        button('Gliederung für diese Arbeitsart laden',()=>{plan.value=chapters[kind.value].join('\n');}),field('Meilensteine',milestones),
+        button('Gliederung für diese Arbeitsart laden',()=>{plan.value=chapters[kind.value].join('\n');}),field('Meilensteine',milestones),button('Meilensteine aus Arbeitsart und Abgabedatum ableiten',()=>{milestones.value=plannedMilestones();}),
         el('div',{class:'tools'},action('Profil speichern',save,{class:'primary'}),action('Fehlende Kapitel in Entwurf einfügen',async()=>{
           const src=editor.value, at=src.search(/\\bibliograph(?:y|ystyle)\b|\\printbibliography\b|\\end\{document\}/);
           if(at<0)throw Error('Die Dokumentgrenze fehlt.');

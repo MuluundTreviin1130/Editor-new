@@ -151,7 +151,7 @@ export function auditCitationsAndRefs(latex = '', bibText = '', siLatex = '') {
 
   const missingBibKeys = [];
   for (const [key, locs] of citedKeys.entries()) {
-    if (bibKeys.size > 0 && !bibKeys.has(key)) {
+    if (!bibKeys.has(key)) {
       missingBibKeys.push({
         key,
         count: locs.length,
@@ -545,20 +545,25 @@ export function auditScientificRigor(latex = '', strictness = 'strict') {
 
 export function auditNumericConsistency(latex = '') {
   const sections = splitSections(latex);
-  const metricRe = /(?:(?:\b(?:n|N)\s*=\s*(\d[\d.,]*))|(\d+(?:[.,]\d+)?)\s*(%|percent|prozent|MW|GW|kW|TW|MWh|GWh|kWh|TWh|€\/MWh|EUR\/MWh|USD\/MWh|kg|tCO2|MtCO2|°C|K|km|ms|Hz|GHz|GB|MB)\b)/g;
+  const metricRe = /(?:\b[nN]\s*=\s*(\d+(?:[.,]\d+)*))|(\d+(?:[.,]\d+)?)\s*(?:\\[,;!]?\s*)?(€\/MWh|EUR\/MWh|USD\/MWh|MWh|GWh|kWh|TWh|MW|GW|kW|TW|MtCO2|tCO2|°C|GHz|Hz|km|kg|ms|GB|MB|K|percent|prozent|%)(?![\p{L}\d])/gu;
 
   const entries = [];
   for (const sec of sections) {
     let m;
-    while ((m = metricRe.exec(sec.text)) !== null) {
+    const raw=sec.raw.replace(/(?<!\\)%[^\n]*/g,line=>' '.repeat(line.length));
+    const base=latex.indexOf(sec.raw,sec.start);
+    while ((m = metricRe.exec(raw)) !== null) {
       const isSample = Boolean(m[1]);
       const rawVal = (isSample ? m[1] : m[2]).replace(',', '.');
       const numVal = Number(rawVal);
       if (!Number.isFinite(numVal)) continue;
       const unit = isSample ? 'n=' : m[3].replace(/^percent|prozent$/i, '%');
       const ctxStart = Math.max(0, m.index - 45);
-      const ctxEnd = Math.min(sec.text.length, m.index + m[0].length + 45);
-      const context = sec.text.slice(ctxStart, ctxEnd).trim();
+      const ctxEnd = Math.min(raw.length, m.index + m[0].length + 65);
+      const context = latexToPlainProse(raw.slice(ctxStart, ctxEnd)).trim();
+      const qualifiers=[...context.matchAll(/\b(?:scenario|szenario|cohort|kohorte|group|gruppe|sample|stichprobe|baseline|basisjahr)\s+([\w-]+)/gi)].map(q=>q[0].toLowerCase()).sort().join('|');
+      const population=[...context.matchAll(/\b(?:women|men|female|male|frauen|männer|households|haushalte|children|adults|municipal|regional)\b/gi)].map(q=>q[0].toLowerCase()).sort().join('|');
+      const n=context.match(/\bn\s*=\s*(\d+)/i)?.[1]||'';
       const anchorWords = context
         .toLowerCase()
         .replace(/[^a-zäöüß\s]/g, ' ')
@@ -569,7 +574,7 @@ export function auditNumericConsistency(latex = '') {
         sectionId: sec.id,
         sectionRole: sec.role,
         sectionTitle: sec.title,
-        start: sec.start,
+        start: base + m.index, end: base + m.index + m[0].length, qualifiers, population, n,
         value: numVal,
         display: isSample ? `n = ${m[1]}` : `${m[2]} ${unit}`.replace(/\s+%/, '%'),
         unit,
@@ -586,14 +591,14 @@ export function auditNumericConsistency(latex = '') {
       const a = entries[i];
       const b = entries[j];
       if (a.sectionRole === b.sectionRole) continue;
-      if (a.unit !== b.unit) continue;
+      if (a.unit !== b.unit || a.qualifiers !== b.qualifiers || a.population !== b.population || (a.unit !== 'n=' && a.n !== b.n)) continue;
       if (Math.abs(a.value - b.value) < 1e-6) continue;
       const isKeyCrossSection =
         (a.sectionRole === 'abstract' || a.sectionRole === 'conclusion' || b.sectionRole === 'abstract' || b.sectionRole === 'conclusion');
       if (!isKeyCrossSection) continue;
       const sharedAnchors = a.anchors.filter((w) => b.anchors.includes(w));
       const sameSample = a.unit === 'n=';
-      if (!sameSample && sharedAnchors.length < 1) continue;
+      if (!sameSample && !a.qualifiers && sharedAnchors.length < 2) continue;
       const ratio = Math.max(a.value, b.value) / Math.max(1e-6, Math.min(a.value, b.value));
       if (!sameSample && ratio > 2.5) continue;
       const pairKey = [a.sectionTitle, b.sectionTitle, a.unit, Math.min(a.value, b.value), Math.max(a.value, b.value)].join('|');
@@ -602,8 +607,8 @@ export function auditNumericConsistency(latex = '') {
       conflicts.push({
         unit: a.unit,
         sharedContext: sameSample ? 'Stichprobengröße (n)' : sharedAnchors.join(', '),
-        first: { section: a.sectionTitle, role: a.sectionRole, display: a.display, context: a.context, start: a.start },
-        second: { section: b.sectionTitle, role: b.sectionRole, display: b.display, context: b.context, start: b.start },
+        first: { section: a.sectionTitle, role: a.sectionRole, display: a.display, context: a.context, start: a.start, end: a.end },
+        second: { section: b.sectionTitle, role: b.sectionRole, display: b.display, context: b.context, start: b.start, end: b.end },
         message: `Abweichende Kennzahl (${a.unit}): „${a.display}“ in ${a.sectionTitle} vs. „${b.display}“ in ${b.sectionTitle}${sharedAnchors.length ? ` (Kontext: ${sharedAnchors.join(', ')})` : ''}.`,
       });
       if (conflicts.length >= 15) break;
@@ -699,6 +704,35 @@ export function buildRedThreadMatrix(latex = '') {
   };
 }
 
+export function auditIntroduction(latex) {
+  const sections=splitSections(latex),intro=sections.find(s=>s.role==='intro'||/einleitung|introduction/i.test(s.title));
+  if(!intro)return [];
+  const offset=latex.indexOf(intro.raw,intro.start);
+  const paragraphs=[...intro.raw.matchAll(/(?:[^\n]|\n(?!\s*\n))+/g)].filter(m=>m[0].trim()).map(m=>{
+    const quote=m[0].trim(),start=offset+m.index+m[0].indexOf(quote);
+    return {quote,start,end:start+quote.length};
+  });
+  if(!paragraphs.length)return [];
+  const tests=[
+    ['Gegenstand und Relevanz',/relevan|wichtig|herausforderung|challenge|important|critical|significan|notwendig/i,'Weshalb ist der Gegenstand für diese Population oder dieses Fach wichtig?'],
+    ['Forschungsstand',/\\(?:\w*cite\w*)|previous|prior work|bisher|frühere|forschungsstand/i,'Ordne den Stand der Forschung anhand konkreter Vorarbeiten ein.'],
+    ['Forschungslücke',/jedoch|unklar|bislang|wenig bekannt|offen|however|remains|gap|unknown|understudied/i,'Welche Frage lassen diese Vorarbeiten noch offen?'],
+    ['Ziel und Forschungsfrage',/forschungsfrage|ziel|untersuch|research question|we (?:ask|examine|investigate|test)|aim|objective|\?/i,'Formuliere Ziel, Population und untersuchtes Merkmal.'],
+    ['Methode und Eingrenzung',/method|survey|model|dataset|befrag|interview|experiment|review|analyse|analy[sz]|simulation/i,'Mit welcher Methode und welcher Datenbasis lässt sich die Frage beantworten?'],
+    ['Erkenntnisbeitrag',/beitrag|contribut|we (?:show|provide)|wir (?:zeigen|liefern)|hypoth/i,'Welchen Beitrag kann die Untersuchung nachvollziehbar leisten?']
+  ];
+  const found=[];let last=paragraphs[0];
+  for(const [name,re,question] of tests){
+    const hits=paragraphs.filter(p=>re.test(p.quote));if(hits.length)last=hits[0];
+    found.push({name,matched:!!hits.length,question,paragraph:paragraphs.indexOf(last)+1,...last});
+  }
+  for(const [i,p] of paragraphs.entries()){
+    if(i&&normIntro(p.quote)===normIntro(paragraphs[i-1].quote))found.push({name:'Wiederholter Absatz',matched:false,question:'Entferne die Wiederholung oder erkläre den zusätzlichen Gedankenschritt.',paragraph:i+1,...p});
+  }
+  return found;
+}
+function normIntro(text){return text.toLowerCase().replace(/\s+/g,' ').trim();}
+
 export function runManuscriptQualityAudit({ latex = '', bibText = '', siLatex = '', project = null, strictness = 'strict' } = {}) {
   const level = ['standard', 'strict', 'top_journal'].includes(strictness) ? strictness : 'strict';
   const citations = auditCitationsAndRefs(latex, bibText, siLatex);
@@ -750,6 +784,7 @@ export function runManuscriptQualityAudit({ latex = '', bibText = '', siLatex = 
     rigorFindings,
     numbers,
     redThread,
+    introduction: auditIntroduction(latex),
     consistencyIssues,
     contextStats,
     summary: {

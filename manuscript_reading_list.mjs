@@ -217,6 +217,16 @@ export function createReadingList({ el, button, projectId, openSearch, onCite, o
         el('details',{},el('summary',{text:'PDF-Werkzeuge'}),el('div',{class:'tools'},contents,zoom,find,searchBtn),el('label',{},'PDF auf diesem Gerät speichern',upload)),
         el('details', { class: 'reading-list-notes', open: true }, el('summary', { text: 'Notizen und Markierungen · auf diesem Gerät' }), tags, notes, marks));
       paintAnnotations();
+      if(item.doi){
+        const results=el('div'),load=button('Ähnliche Arbeiten über Zitationen finden',async()=>{
+          load.disabled=true;
+          try{const r=await fetch('/literature/related?'+new URLSearchParams({doi:item.doi}));const data=await r.json();if(!r.ok)throw Error(data.message);
+            results.replaceChildren(...data.map(g=>el('section',{},el('h4',{text:g.relationship}),g.error||(!g.works.length?'Keine Beziehungen gemeldet.':''),
+              ...g.works.map(w=>el('p',{},el('a',{href:w.url,target:'_blank',rel:'noopener noreferrer',text:w.title}),button('Zur Leseliste',()=>{add(w);paintList();}))))));
+          }catch(e){results.textContent=e.message;}finally{load.disabled=false;}
+        });
+        main.append(el('details',{},el('summary',{text:'Ähnliche Arbeiten'}),load,results));
+      }
       const teamMarks=el('div');
       main.append(el('details',{},el('summary',{text:'Fundstellen im Projekt'}),button('Freigegebene Fundstellen laden',async()=>{
         try{const team=window.manuscriptShell?.firebaseSync;if(!team?.readingMarks)throw Error('Bitte im Projekt anmelden.');

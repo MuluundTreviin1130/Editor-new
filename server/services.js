@@ -1048,6 +1048,23 @@ export function compileAdvancedLiteratureQuery(rawQuery = '', options = {}) {
   };
 }
 
+export async function relatedPublications(doi) {
+  const clean=String(doi||'').trim();
+  if(!/^10\.\d{4,9}\/\S+$/i.test(clean))throw Error('Eine DOI ist erforderlich.');
+  const key=getSecret('openalex'),base='https://api.openalex.org/works';
+  function query(path,params={}) {
+    const url=new URL(base+path);for(const [k,v] of Object.entries(params))url.searchParams.set(k,v);
+    if(key)url.searchParams.set('api_key',key);
+    return fetchJsonDetailed(url.toString(),{},10000);
+  }
+  const work=await query('/'+encodeURIComponent('https://doi.org/'+clean));
+  const id=String(work.id||'').split('/').pop();
+  if(!/^W\d+$/.test(id))throw Error('OpenAlex hat den Datensatz nicht gefunden.');
+  const ids=(work.referenced_works||[]).map(u=>u.split('/').pop()).filter(v=>/^W\d+$/.test(v)).slice(0,20);
+  const responses=await Promise.allSettled([ids.length?query('',{filter:'openalex:'+ids.join('|'),'per-page':20}):Promise.resolve({results:[]}),query('',{filter:'cites:'+id,'per-page':20})]);
+  return responses.map((r,i)=>({relationship:i?'Wird zitiert von':'Zitiert',error:r.status==='rejected'?'Abfrage bei OpenAlex nicht verfügbar.':'',works:r.status==='fulfilled'?(r.value.results||[]).map(w=>({title:w.display_name,year:w.publication_year,doi:(w.doi||'').replace(/^https?:\/\/doi\.org\//,''),url:w.doi||w.id,workId:w.id.split('/').pop(),database:'openalex',authors:(w.authorships||[]).map(a=>a.author.display_name).join(', ')})):[]}));
+}
+
 function serviceStatus(error) {
   return ({401:'login',403:'forbidden',429:'rate_limited'})[error?.status] || 'error';
 }

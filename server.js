@@ -1,3 +1,5 @@
+import {relatedPublications} from './server/services.js';
+import { registerResearchGraphics } from './server/research_graphics.js';
 import { registerWorkspace } from './server/project_workspace.js';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -281,6 +283,8 @@ const WRITING_FILES = {
   'word_tools.mjs': path.join(ROOT, 'manuscript_word_tools.mjs'),
   'comments.mjs': path.join(ROOT, 'manuscript_comments.mjs'),
   'references.mjs': path.join(ROOT, 'manuscript_references.mjs'),
+  'graphics.mjs': path.join(ROOT,'manuscript_graphics.mjs'),
+  'review_data.mjs': path.join(ROOT,'manuscript_review_data.mjs'),
   'planning.mjs': path.join(ROOT,'manuscript_planning.mjs'),
   'meaning.mjs': path.join(ROOT,'manuscript_meaning.mjs'),
   'reading_list.mjs': path.join(ROOT, 'manuscript_reading_list.mjs'),
@@ -328,6 +332,7 @@ function buildWordHtml() {
 const app = express();
 app.use(express.json({ limit: '35mb' }));
 registerWorkspace(app);
+registerResearchGraphics(app);
 
 // Health check for Docker / reverse proxies
 app.get('/health', (_req, res) => {
@@ -1512,6 +1517,10 @@ app.get('/journals', async (req, res) => {
   res.json({ journals, titles: journals.map((j) => j.title).filter(Boolean) });
 });
 
+app.get('/literature/related',async(req,res)=>{
+  try{res.json(await relatedPublications(req.query.doi));}
+  catch(e){res.status(e.status||422).json({message:'Zitationsdaten nicht verfügbar · '+e.message});}
+});
 app.get('/svc/institutions', async (req, res) => {
   res.json({ institutions: await searchInstitutions(req.query?.q) });
 });

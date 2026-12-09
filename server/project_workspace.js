@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { getProjectForRequest, projectKey, projectMetaDir } from './projects.js';
+import { resolveProjectSource, projectMetaDir } from './projects.js';
 import { requireAuthIfEnabled } from './security.js';
 
 const sections = new Set(['cards', 'profile', 'screening', 'graphics', 'quality']);
@@ -9,8 +9,9 @@ export function registerWorkspace(app) {
   const route = '/project/workspace/:section';
   function locate(req, res, next) {
     if (!sections.has(req.params.section)) return res.sendStatus(404);
-    const source = getProjectForRequest(req);
-    if (!req.query.doc || req.query.doc !== projectKey(source)) return res.status(404).json({message:'Projekt nicht gefunden.'});
+    const id=String(req.query.doc||'');
+    const source=/^[a-zA-Z0-9_-]+$/.test(id) && resolveProjectSource(id);
+    if(!source)return res.status(404).json({message:'Projekt nicht gefunden.'});
     res.locals.workspaceFile = path.join(projectMetaDir(source), req.params.section + '.json');
     next();
   }

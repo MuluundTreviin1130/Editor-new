@@ -7,7 +7,7 @@ Die Liste hält Entscheidungen und offene Aufgaben für die Zusammenarbeit in Gi
 - [ ] Alle im Editor angebotenen Vorlagen mit demselben Testmanuskript prüfen. Formel, Tabelle, Abbildung, Zitat und Literaturverzeichnis müssen im erzeugten PDF überprüfbar sein.
 - [ ] Zusätzlich ein realistisches Bestandsmanuskript und je eine typische Vorlage pro Verlag mit dessen vorgesehenem TeX-Engine prüfen. Automatisierte Ergebnisse sollen Vorlage, Engine, erste konkrete Fehlermeldung und den Status des PDF-Downloads zeigen.
 - [ ] Fehlende TeX-Pakete und Schriftdateien in der Laufzeitumgebung reproduzierbar installieren. Bei importierten Vorlagen fehlende Dateien vor dem Build melden und den Import vervollständigen lassen.
-- [ ] Für die ältere Society-of-Rheology-Vorlage den originalen Bibliografiestil `sornum4-2.bst` beschaffen oder die aktuelle offizielle Vorlage des Journal of Rheology prüfen. Erst nach einem Test mit Literaturverzeichnis als funktionsfähig markieren.
+- [x] Für die ältere Society-of-Rheology-Vorlage den originalen Bibliografiestil `sornum4-2.bst` beschaffen oder die aktuelle offizielle Vorlage des Journal of Rheology prüfen. Erst nach einem Test mit Literaturverzeichnis als funktionsfähig markieren.
 - [ ] BibTeX-Fehler bei erfolgreicher PDF-Erzeugung im Editor anzeigen. Die Korrekturen für fehlende Herausgeber in Nature und optionale Felder in Wiley mit weiteren Literaturbeständen prüfen.
 
 ### Importierte Vorlagen – Vorschlag
@@ -22,7 +22,7 @@ Die Liste hält Entscheidungen und offene Aufgaben für die Zusammenarbeit in Gi
 ### Suchqualität und Hochschulzugang
 
 - [ ] Die Trefferqualität mit typischen Recherchefragen aus mehreren Fächern prüfen. Exakte Titel und DOIs zuverlässig finden, Suchbegriffe um Fachsynonyme erweitern, Treffer nach Relevanz ordnen und Dubletten zusammenführen. An bekannten relevanten Arbeiten messen, welche Trefferquellen und Suchstrategien die besten Ergebnisse liefern.
-- [ ] Pro Suche anzeigen, welche Datenbanken tatsächlich abgefragt wurden und welche Treffer beigetragen haben. Offene Suche, erforderliche Anmeldung, fehlende Berechtigung und technische Fehler unterscheidbar machen. Bei jedem Treffer kenntlich machen, ob Metadaten, Abstract oder Volltext verfügbar sind. Die Herkunft auch bei zusammengeführten Treffern erhalten.
+- [x] Pro Suche anzeigen, welche Datenbanken tatsächlich abgefragt wurden und welche Treffer beigetragen haben. Offene Suche, erforderliche Anmeldung, fehlende Berechtigung und technische Fehler unterscheidbar machen. Bei jedem Treffer kenntlich machen, ob Metadaten, Abstract oder Volltext verfügbar sind. Die Herkunft auch bei zusammengeführten Treffern erhalten.
 - [ ] „Über Hochschule anmelden“ anbieten. Die Hochschule auswählen und zur offiziellen Anmeldung des Verlags oder der Bibliothek weiterleiten, etwa über Shibboleth, OpenAthens oder den von der Bibliothek vorgesehenen Proxy. Zugangsdaten ausschließlich auf der offiziellen Anmeldeseite eingeben. Für diesen Ablauf sollen Forschende keinen API-Schlüssel suchen müssen.
 - [ ] Je Anbieter getrennt prüfen, ob der Hochschulzugang den Volltext im Browser öffnet und ob eine lizenzierte Schnittstelle die Suche im Editor erlaubt. Bei reinem Browserzugang den offiziellen Link und, falls unterstützt, den Import über DOI, RIS oder BibTeX anbieten. Falls für die integrierte Suche ein institutioneller API-Zugang nötig ist, soll ihn die Bibliothek oder Administration einmalig einrichten.
 
@@ -48,9 +48,9 @@ Die Liste hält Entscheidungen und offene Aufgaben für die Zusammenarbeit in Gi
 ## 3. KI in der rechten Seitenleiste
 
 - [x] Zwei kompakte Reiter einführen. **KI-Assistent** bündelt die proaktiven Hinweise und die Manuskriptanalyse. **Chat** enthält freie Eingabe, Gesprächsverlauf und Quellenbelege.
-- [ ] Im Assistenten kontextbezogene Aktionen für die aktuell markierte Passage anbieten.
+- [x] Im Assistenten kontextbezogene Aktionen für die aktuell markierte Passage anbieten.
 - [x] Modell, Kontext und eine einzige Schaltfläche „Verbinden“ im Kopf des KI-Bereichs anzeigen. Die Team-Reiter gehören in den Bereich für Zusammenarbeit.
-- [ ] Erweiterte Optionen bei Bedarf anbieten. Vorschläge erst nach einer Aktion der Nutzerin oder des Nutzers in den Text übernehmen.
+- [x] Erweiterte Optionen bei Bedarf anbieten. Vorschläge erst nach einer Aktion der Nutzerin oder des Nutzers in den Text übernehmen.
 - [x] Im Dialog für Formulierungsvarianten Original und KI-Vorschlag nebeneinander zeigen. Vor dem Übernehmen die Wörter markieren, an denen sich die wissenschaftliche Aussage ändern könnte, und den Unterschied kurz benennen. Aus „hängt mit höherer Beitrittsabsicht zusammen“ kann etwa „erhöht die Teilnahme“ werden. Hier ändern sich sowohl die behauptete Ursache als auch das untersuchte Merkmal. Die vorgeschlagene Formulierung lässt sich anpassen, übernehmen oder verwerfen.
 - [x] Beim Wechsel zwischen Reitern Eingaben und Verlauf erhalten und den Wechsel über die Tastatur unterstützen.
 - [x] Reiterwechsel, Tastaturbedienung und Erhalt des Entwurfs bei 768 und 1440 Pixeln Fensterbreite prüfen.
@@ -58,37 +58,37 @@ Die Liste hält Entscheidungen und offene Aufgaben für die Zusammenarbeit in Gi
 ## 4. Einstieg für Bachelor- und Masterarbeiten
 
 - [x] Bei einem neuen Projekt freiwillig nach dem Ziel fragen. Auswahl zwischen Bachelorarbeit, Masterarbeit, Fachartikel und Literaturreview. Hochschule oder Fach, Sprache, Zitierstil, Methode und Abgabedatum optional erfassen.
-- [ ] Aus der Auswahl eine editierbare Gliederung, einen Meilensteinplan und kurze Anleitungen zu Forschungsfrage, Methodik, Argumentation und Zitieren ableiten. Vorgaben der Hochschule sollen Vorrang haben.
+- [x] Aus der Auswahl eine editierbare Gliederung, einen Meilensteinplan und kurze Anleitungen zu Forschungsfrage, Methodik, Argumentation und Zitieren ableiten. Vorgaben der Hochschule sollen Vorrang haben.
 - [x] Den Fortschritt je Kapitel und offene Quellenbelege anzeigen. Das Projektprofil nachträglich änderbar machen.
 
 ## 5. Literaturreviews und Bibliometrie
 
-- [ ] Suchprotokoll, Dubletten, Titel-/Abstract-Screening, Volltextprüfung und Ausschlussgründe erfassen. Das PRISMA-2020-Flussdiagramm aus diesen Entscheidungen erzeugen und die Zählungen gegen die Liste der Studien prüfen.
-- [ ] Eine Evidenztabelle pro Studie für Population, Methode, Ergebnisse und Limitationen anbieten. Zusammenfassungen und Aussagen zur Evidenz mit konkreten Quellen verknüpfen.
-- [ ] Mit Jahresverlauf, Balkendiagrammen für Zeitschriften oder Themen, einer Länder-Weltkarte und einer Keyword-Übersicht beginnen. Zählregeln, Zeitraum, Datenquelle und fehlende Metadaten direkt an der Grafik ausweisen.
+- [x] Suchprotokoll, Dubletten, Titel-/Abstract-Screening, Volltextprüfung und Ausschlussgründe erfassen. Das PRISMA-2020-Flussdiagramm aus diesen Entscheidungen erzeugen und die Zählungen gegen die Liste der Studien prüfen.
+- [x] Eine Evidenztabelle pro Studie für Population, Methode, Ergebnisse und Limitationen anbieten. Zusammenfassungen und Aussagen zur Evidenz mit konkreten Quellen verknüpfen.
+- [x] Mit Jahresverlauf, Balkendiagrammen für Zeitschriften oder Themen, einer Länder-Weltkarte und einer Keyword-Übersicht beginnen. Zählregeln, Zeitraum, Datenquelle und fehlende Metadaten direkt an der Grafik ausweisen.
 - [ ] Interaktive Zitations-, Koautorenschafts- und Keyword-Ko-Okkurrenz-Netzwerke ergänzen. Cluster filterbar machen und beim Anklicken von Knoten oder Kanten die zugehörigen Publikationen anzeigen.
-- [ ] Diagramme als SVG und PDF sowie zugrunde liegende Daten als CSV exportieren. Ergebnisse aus einem gespeicherten Datenstand und denselben Filtern reproduzieren können.
+- [x] Diagramme als SVG und PDF sowie zugrunde liegende Daten als CSV exportieren. Ergebnisse aus einem gespeicherten Datenstand und denselben Filtern reproduzieren können.
 
 ## 6. Wissenschaftliche Qualität und Konsistenz – Vorschläge zur Diskussion
 
 ### Roter Faden in der Einleitung
 
-- [ ] Eine eigene Einleitungsprüfung anbieten. Absatz für Absatz prüfen, ob der Text den Gegenstand und seine Relevanz einführt, den Forschungsstand einordnet und daraus eine konkrete Forschungslücke oder ein ungelöstes Problem ableitet.
+- [x] Eine eigene Einleitungsprüfung anbieten. Absatz für Absatz prüfen, ob der Text den Gegenstand und seine Relevanz einführt, den Forschungsstand einordnet und daraus eine konkrete Forschungslücke oder ein ungelöstes Problem ableitet.
 - [ ] Prüfen, ob Ziel und Forschungsfrage aus dieser Lücke folgen, klar eingegrenzt und mit der gewählten Methode beantwortbar sind. Bei passenden Arbeitsarten auch Hypothesen und erwarteten Erkenntnisbeitrag prüfen. Die Kriterien an Abschlussarbeit, Fachartikel oder Review anpassen.
 - [ ] Für jede Lücke, Wiederholung oder abrupte Überleitung die konkrete Textstelle, die fehlende Verbindung und eine umsetzbare Überarbeitung zeigen. Auch markieren, wenn die Einleitung einen Beitrag ankündigt, der in Methode, Ergebnissen oder Fazit nicht wieder aufgenommen wird.
 
 ### Weitere Qualitätsprüfungen
 
-- [ ] Mit einem nachvollziehbaren Beleg- und Konsistenzcheck beginnen. Die vorhandenen Befunde zu Belegen, Zahlen, Abkürzungen und Querverweisen in einer priorisierten Prüfliste bündeln. Pro Befund beide Fundstellen oder die fehlende Quelle zeigen, mit Sprung ins Manuskript.
-- [ ] Harte Befunde wie einen kaputten Querverweis getrennt von Hinweisen zum Prüfen anzeigen. Bei widersprüchlichen Zahlen erst Einheiten, Bezugsgröße, Stichprobe und Szenario vergleichen. Beispiel: „27 % in den Ergebnissen, 31 % im Abstract, jeweils für Szenario A.“
-- [ ] Beleg-Audit ausbauen. Von der Aussage zur konkreten Publikation und zur Seite oder markierten Passage in der Leseliste springen. „Kein Beleg angegeben“, „Quelle vorhanden“ und „Aussage durch Fundstelle geprüft“ als unterschiedliche Zustände darstellen.
-- [ ] Methodikprofile für Bachelor-/Masterarbeit, empirischen Artikel und Literaturreview diskutieren. Gemeinsame Prüfungen beibehalten, profilspezifische Fragen ergänzen. Für ein Review etwa Auswahlkriterien und Screening, für eine empirische Arbeit Stichprobe, Datenbasis und Auswertung.
+- [x] Mit einem nachvollziehbaren Beleg- und Konsistenzcheck beginnen. Die vorhandenen Befunde zu Belegen, Zahlen, Abkürzungen und Querverweisen in einer priorisierten Prüfliste bündeln. Pro Befund beide Fundstellen oder die fehlende Quelle zeigen, mit Sprung ins Manuskript.
+- [x] Harte Befunde wie einen kaputten Querverweis getrennt von Hinweisen zum Prüfen anzeigen. Bei widersprüchlichen Zahlen erst Einheiten, Bezugsgröße, Stichprobe und Szenario vergleichen. Beispiel: „27 % in den Ergebnissen, 31 % im Abstract, jeweils für Szenario A.“
+- [x] Beleg-Audit ausbauen. Von der Aussage zur konkreten Publikation und zur Seite oder markierten Passage in der Leseliste springen. „Kein Beleg angegeben“, „Quelle vorhanden“ und „Aussage durch Fundstelle geprüft“ als unterschiedliche Zustände darstellen.
+- [x] Methodikprofile für Bachelor-/Masterarbeit, empirischen Artikel und Literaturreview diskutieren. Gemeinsame Prüfungen beibehalten, profilspezifische Fragen ergänzen. Für ein Review etwa Auswahlkriterien und Screening, für eine empirische Arbeit Stichprobe, Datenbasis und Auswertung.
 - [ ] KI-Tiefenprüfung als zweite Stufe anbieten. Jede Rückfrage mit einem Zitat aus dem Manuskript und einer konkreten Prüffrage begründen. Befunde bestätigbar, ausblendbar und nach einer Überarbeitung erneut prüfbar machen.
 
 **Vorschlag für die erste Ausbaustufe:** Zahlenkonsistenz und Beleg-Audit mit Fundstellen. An einem echten Manuskript gemeinsam prüfen, welche Hinweise eine Überarbeitung auslösen und welche als Fehlalarm ausgeblendet werden. Danach entscheiden, welche Methodikprofile zuerst gebraucht werden.
 
 ## 7. Graphical Abstracts und schematische Grafiken
 
-- [ ] Einen Editor für Graphical Abstracts anbieten. Aus Forschungsfrage, Methode und belegtem Hauptergebnis einen bearbeitbaren visuellen Entwurf erzeugen. Das Layout auch manuell aus Vorlagen, eigenen Abbildungen und Textelementen zusammenstellen können.
-- [ ] Schematische Grafiken für Studienabläufe, Versuchsaufbauten, Systemgrenzen und methodische Workflows erstellen oder aus einer Beschreibung generieren. Beschriftungen, Pfeile, Legende und Gruppierung nachträglich bearbeiten können.
-- [ ] Zahlen und Aussagen im Entwurf mit Manuskriptstellen oder Quellen verknüpfen. Vor dem Export eine Vorschau in der Zielgröße des Journals zeigen. Grafiken im Manuskript einfügen und als SVG, PDF und PNG exportieren können.
+- [x] Einen Editor für Graphical Abstracts anbieten. Aus Forschungsfrage, Methode und belegtem Hauptergebnis einen bearbeitbaren visuellen Entwurf erzeugen. Das Layout auch manuell aus Vorlagen, eigenen Abbildungen und Textelementen zusammenstellen können.
+- [x] Schematische Grafiken für Studienabläufe, Versuchsaufbauten, Systemgrenzen und methodische Workflows erstellen oder aus einer Beschreibung generieren. Beschriftungen, Pfeile, Legende und Gruppierung nachträglich bearbeiten können.
+- [x] Zahlen und Aussagen im Entwurf mit Manuskriptstellen oder Quellen verknüpfen. Vor dem Export eine Vorschau in der Zielgröße des Journals zeigen. Grafiken im Manuskript einfügen und als SVG, PDF und PNG exportieren können.

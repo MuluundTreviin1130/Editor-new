@@ -18,5 +18,18 @@
 git clone https://github.com/MuluundTreviin1130/Editor-new.git
 cd Editor-new
 git checkout main
-# Abhängigkeiten / Start gemäß package.json bzw. Docker
+npm install
+STANDALONE=1 APP_PORT=3000 node server.js
+# App: http://127.0.0.1:3000
 ```
+
+## Abnahme Paket B (externe Konten / Live-Modell)
+
+```bash
+# Server muss laufen
+node scripts/accept-paket-b.mjs
+# Ergebnis: scripts/paket-b-acceptance.json
+# Hochschulzugang Browser vs API: scripts/campus-access-matrix.json
+```
+
+Live-Schritte (KI-Modell, 2 Firebase-Konten, Uni-Login) brauchen echte Zugänge — Secrets nicht in den Chat, sondern in die Cursor-/Umgebungs-Secrets legen.

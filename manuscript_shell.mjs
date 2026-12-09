@@ -3081,38 +3081,67 @@ export function installShell(ctx){
         }
       }else if(curTab==='deep'){
         const activeModelLabel=window.manuscriptAiModel?.getLabel?.()||'Zentrales KI-Modell';
-        const outBox=el('div',{class:'ws-qa-deep-out'},el('p',{class:'muted',text:`Prüft dein vollständiges Manuskript mit „${activeModelLabel}“ auf konkrete methodische, logische und belegbezogene Schwachstellen — mit direkten Textzitaten zum Anspringen.`}));
+        const modelReady=Boolean(window.manuscriptAiModel?.get?.());
+        const outBox=el('div',{class:'ws-qa-deep-out'},el('p',{class:'muted',text:`Prüft dein vollständiges Manuskript mit „${activeModelLabel}“ auf konkrete methodische, logische und belegbezogene Schwachstellen — mit Zitat, Prüffrage, Bestätigen/Ausblenden und erneutem Lauf nach Überarbeitung.`}));
+        if(!modelReady){
+          outBox.append(el('p',{class:'muted',text:'Noch kein Modell verbunden: lokale Befunde laufen trotzdem. Für die KI-Stufe unter KI › Verbinden ein Modell wählen.'}));
+        }
+        let deepRuns=0;
         const runBtn=button('KI-Tiefenprüfung starten',async()=>{
           runBtn.disabled=true;
-          outBox.replaceChildren(el('p',{class:'muted',text:'Analysiere das vollständige Manuskript nach strengen Gutachterkriterien …'}));
+          outBox.replaceChildren(el('p',{class:'muted',text:deepRuns?'Erneute Prüfung nach Überarbeitung …':'Analysiere das vollständige Manuskript nach strengen Gutachterkriterien …'}));
           try{
+            const manuscript=editor.value;
+            // Drop stale deep decisions whose quote no longer exists after revision.
+            const pruned={};let prunedResolved=0;
+            for(const [key,value] of Object.entries(decisions||{})){
+              try{
+                const parsed=JSON.parse(key);
+                if(Array.isArray(parsed)&&parsed[0]==='deep'){
+                  const quote=String(parsed[1]||'');
+                  if(quote&&!manuscript.includes(quote)){prunedResolved++;continue;}
+                }
+              }catch{/* keep non-JSON keys */}
+              pruned[key]=value;
+            }
+            if(prunedResolved){
+              decisions=pruned;
+              try{await qualityStore.save(pruned);}catch(e){hint(e.message);}
+            }
             const res=await post('/api/qa/deep-review',{
-              text:editor.value,
+              text:manuscript,
               strictness,
               model:window.manuscriptAiModel?.get?.()||'',
               profileKind:profile?.value?.kind||'Fachartikel',
             },'qa-deep-review');
-            const items=(Array.isArray(res.findings)?res.findings:[]).filter(f=>f.quote && (editor.value.includes(f.quote) || (Number.isInteger(f.start)&&f.start>=0&&f.end>f.start&&cleanDisplay(editor.value.slice(f.start,f.end)).includes(cleanDisplay(f.quote)))));
+            const items=(Array.isArray(res.findings)?res.findings:[]).filter(f=>f.quote && (manuscript.includes(f.quote) || (Number.isInteger(f.start)&&f.start>=0&&f.end>f.start&&cleanDisplay(manuscript.slice(f.start,f.end)).includes(cleanDisplay(f.quote)))));
             outBox.replaceChildren();
+            deepRuns+=1;
+            runBtn.textContent='Erneut prüfen';
             const cleanNotes=cleanDisplay(res.notes);
-            if(cleanNotes){
-              outBox.append(el('div',{class:'ws-qa-card'},
-                el('strong',{text:res.model?`Modell: ${res.model}`:'Status der KI-Prüfung'}),
-                el('p',{style:'white-space:pre-wrap;margin-top:6px',text:cleanNotes})
-              ));
-            }
+            const statusBits=[
+              res.model?`Modell: ${res.model}`:'Lokale Prüfung (kein Live-Modell)',
+              prunedResolved?`${prunedResolved} frühere Befunde nach Überarbeitung als erledigt entfernt`:'',
+            ].filter(Boolean);
+            outBox.append(el('div',{class:'ws-qa-card'},
+              el('strong',{text:statusBits[0]}),
+              statusBits[1]?el('p',{class:'muted',text:statusBits[1]}):null,
+              cleanNotes?el('p',{style:'white-space:pre-wrap;margin-top:6px',text:cleanNotes}):null
+            ));
             if(items.length){
               for(const f of items){
                 const titleStr=cleanDisplay(f.title);
                 const detailStr=cleanDisplay(f.detail);
                 const quoteStr=cleanDisplay(f.quote);
+                const questionStr=cleanDisplay(f.question);
                 if(!titleStr&&!detailStr)continue;
                 const key=JSON.stringify(['deep',f.quote,f.category]);if(decisions[key]==='hidden')continue;
                 const markDecision=async(value,ev)=>{const target=ev.currentTarget;try{const next={...decisions,[key]:value};await qualityStore.save(next);decisions=next;const card=target.closest('.ws-qa-card');if(value==='hidden')card.remove();else target.textContent='Bestätigt';}catch(e){hint(e.message);}};
                 outBox.append(el('div',{class:'ws-qa-card'},
                   el('strong',{text:titleStr}),button(decisions[key]==='confirmed'?'Bestätigt':'Bestätigen',e=>markDecision('confirmed',e)),button('Ausblenden',e=>markDecision('hidden',e)),
                   el('div',{class:'muted',text:cleanDisplay(f.category)||'Hinweis'}),
-                  quoteStr?el('div',{class:'ws-qa-excerpt',style:'margin:6px 0;font-size:12px',text:`„${quoteStr}“` }):null,
+                  quoteStr?el('div',{class:'ws-qa-excerpt',style:'margin:6px 0;font-size:12px',text:`„${quoteStr}“`}):null,
+                  questionStr?el('p',{text:'Prüffrage: '+questionStr}):null,
                   detailStr?el('p',{text:detailStr}):null,
                   cleanText(f.recommendation)?el('p',{class:'muted',text:'Empfehlung: '+cleanText(f.recommendation)}):null,
                   (Number.isInteger(f.start)&&f.start>=0&&f.end>f.start)?el('div',{class:'tools',style:'margin-top:6px'},

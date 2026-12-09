@@ -2399,9 +2399,10 @@ export async function runPaperCritiqueAi({
             title: { type: Type.STRING },
             detail: { type: Type.STRING },
             quote: { type: Type.STRING },
+            question: { type: Type.STRING },
             recommendation: { type: Type.STRING },
           },
-          required: ['dimension', 'severity', 'title', 'detail'],
+          required: ['dimension', 'severity', 'title', 'detail', 'quote', 'question'],
         },
       },
       likelyReviewerObjections: { type: Type.ARRAY, items: { type: Type.STRING } },
@@ -2416,6 +2417,7 @@ CRITICAL QUALITY RULES:
 - In "executiveSummary", write a thorough 2-paragraph editorial synthesis naming the manuscript's actual research question, main methodological approach, central strengths, and the 2-3 most decisive scientific/structural issues to fix before submission.
 - For each of the 5 dimensions (writingStyle, structure, goldenThread, literature, methodology), provide a concrete 2-3 sentence assessment referencing actual parts of the paper, plus 2-4 actionable, specific improvement steps grounded in the manuscript.
 - In "findings", return 6 to 10 concrete, high-impact findings across the manuscript. For EVERY finding, include "quote": an EXACT verbatim 5-14 word plain-text phrase copied directly from the manuscript prose (no LaTeX commands, no ellipses, no fabricated wording) so the editor can jump straight to that exact spot and highlight it.
+- For each finding ask one specific, answerable reviewer question in "question", ending with a question mark. Preserve the wording and language of the original quote.
 - In "likelyReviewerObjections", provide 4-6 sharp, specific objections a tough specialist reviewer would raise about THIS exact paper's methodology, validation, assumptions, or framing.
 - Never output "null", "nullnull", or "undefined".`,
     prompt,
@@ -2462,6 +2464,7 @@ CRITICAL QUALITY RULES:
           title: cleanField(f.title || f.issue || 'Hinweis') || 'Hinweis',
           detail: cleanField(f.detail || f.explanation || f.recommendation || ''),
           quote: cleanField(f.quote || f.excerpt || ''),
+          question: cleanField(f.question || ''),
           recommendation: cleanField(f.recommendation || f.action || ''),
         }))
         .filter((f) => f.title || f.detail)

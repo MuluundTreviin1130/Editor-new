@@ -2893,7 +2893,7 @@ export function installShell(ctx){
       paint();
       try{
         [qualityStore,profile]=await Promise.all([projectStore(ctx.projectId,'quality'),projectStore(ctx.projectId,'profile')]);decisions=qualityStore.value||{};
-        qaData=await post('/api/qa/manuscript-audit',{text:editor.value,strictness},'qa-audit');
+        qaData=await post('/api/qa/manuscript-audit',{text:editor.value,strictness,profileKind:profile?.value?.kind||'Fachartikel'},'qa-audit');
         paint();
       }catch(err){
         status.textContent='Prüfung fehlgeschlagen: '+err.message;
@@ -3089,6 +3089,7 @@ export function installShell(ctx){
               text:editor.value,
               strictness,
               model:window.manuscriptAiModel?.get?.()||'',
+              profileKind:profile?.value?.kind||'Fachartikel',
             },'qa-deep-review');
             const items=(Array.isArray(res.findings)?res.findings:[]).filter(f=>f.quote && (editor.value.includes(f.quote) || (Number.isInteger(f.start)&&f.start>=0&&f.end>f.start&&cleanDisplay(editor.value.slice(f.start,f.end)).includes(cleanDisplay(f.quote)))));
             outBox.replaceChildren();
@@ -3106,7 +3107,7 @@ export function installShell(ctx){
                 const quoteStr=cleanDisplay(f.quote);
                 if(!titleStr&&!detailStr)continue;
                 const key=JSON.stringify(['deep',f.quote,f.category]);if(decisions[key]==='hidden')continue;
-                const markDecision=async(value,ev)=>{try{const next={...decisions,[key]:value};await qualityStore.save(next);decisions=next;const card=ev.currentTarget.closest('.ws-qa-card');if(value==='hidden')card.remove();else ev.currentTarget.textContent='Bestätigt';}catch(e){hint(e.message);}};
+                const markDecision=async(value,ev)=>{const target=ev.currentTarget;try{const next={...decisions,[key]:value};await qualityStore.save(next);decisions=next;const card=target.closest('.ws-qa-card');if(value==='hidden')card.remove();else target.textContent='Bestätigt';}catch(e){hint(e.message);}};
                 outBox.append(el('div',{class:'ws-qa-card'},
                   el('strong',{text:titleStr}),button(decisions[key]==='confirmed'?'Bestätigt':'Bestätigen',e=>markDecision('confirmed',e)),button('Ausblenden',e=>markDecision('hidden',e)),
                   el('div',{class:'muted',text:cleanDisplay(f.category)||'Hinweis'}),

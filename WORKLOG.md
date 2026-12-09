@@ -2,6 +2,8 @@
 
 ## Übergabe am 9. Dezember 2026
 
+Der aktuelle Zwischenstand ergänzt die Einleitungsprüfung um profilabhängige Fragen, prüft Übergänge von Forschungslücke zu Forschungsfrage und verankert KI-Tiefenbefunde nur bei eindeutigem Originalzitat und konkreter Prüffrage. Die Rollen- und Freigabeprüfung für PDF-Markierungen lief erfolgreich gegen den lokalen Firestore-Emulator. Der Browserlauf bleibt auf Geräten mit vorhandenem Chromium wiederholbar.
+
 Arbeitsbranch `editor-roadmap-and-tex-fixes` im Repository `MuluundTreviin1130/Editor-new`. Die Aufgaben und Abnahmekriterien stehen in [TODO.md](TODO.md). Der folgende Einstieg bezieht sich auf den Node-Editor dieses Branches.
 
 ### Auf einem anderen Rechner einsteigen

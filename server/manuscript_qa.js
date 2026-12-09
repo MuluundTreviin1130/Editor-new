@@ -704,36 +704,105 @@ export function buildRedThreadMatrix(latex = '') {
   };
 }
 
-export function auditIntroduction(latex) {
-  const sections=splitSections(latex),intro=sections.find(s=>s.role==='intro'||/einleitung|introduction/i.test(s.title));
-  if(!intro)return [];
-  const offset=latex.indexOf(intro.raw,intro.start);
-  const paragraphs=[...intro.raw.matchAll(/(?:[^\n]|\n(?!\s*\n))+/g)].filter(m=>m[0].trim()).map(m=>{
-    const quote=m[0].trim(),start=offset+m.index+m[0].indexOf(quote);
-    return {quote,start,end:start+quote.length};
-  });
-  if(!paragraphs.length)return [];
-  const tests=[
-    ['Gegenstand und Relevanz',/relevan|wichtig|herausforderung|challenge|important|critical|significan|notwendig/i,'Weshalb ist der Gegenstand für diese Population oder dieses Fach wichtig?'],
-    ['Forschungsstand',/\\(?:\w*cite\w*)|previous|prior work|bisher|frühere|forschungsstand/i,'Ordne den Stand der Forschung anhand konkreter Vorarbeiten ein.'],
-    ['Forschungslücke',/jedoch|unklar|bislang|wenig bekannt|offen|however|remains|gap|unknown|understudied/i,'Welche Frage lassen diese Vorarbeiten noch offen?'],
-    ['Ziel und Forschungsfrage',/forschungsfrage|ziel|untersuch|research question|we (?:ask|examine|investigate|test)|aim|objective|\?/i,'Formuliere Ziel, Population und untersuchtes Merkmal.'],
-    ['Methode und Eingrenzung',/method|survey|model|dataset|befrag|interview|experiment|review|analyse|analy[sz]|simulation/i,'Mit welcher Methode und welcher Datenbasis lässt sich die Frage beantworten?'],
-    ['Erkenntnisbeitrag',/beitrag|contribut|we (?:show|provide)|wir (?:zeigen|liefern)|hypoth/i,'Welchen Beitrag kann die Untersuchung nachvollziehbar leisten?']
-  ];
-  const found=[];let last=paragraphs[0];
-  for(const [name,re,question] of tests){
-    const hits=paragraphs.filter(p=>re.test(p.quote));if(hits.length)last=hits[0];
-    found.push({name,matched:!!hits.length,question,paragraph:paragraphs.indexOf(last)+1,...last});
-  }
-  for(const [i,p] of paragraphs.entries()){
-    if(i&&normIntro(p.quote)===normIntro(paragraphs[i-1].quote))found.push({name:'Wiederholter Absatz',matched:false,question:'Entferne die Wiederholung oder erkläre den zusätzlichen Gedankenschritt.',paragraph:i+1,...p});
-  }
-  return found;
+const introPatterns = {
+  relevance: /relevan|wichtig|herausforderung|challenge|important|critical|significan|notwendig/i,
+  prior: /\\(?:\w*cite\w*)|previous|prior work|bisher|frühere|forschungsstand/i,
+  gap: /unklar|bislang|wenig bekannt|offen|forschungslücke|remains|gap|unknown|understudied|unresolved/i,
+  aim: /forschungsfrage|ziel (?:ist|der|dieser)|wir (?:untersuchen|fragen)|research question|we (?:ask|examine|investigate|test)|\baim\b|objective|\?/i,
+  method: /method|survey|model|dataset|befrag|interview|experiment|review|analyse|analy[sz]|simulation|screening|synthes/i,
+  contribution: /(?:unser|eigenständige[rn]?|der) beitrag|wir (?:zeigen|liefern)|contribut|we (?:show|provide|introduce)/i
+};
+const introStopwords = new Set(('aber auch dafür dabei daher damit daraus deren diese dieser dieses durch eine einer einem einen eines frage fragen können lässt mittels unsere ihrer über wurden werden welche welchen zeigt zeigen arbeit studie bisher bislang besteht zwischen jedoch offen unklar dieser untersuchen forschungsfrage methode methodik ergebnis beitrag literatur vorarbeiten wichtig introduces introduce compared including research question study paper previous prior work their these those using with into results methods method whether which that this from have been however remain remains unknown about examine investigates investigate proposed propose provides provide contribution important analysis therefore evaluate assess measured').split(' '));
+function topicWords(raw) {
+  return new Set((latexToPlainProse(raw).toLowerCase().match(/[\p{L}\p{N}]+/gu)||[])
+    .filter(w=>w.length>=4 && !introStopwords.has(w)));
 }
-function normIntro(text){return text.toLowerCase().replace(/\s+/g,' ').trim();}
+function rawPassages(section, latex, paragraphs=false) {
+  if(!section)return [];
+  const offset=latex.indexOf(section.raw,section.start);
+  const chunks=paragraphs ? /(?:[^\n]|\n(?!\s*\n))+/g : /[^.!?\n]+(?:[.!?]+|$)/gm;
+  return [...section.raw.matchAll(chunks)].flatMap(hit=>{
+    const quote=hit[0].trim();
+    if(!quote || !latexToPlainProse(quote))return [];
+    const start=offset+hit.index+hit[0].indexOf(quote);
+    return [{quote,start,end:start+quote.length}];
+  });
+}
+export function auditIntroduction(latex, kind='Fachartikel') {
+  const sections=splitSections(latex);
+  const intro=sections.find(s=>/einleitung|introduction/i.test(s.title)) || sections.find(s=>s.role==='introduction'||/forschungsfrage/i.test(s.title));
+  const paragraphs=rawPassages(intro,latex,true);
+  if(!paragraphs.length)return [];
+  const findSignal=(pattern)=>paragraphs.find(p=>pattern.test(p.quote));
+  const methodSections=sections.filter(s=>s.role==='methods'||/suchstrategie|screening|auswahl der studien/i.test(s.title));
+  const later=sections.filter(s=>methodSections.includes(s)||['results','discussion','conclusion'].includes(s.role)||/synthese/i.test(s.title));
+  const methods=methodSections.flatMap(s=>rawPassages(s,latex));
+  const stages=[
+    ['Gegenstand und Relevanz',introPatterns.relevance,'Weshalb ist der Gegenstand für diese Population oder dieses Fach wichtig?'],
+    ['Forschungsstand',introPatterns.prior,'Welche Vorarbeit beschreibt den Stand, an den das Manuskript anknüpft?'],
+    ['Forschungslücke',introPatterns.gap,'Welche Frage lassen diese Vorarbeiten offen?'],
+    ['Ziel und Forschungsfrage',introPatterns.aim,'Welche Population, welches Merkmal und welchen Vergleich grenzt die Frage ein?'],
+    ['Methode und Eingrenzung',introPatterns.method,'Welche Daten und welches Verfahren beantworten die Forschungsfrage?'],
+    ['Erkenntnisbeitrag',introPatterns.contribution,'Welchen Beitrag kann die Untersuchung nachvollziehbar leisten?']
+  ];
+  const rows=[];let last=paragraphs[0];
+  const add=(name,anchor,matched,question,advice='',other=null)=>rows.push({...anchor,name,matched,question,advice,other,paragraph:paragraphs.indexOf(anchor)+1});
+  for(const [name,re,question] of stages){
+    const hit=findSignal(re);if(hit)last=hit;
+    add(name,last,!!hit,question,hit?'':'Ergänze an dieser Stelle einen Satz, der die Frage beantwortet.');
+  }
+  const gap=findSignal(introPatterns.gap),aim=findSignal(introPatterns.aim),contribution=findSignal(introPatterns.contribution);
+  const snippet=(p,pattern)=>p.quote.split(/(?<=[.!?])\s+/).find(s=>pattern.test(s))||p.quote;
+  const shared=(a,b)=>{const words=topicWords(b);return [...topicWords(a)].filter(w=>words.has(w));};
+  const link=(name,p,signal,targets,question,advice)=>{
+    if(!p)return;
+    const source=snippet(p,signal);
+    const matches=targets.map(t=>({t,score:shared(source,t.quote).length})).sort((a,b)=>b.score-a.score);
+    const best=matches[0];
+    add(name,p,!!best?.score,question,advice,best?.score?best.t:null);
+  };
+  if(gap && aim){
+    const matches=shared(snippet(gap,introPatterns.gap),snippet(aim,introPatterns.aim));
+    add('Von der Lücke zur Frage',aim,!!matches.length && gap.start<=aim.start,
+      'Welchen offenen Zusammenhang untersucht diese Frage?',
+      'Greife den Gegenstand der Forschungslücke in der Frage auf und benenne die Untersuchungseinheit.',gap);
+  }
+  const prompts={
+    Bachelorarbeit:'Welche Frage lässt sich mit dem verfügbaren Material im Umfang der Bachelorarbeit beantworten?',
+    Masterarbeit:'Welche methodische Entscheidung ermöglicht den eigenständigen Erkenntnisbeitrag?',
+    Literaturreview:'Welche Suchstrategie und welche Einschlusskriterien grenzen die Forschungsfrage ein?',
+    Fachartikel:'Welche Daten, Untersuchungseinheiten und Auswertung beantworten die Forschungsfrage?'
+  };
+  link('Frage und Methode',aim,introPatterns.aim,methods,prompts[kind]||prompts.Fachartikel,
+    kind==='Literaturreview'?'Ordne der Frage die Suchbegriffe, Datenbanken und Auswahlkriterien der Synthese zu.':'Benenne bei der Forschungsfrage die Datenbasis, den Vergleich und das Auswertungsverfahren.');
+  if(aim && kind!=='Literaturreview' && /hypoth|experiment|confirmatory|konfirmator/i.test(intro.raw)){
+    const hypothesis=findSignal(/\bH[1-9]\b|we (?:expect|hypothesize)|wir (?:erwarten|vermuten)|hypothes[ei]\s*[:\d]/i);
+    add('Prüfbare Hypothese',hypothesis||aim,!!hypothesis,'Welche Beobachtung würde der erwarteten Beziehung widersprechen?','Formuliere die erwartete Richtung und verknüpfe sie mit einer messbaren Größe.');
+  }
+  link('Angekündigter Beitrag im Manuskript',contribution,introPatterns.contribution,later.flatMap(s=>rawPassages(s,latex)),
+    'Welche spätere Textstelle löst den angekündigten Beitrag ein?','Verweise auf die passende Methode oder das konkrete Ergebnis. Passe die Ankündigung an, wenn der Beitrag enger ausfällt.');
+  for(let i=1;i<paragraphs.length;i++){
+    const prev=paragraphs[i-1],p=paragraphs[i];
+    if(p.quote.toLowerCase().replace(/\s+/g,' ')===prev.quote.toLowerCase().replace(/\s+/g,' ')){
+      add('Wiederholter Absatz',p,false,'Welchen zusätzlichen Gedankenschritt enthält der zweite Absatz?','Fasse die gemeinsame Aussage einmal zusammen.',prev);
+    }else if(topicWords(prev.quote).size>=5 && topicWords(p.quote).size>=5 && !shared(prev.quote,p.quote).length &&
+      !/^(?:however|therefore|thus|in contrast|building on|to address|deshalb|daher|darauf aufbauend|allerdings|hingegen|um diese)/i.test(p.quote)){
+      add('Übergang zwischen Absätzen',p,false,'Wie leitet der vorhergehende Absatz zu diesem Thema über?','Benenne im ersten Satz, welchen offenen Punkt des vorhergehenden Absatzes du aufgreifst.',prev);
+    }
+  }
+  return rows;
+}
 
-export function runManuscriptQualityAudit({ latex = '', bibText = '', siLatex = '', project = null, strictness = 'strict' } = {}) {
+// Only an unambiguous original passage can become a clickable model finding.
+export function anchorReviewQuestion(latex, finding) {
+  const quote=String(finding.quote||'').trim(), question=String(finding.question||'').trim();
+  if(!quote || !question.endsWith('?'))return null;
+  const start=latex.indexOf(quote);
+  if(start<0 || latex.indexOf(quote,start+1)>=0)return null;
+  return {...finding,quote,question,start,end:start+quote.length};
+}
+
+export function runManuscriptQualityAudit({ latex = '', bibText = '', siLatex = '', project = null, strictness = 'strict', profileKind = 'Fachartikel' } = {}) {
   const level = ['standard', 'strict', 'top_journal'].includes(strictness) ? strictness : 'strict';
   const citations = auditCitationsAndRefs(latex, bibText, siLatex);
   const abbreviations = auditAbbreviations(latex, level);
@@ -784,7 +853,7 @@ export function runManuscriptQualityAudit({ latex = '', bibText = '', siLatex = 
     rigorFindings,
     numbers,
     redThread,
-    introduction: auditIntroduction(latex),
+    introduction: auditIntroduction(latex, profileKind),
     consistencyIssues,
     contextStats,
     summary: {

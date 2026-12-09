@@ -210,7 +210,7 @@ import {
 } from './server/citation_managers.js';
 import { buildAccessibleManuscriptHtml } from './server/context_engine.js';
 import { analyzeAiLikelihoodLocal, enrichWithIdeaLensLoraEndpoint } from './server/ai_detector.js';
-import { runManuscriptQualityAudit, extractBibKeys } from './server/manuscript_qa.js';
+import { runManuscriptQualityAudit, extractBibKeys, anchorReviewQuestion } from './server/manuscript_qa.js';
 import {
   OFFICIAL_JOURNAL_PROFILES,
   AI_DECLARATION_PRESETS,
@@ -2733,7 +2733,7 @@ app.post('/api/qa/manuscript-audit', (req, res) => {
     const latex = typeof req.body?.text === 'string' ? req.body.text : readSourceText(sourcePath);
     const strictness = ['standard', 'strict', 'top_journal'].includes(req.body?.strictness) ? req.body.strictness : 'strict';
     const { bibText, siLatex } = readProjectSupportFiles(sourcePath);
-    const audit = runManuscriptQualityAudit({ latex, bibText, siLatex, project: sourcePath, strictness });
+    const audit = runManuscriptQualityAudit({ latex, bibText, siLatex, project: sourcePath, strictness, profileKind: req.body?.profileKind });
     res.json({ ok: true, ...audit });
   } catch (error) {
     res.status(400).json({ ok: false, message: error.message || 'Qualitätsprüfung fehlgeschlagen.' });
@@ -2747,7 +2747,7 @@ app.post('/api/qa/deep-review', async (req, res) => {
     const strictness = 'strict';
     const requestedModel = String(req.body?.model || '').trim();
     const { bibText, siLatex } = readProjectSupportFiles(sourcePath);
-    const audit = runManuscriptQualityAudit({ latex, bibText, siLatex, project: sourcePath, strictness });
+    const audit = runManuscriptQualityAudit({ latex, bibText, siLatex, project: sourcePath, strictness, profileKind: req.body?.profileKind });
 
     const cleanQa = (v) => String(v || '').replace(/\bnullnull\b/gi, '').replace(/^(?:null|undefined)$/i, '').trim();
     const findings = [];
@@ -2794,7 +2794,7 @@ app.post('/api/qa/deep-review', async (req, res) => {
         detail: cleanQa(first.message),
         quote: cleanQa(first.first?.display || ''),
         start: first.first?.start || 0,
-        end: (first.first?.start || 0) + 30,
+        end: first.first?.end,
         recommendation: 'Kennzahlen in Abstract, Ergebnissen und Fazit exakt abgleichen.',
       });
     }
@@ -2826,22 +2826,16 @@ app.post('/api/qa/deep-review', async (req, res) => {
             `${audit.summary.unsupportedClaims} Aussagen ohne direkten Verweis und ${audit.summary.numberConflicts} mögliche Zahlenabweichungen. Prüfe diese Kategorien unabhängig.`,
         });
         usedModel = critique.model || chosen;
-        const aiFindings = (critique.findings || []).slice(0, 10).map(f => {
-          const quote = cleanQa(f.quote);
-          const direct = quote ? latex.indexOf(quote) : -1;
-          return {
-            category: cleanQa(f.dimension) || 'KI-Tiefenprüfung',
-            title: cleanQa(f.title),
-            detail: cleanQa(f.detail),
-            quote,
-            start: direct,
-            end: direct < 0 ? -1 : direct + quote.length,
-            recommendation: cleanQa(f.recommendation),
-            source: 'ai',
-          };
-        });
+        const candidates = (critique.findings || []).slice(0, 10);
+        const aiFindings = candidates.map(f => anchorReviewQuestion(latex, {
+          category: cleanQa(f.dimension) || 'KI-Tiefenprüfung', title: cleanQa(f.title),
+          detail: cleanQa(f.detail), quote: f.quote, question: cleanQa(f.question),
+          recommendation: cleanQa(f.recommendation), source: 'ai',
+        })).filter(Boolean);
         findings.unshift(...aiFindings);
-        aiNotes = aiFindings.length ? '' : 'Das Modell hat keine konkreten Prüfbefunde zurückgegeben.';
+        const omitted = candidates.length - aiFindings.length;
+        aiNotes = omitted ? omitted + ' Modellhinweise ohne eindeutiges Originalzitat oder konkrete Prüffrage ausgelassen.'
+          : aiFindings.length ? '' : 'Das Modell hat keine konkreten Prüfbefunde zurückgegeben.';
       }
     } catch (error) {
       aiNotes = 'Die KI-Prüfung konnte nicht abgeschlossen werden: ' + cleanQa(error.message);
@@ -2852,7 +2846,14 @@ app.post('/api/qa/deep-review', async (req, res) => {
       strictness,
       model: usedModel,
       notes: aiNotes,
-      findings: findings.filter((f) => f.title || f.detail),
+      findings: findings.flatMap(f => {
+        if(f.source==='ai')return [f];
+        const from=Number(f.start), to=Number(f.end);
+        if(!Number.isInteger(from)||!Number.isInteger(to)||from<0||to<=from)return [];
+        const quote=latex.slice(from,to);
+        if(!quote.trim()||quote.length<2)return [];
+        return [{...f,quote,source:'local'}];
+      }),
       audit: audit.summary,
     });
   } catch (error) {

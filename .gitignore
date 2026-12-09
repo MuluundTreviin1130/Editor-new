@@ -82,3 +82,24 @@ manuscript_translation/dependencies/
 manuscript_projects/*/layout-preview/
 manuscript_projects/*/compiled/
 
+# Large local user/sample binaries (runtime regenerates projects; keep off git)
+manuscript_projects/**/reference-pdfs/
+manuscript_projects/**/*.docx
+
+# AI Studio export dump (duplicates latex-publisher-packages / samples)
+public/assets/aistudio/
+
+
+# Local project working state (keep sample tex/json that are already tracked; don't add new dumps)
+manuscript_projects/**/.manuscript/snapshots.json
+
+manuscript_projects/189f7c98323a2800e3cc5df1/
+manuscript_projects/49a14e0b990a0b67c12d46d5/
+manuscript_projects/5d7db26d520ca56835ec8fa4/
+manuscript_projects/906d67ebbb8781c97f252a6f/
+
+manuscript_projects/**/.manuscript/templates/
+
+# Generated slim publish tree (publish-only branch; not on main)
+apps/editor-hosted/
+# Generated slim publish tree (local / publish-only; not committed on main)

@@ -4,8 +4,8 @@
 
 - **Editor-Arbeit ausschließlich in diesem Repo** auf Branch **`main`**.
 - Dieses Repo ist die **actual version** des Editors (`actual-version.md`).
-- Aktueller GitHub-Name: `Editor-new` (Ziel-Rename: `manuscript-editor`).
-- Die **Startseite / Landing (4writing)** ist ein **separates Repo**: `starting-page`. Dort keine Editor-Logik; hier keine Landing-Page pflegen.
+- Aktueller GitHub-Name: `Editor-new` (Ziel-Rename: `manuscript-editor`; Agent-API liefert 403 — Rename manuell in GitHub Settings).
+- Die **Startseite / Landing (4writing)** ist ein **separates Repo**: Zielname `starting-page`. Vorläufig existiert Design-Tour unter `MuluWrites-Startseite-Tour`. Dort keine Editor-Logik; hier keine Landing-Page pflegen.
 
 ## Nicht tun
 

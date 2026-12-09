@@ -7,8 +7,9 @@
 | Repository (aktuell) | `MuluundTreviin1130/Editor-new` |
 | Zielname | `MuluundTreviin1130/manuscript-editor` |
 | Default-Branch | `main` |
+| Commit-Stand (Marker) | siehe `git rev-parse origin/main` |
 | Rolle | Editor / Manuskript-Oberfläche |
-| Nicht hier | Startseite / Landing → separates Repo `starting-page` |
+| Nicht hier | Startseite / Landing → Zielrepo `starting-page` (Übergang: `MuluWrites-Startseite-Tour`) |
 
 ## Verbindliche Regeln
 

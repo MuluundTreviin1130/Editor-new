@@ -4,7 +4,7 @@
 
 - Aktuelles GitHub-Repo: [`MuluundTreviin1130/Editor-new`](https://github.com/MuluundTreviin1130/Editor-new)
 - Zielname (Rename): `manuscript-editor` → dann `https://github.com/MuluundTreviin1130/manuscript-editor`
-- Die Startseite (4writing Landing) liegt separat in `starting-page` (eigenes Repo).
+- Die Startseite (4writing Landing) gehört in `starting-page` (eigenes Repo; Übergang: `MuluWrites-Startseite-Tour`).
 
 ## Für Mitarbeit / KI-Agenten
 
@@ -30,6 +30,7 @@ STANDALONE=1 APP_PORT=3000 node server.js
 node scripts/accept-paket-b.mjs
 # Ergebnis: scripts/paket-b-acceptance.json
 # Hochschulzugang Browser vs API: scripts/campus-access-matrix.json
+# Firebase 2-Konten Status: scripts/firebase-two-accounts-status.json
 ```
 
-Live-Schritte (KI-Modell, 2 Firebase-Konten, Uni-Login) brauchen echte Zugänge — Secrets nicht in den Chat, sondern in die Cursor-/Umgebungs-Secrets legen.
+Live-Schritte (KI-Modell auf published App mit OPENAI, 2 Firebase-Konten, Uni-Login) brauchen echte Zugänge — Secrets nicht in den Chat, sondern in die Cursor-App-Secrets.

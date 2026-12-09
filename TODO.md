@@ -15,9 +15,9 @@ Die folgenden vier Punkte (Paket A) wurden umgesetzt, getestet und in [WORKLOG.m
 
 Offen bleiben noch die drei Punkte mit externen Zugängen bzw. Live-Konten (Paket B). Der Editor auf `main` ist lauffähig; automatisierte Vorabnahme: `node scripts/accept-paket-b.mjs` → `scripts/paket-b-acceptance.json`. Anbieter-Matrix: `scripts/campus-access-matrix.json`.
 
-- Hochschulzugänge je Anbieter mit einem tatsächlich lizenzierten Konto prüfen. Den offiziellen Browserzugang und die integrierte Suche getrennt bewerten. (Code/UI und Matrix vorbereitet; Live-Uni-Login ausstehend.)
-- PDF-Markierungen und projektweite Freigaben zusätzlich mit zwei echten angemeldeten Konten prüfen. Die lokale Firestore-Rollenprüfung ist bereits vorhanden.
-- Die KI-Tiefenprüfung mit einem verbundenen Modell ausführen. Zitatverankerung, konkrete Prüffrage, Bestätigen, Ausblenden und erneute Prüfung nach einer Überarbeitung kontrollieren. (UI: Prüffrage + „Erneut prüfen“ + stale-Decision-Cleanup; lokale Stufe ohne Modell ok; Live-Modell-Key ausstehend.)
+- Hochschulzugänge je Anbieter mit einem tatsächlich lizenzierten Konto prüfen. Den offiziellen Browserzugang und die integrierte Suche getrennt bewerten. (Matrix finalisiert in `scripts/campus-access-matrix.json`; freie Editor-Suchen verifiziert; Live-Uni-Login ausstehend.)
+- PDF-Markierungen und projektweite Freigaben zusätzlich mit zwei echten angemeldeten Konten prüfen. Lokale Firestore-Rollenprüfung vorhanden; Live-Status `scripts/firebase-two-accounts-status.json` (blockiert ohne zweites Konto).
+- Die KI-Tiefenprüfung mit einem verbundenen Modell ausführen. Zitatverankerung, konkrete Prüffrage, Bestätigen, Ausblenden und erneute Prüfung nach einer Überarbeitung kontrollieren. (UI fertig; lokale Stufe ok; OPENAI an published App gebunden — Live-Lauf dort.)
 
 ## 1. Native PDF-Kompilierung
 

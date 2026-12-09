@@ -20,9 +20,10 @@ services:
       - GITHUB_REPO=${GITHUB_REPO:-}
       - GEMINI_API_KEY=${GEMINI_API_KEY:-}
       - OPENAI_API_KEY=${OPENAI_API_KEY:-}
-      # Local compose defaults to open access; set a passcode and remove ALLOW_INSECURE for locked hosts.
-      - MANUSCRIPT_ALLOW_INSECURE=${MANUSCRIPT_ALLOW_INSECURE:-1}
-      - MANUSCRIPT_ACCESS_PASSCODE=${MANUSCRIPT_ACCESS_PASSCODE}
+      # For open local access only: export MANUSCRIPT_ALLOW_INSECURE=1 before compose up.
+      # Published/public hosts must set MANUSCRIPT_ACCESS_PASSCODE and leave ALLOW_INSECURE unset.
+      - MANUSCRIPT_ALLOW_INSECURE=${MANUSCRIPT_ALLOW_INSECURE:-}
+      - MANUSCRIPT_ACCESS_PASSCODE=${MANUSCRIPT_ACCESS_PASSCODE:-}
       - MANUSCRIPT_SECRET_KEY=${MANUSCRIPT_SECRET_KEY:-}
     volumes:
       - ./manuscript_projects:/app/manuscript_projects

@@ -1,6 +1,70 @@
 # Manuskript-Editor – Worklog
 
-Stand: 27.11.2026, 19:55. Dieses Protokoll reicht, um in einem neuen Chat nahtlos weiterzuarbeiten.
+## Übergabe am 9. Dezember 2026
+
+Arbeitsbranch `editor-roadmap-and-tex-fixes` im Repository `MuluundTreviin1130/Editor-new`. Die Aufgaben und Abnahmekriterien stehen in [TODO.md](TODO.md). Der folgende Einstieg bezieht sich auf den Node-Editor dieses Branches.
+
+### Auf einem anderen Rechner einsteigen
+
+Für einen neuen Checkout
+
+~~~sh
+git clone --branch editor-roadmap-and-tex-fixes https://github.com/MuluundTreviin1130/Editor-new.git
+cd Editor-new
+git log -3 --oneline
+~~~
+
+Für einen vorhandenen sauberen Checkout
+
+~~~sh
+git fetch origin
+git switch editor-roadmap-and-tex-fixes
+git pull --ff-only
+~~~
+
+Node 22 oder neuer und Bun für die eingecheckte Sperrdatei verwenden. `bun install --frozen-lockfile` installiert die Projektabhängigkeiten. `npm start` startet den Editor. Die Konsole zeigt die Adresse an. Ein neues, leeres Testprojekt eignet sich für Schreib- und Importversuche. Die Vorgaben zur persönlichen Windows-/MiKTeX-Installation stehen im historischen Protokoll weiter unten.
+
+### Implementierte Arbeitsabläufe und Einstiegspunkte
+
+| Bereich | Einstieg in der App | Zuständiger Code |
+| --- | --- | --- |
+| Navigation und Projektleiste | Neun Reiter von Planen bis Einreichen. Prüfen, Feedback bearbeiten und Ansicht sind eigene Bereiche. | [Menü](manuscript_shell.mjs), [Gestaltung](manuscript_shell.css) |
+| Schreiben und Planen | Planen → Material ordnen / Projektprofil. Prüfen → Stil überarbeiten zeigt Original, Vorschlag und mögliche Bedeutungsänderungen. | [Planung](manuscript_planning.mjs), [Textvergleich](manuscript_meaning.mjs) |
+| Recherche und PDF-Lesen | Recherchieren → Literatur suchen / Leseliste. Lokale PDFs und private Anmerkungen liegen im jeweiligen Browser. | [Leseliste](manuscript_reading_list.mjs), [Suchdienste](server/services.js) |
+| Systematisches Review | Suchtreffer bzw. Leseliste übernehmen, Screening und Evidenz bearbeiten, PRISMA und Bibliometrie öffnen. | [Review](manuscript_review_data.mjs) |
+| Abbildungen | Einfügen → Graphical Abstract. Beschriften, verbinden und in Journalbreite exportieren oder ins Manuskript einsetzen. | [Grafikeditor](manuscript_graphics.mjs) |
+| Wissenschaftliche Prüfung | Prüfen → Qualität & Konsistenz. Prüfliste, Einleitungsabsätze, Methodik, Belege und Zahlen. | [Manuskriptprüfung](server/manuscript_qa.js) |
+| Eigene Vorlagen | Layout → Eigene Vorlagen. ZIP/TEX/CLS, DOCX/DOTX und PDF. Der Testdialog vergleicht Vorlage und Ausgabe. | [Importdialog](manuscript_layout_import.mjs), [Office/PDF](server/document_layouts.js), [LaTeX](server/templates.js) |
+
+### Work-Log
+
+| Stand | Änderungen und Prüfergebnisse |
+| --- | --- |
+| 0c0f951 | Aufgabenorientierte Navigation, Materialkarten, Projektprofile und Bedeutungsvergleich. Fehler beim lokalen Umschreiben und der Browserwahl für den PDF-Export korrigiert. |
+| a0d2040 | Recherche-Reiter, Datenbankherkunft, PDF-Lesewerkzeuge und Bibliografiewarnungen. Im Browser den Reiterwechsel mit erhaltenem Suchbegriff geprüft. |
+| 76673eb | Review, Evidenztabelle, PRISMA, Bibliometrie, Grafikeditor und Qualitätsprüfung ergänzt. 90 von 90 bestehenden Tests bestanden. Im Browser einen Treffer eingeschlossen, die PRISMA-Anzahl und die Länderkarte geprüft, eine Grafik als PDF exportiert und ins Manuskript eingesetzt. Geprüfte Breiten 1440 und 390 Pixel. Die Review-Browserprüfung verwendete einen festen Suchtreffer. |
+| Vorlagen und Übergabe, 9. Dezember | Unter TeX Live 2026 durchliefen 42 Katalogvorlagen dasselbe Testdokument, 15 weitere Läufe verwendeten die MES-Testkopie. Alle 57 Läufe erzeugten ein lesbares PDF. Die 42 Referenzläufe prüften Gleichung, Tabelleninhalt, eingebettetes Bild, Beschriftung sowie zwei Bibliografieeinträge. Der REVTeX-Modus für das Journal of Rheology lädt den Stil aipauth4-2. Der aktuelle Stand enthält zusätzlich den mehrformatigen Vorlagenimport. |
+
+Die [Ergebnisse je Vorlage](scripts/template-validation.json) enthalten Engine, Klasse, Bibliografiestil, Seitenzahl, geprüfte Inhalte und Warnungen. Zur Wiederholung mit nativen TeX-Engines, BibTeX bzw. Biber und Poppler
+
+~~~sh
+npm test
+node scripts/check-publisher-templates.mjs ../vorlagen-test editing-qa-review/main.tex
+node scripts/check-literature-search.mjs ../literatur-test.json
+~~~
+
+Für die browserbasierten PDF-Tests muss ein ausführbares Chromium vorhanden sein. Ein abweichender Installationspfad lässt sich über `CHROMIUM_PATH` setzen. Die TeX-Matrix schreibt PDFs und Logs in das angegebene Ausgabeverzeichnis. Die Live-Recherche verwendet öffentliche Literaturabfragen. Sie protokolliert Trefferposition und Status pro Dienst.
+
+### Wiedereinstieg und offene Abnahme
+
+1. Die vollständige Testsuite am aktuellen Vorlagenimport erneut ausführen. Für Word Abschnittswechsel, Kopf- und Fußzeilen, eine Abbildung und den Export mit zugeordneten Formatvorlagen prüfen. Für PDF Formularfelder und ein überlagertes Textfeld im gerenderten Vergleich prüfen. Ein LaTeX-Paket mit verschachtelter Hauptdatei und namensgleichen Assets in verschiedenen Unterordnern testen.
+2. Native Vorschau aus dem Katalog über die laufende App aufrufen und den PDF-Download prüfen. Das Repository enthält die Einzelergebnisse der separaten Kompilierung.
+3. Die drei Fachgebiete im Recherchebenchmark vergleichen. Im ersten Lauf standen zwei der drei bekannten Publikationen bei DOI-Suche auf Rang 1. Bei der dritten meldeten alle offenen Anbieter technische Fehler. Anbieterstatus und fachliche Treffergüte getrennt beurteilen.
+4. Eine authentifizierte Projektfreigabe mit zwei Konten und einen tatsächlich lizenzierten Volltextzugang unter einem Hochschulkonto prüfen. Details zu weiteren offenen Kriterien, Netzwerken und wissenschaftlicher Prüfung stehen in der TODO.
+5. Beim nächsten GitHub-Checkpoint diese Abnahme mit konkretem Ergebnis und gegebenenfalls dem noch offenen Fehler aktualisieren.
+
+## Historischer Arbeitsstand vom 27. November 2026
+
 
 ## Wo alles liegt
 

@@ -1,7 +1,7 @@
 FROM node:22-slim
 
 ARG INSTALL_TEXLIVE=true
-RUN apt-get update && apt-get install -y --no-install-recommends chromium poppler-utils && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends chromium poppler-utils libreoffice-writer && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
 

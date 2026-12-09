@@ -6,6 +6,7 @@
       "name": "manuskript-editor",
       "dependencies": {
         "@google/genai": "^3.6.1",
+        "@xmldom/xmldom": "0.8.15",
         "docx": "^9.16.2",
         "express": "^4.21.2",
         "harper.js": "2.4.0",

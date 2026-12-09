@@ -4,11 +4,13 @@ Die Liste hält Entscheidungen und offene Aufgaben für die Zusammenarbeit in Gi
 
 ## 1. Native PDF-Kompilierung
 
-- [ ] Alle im Editor angebotenen Vorlagen mit demselben Testmanuskript prüfen. Formel, Tabelle, Abbildung, Zitat und Literaturverzeichnis müssen im erzeugten PDF überprüfbar sein.
-- [ ] Zusätzlich ein realistisches Bestandsmanuskript und je eine typische Vorlage pro Verlag mit dessen vorgesehenem TeX-Engine prüfen. Automatisierte Ergebnisse sollen Vorlage, Engine, erste konkrete Fehlermeldung und den Status des PDF-Downloads zeigen.
+- [x] Alle im Editor angebotenen Vorlagen mit demselben Testmanuskript prüfen. Formel, Tabelle, Abbildung, Zitat und Literaturverzeichnis müssen im erzeugten PDF überprüfbar sein.
+- [x] Zusätzlich ein realistisches Bestandsmanuskript und je eine typische Vorlage pro Verlag mit dessen vorgesehenem TeX-Engine prüfen. Automatisierte Ergebnisse sollen Vorlage, Engine, erste konkrete Fehlermeldung und den Status des PDF-Downloads zeigen.
 - [ ] Fehlende TeX-Pakete und Schriftdateien in der Laufzeitumgebung reproduzierbar installieren. Bei importierten Vorlagen fehlende Dateien vor dem Build melden und den Import vervollständigen lassen.
 - [x] Für die ältere Society-of-Rheology-Vorlage den originalen Bibliografiestil `sornum4-2.bst` beschaffen oder die aktuelle offizielle Vorlage des Journal of Rheology prüfen. Erst nach einem Test mit Literaturverzeichnis als funktionsfähig markieren.
-- [ ] BibTeX-Fehler bei erfolgreicher PDF-Erzeugung im Editor anzeigen. Die Korrekturen für fehlende Herausgeber in Nature und optionale Felder in Wiley mit weiteren Literaturbeständen prüfen.
+- [x] BibTeX-Fehler bei erfolgreicher PDF-Erzeugung im Editor anzeigen. Die Korrekturen für fehlende Herausgeber in Nature und optionale Felder in Wiley mit weiteren Literaturbeständen prüfen.
+
+Prüflauf vom 9. Dezember 2026: 42 Katalogvorlagen mit derselben Testdatei und 15 zusätzliche Varianten mit dem MES-Manuskript. Ergebnisse pro Vorlage in [template-validation.json](scripts/template-validation.json).
 
 ### Importierte Vorlagen – Vorschlag
 

@@ -733,7 +733,10 @@ export function installShell(ctx){
           ['algorithms','MDPI: Algorithms'],
         ].map(([val,txt])=>el('option',{value:val,text:txt}))),
         button('Verlagsvorlagen',()=>dialogs.applyTemplate(),{title:'Alle wissenschaftlichen Verlagsvorlagen durchsuchen, übernehmen oder als neues Word-Dokument starten'}),
-        button('Vorlage importieren',()=>dialogs.importTemplate(),{title:'Eigene LaTeX-Vorlage einer Zeitschrift (.zip, .tex oder .cls) einlesen'}),
+        ribbonDropdown('Eigene Vorlagen ▾',[
+          {label:'Vorlage importieren',sub:'LaTeX, Word oder PDF',action:()=>dialogs.importTemplate()},
+          {label:'Word- und PDF-Vorlagen öffnen',action:()=>dialogs.savedLayouts()},
+        ],{id:'custom-layouts-dd',title:'Eigene Vorlagen importieren und verwenden'}),
         button('Zurücksetzen',()=>dialogs.resetTemplate(),{id:'template-reset',title:'Stand vor der Umstellung wiederherstellen',hidden:true})),
     ],
     Ansicht:[

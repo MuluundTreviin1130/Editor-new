@@ -1437,7 +1437,8 @@ export function applyTemplate(sourcePath, text, templateId) {
           copyTree(srcFull, path.join(rel, entry.name));
           continue;
         }
-        if (!/\.(cls|sty|bst|def|clo|cfg|fd|bbx|cbx|png|jpe?g|pdf|eps)$/i.test(entry.name)) continue;
+        if (!templateExtensions.has(path.extname(entry.name).toLowerCase())) continue;
+        if(entry.name==='main.tex'||entry.name==='references.bib'||path.join(rel,entry.name)===tpl.starterTexFile)continue;
         const destRel = rel ? path.join(rel, entry.name) : entry.name;
         const destFull = path.join(targetDir, destRel);
         fs.mkdirSync(path.dirname(destFull), { recursive: true });
@@ -1568,123 +1569,59 @@ function buildStarterTexFromTemplate(tpl, title) {
   ].filter((line, idx, arr) => !(line === '' && arr[idx - 1] === '')).join('\n');
 }
 
-export async function importTemplateBundle(sourcePath, { filename, base64, publisher = 'Importierte Vorlagen', sourceRepo = '' }) {
-  const cleanName = String(filename || '').trim();
-  const ext = path.extname(cleanName).toLowerCase();
-  if (!['.zip', '.cls', '.tex'].includes(ext)) {
-    throw new Error('Bitte eine echte LaTeX-Vorlage (.zip, .cls oder .tex) auswählen.');
-  }
-  const buf = Buffer.from(String(base64 || '').replace(/^data:[^;]+;base64,/, ''), 'base64');
-  if (!buf.length || buf.length > 25 * 1024 * 1024) {
-    throw new Error('Vorlagendatei ungültig oder größer als 25 MB.');
-  }
-
-  const baseTitle = path.basename(cleanName, ext);
-  const id = sanitizeSlug(baseTitle, 'custom-tpl');
-  const tplDir = assertPathWithin(globalTemplatesDir(), path.join(globalTemplatesDir(), id));
-  fs.mkdirSync(tplDir, { recursive: true });
-
-  let fileCount = 0;
-  let docclassName = id;
-  let docclassLine = '';
-  let bibstyle = '';
-  let starterTexFile = '';
-  const inspectedTexts = [];
-  const allowedExts = new Set(['.cls', '.sty', '.bst', '.def', '.clo', '.cfg', '.fd', '.bbx', '.cbx', '.tex', '.bib', '.png', '.jpg', '.jpeg', '.pdf', '.eps']);
-
-  const inspectTex = (texStr, fileName) => {
-    inspectedTexts.push(texStr.slice(0, 40000));
-    const dm = /\\documentclass(?:\[[^\]]*\])?\s*\{([^{}]+)\}/.exec(texStr);
-    if (dm) {
-      // Prefer a starter .tex file that has \begin{document} over auxiliary snippets
-      if (!docclassLine || /\\begin\{document\}/.test(texStr)) {
-        docclassLine = dm[0];
-        docclassName = dm[1].trim();
-      }
-      if (!starterTexFile && /\\begin\{document\}/.test(texStr)) {
-        starterTexFile = fileName;
-      }
+const templateExtensions=new Set('cls sty bst def clo cfg fd bbx cbx tex bib png jpg jpeg pdf eps svg otf ttf woff tfm enc map pf bbl rtx'.split(' ').map(e=>'.'+e));
+export async function importTemplateBundle(sourcePath,{filename,base64,publisher='Importierte Vorlagen',sourceRepo='',mainFile='',engine=''}){
+  const name=path.basename(String(filename||'')),ext=path.extname(name).toLowerCase();
+  if(!['.zip','.tex','.cls'].includes(ext))throw Error('Eine ZIP-, TEX- oder CLS-Datei auswählen.');
+  const bytes=Buffer.from(String(base64||'').replace(/^data:[^;]+;base64,/,''),'base64');
+  if(!bytes.length||bytes.length>25*1024*1024)throw Error('Vorlagenpakete dürfen bis zu 25 MB groß sein.');
+  const files=new Map();
+  if(ext==='.zip'){
+    const zip=await JSZip.loadAsync(bytes);
+    let total=0;const items=Object.values(zip.files).filter(e=>!e.dir);
+    if(items.length>2200)throw Error('Das Paket enthält zu viele Dateien.');
+    for(const entry of items){
+      const rel=entry.name,original=entry.unsafeOriginalName||rel;
+      if(rel!==original || rel.includes('\\') || path.isAbsolute(rel) || rel.split('/').some(v=>!v||v.startsWith('.')||v==='__MACOSX'))continue;
+      if(!templateExtensions.has(path.extname(rel).toLowerCase()))continue;
+      total+=entry._data?.uncompressedSize||0;if(total>90*1024*1024)throw Error('Entpackte Vorlage ist größer als 90 MB.');
+      files.set(rel,await entry.async('nodebuffer'));
     }
-    const bm = /\\bibliographystyle\s*\{([^{}]+)\}/.exec(texStr);
-    if (bm && !bibstyle) bibstyle = bm[1].trim();
-  };
-
-  if (ext === '.zip') {
-    const zip = await JSZip.loadAsync(buf);
-    for (const [entryName, entry] of Object.entries(zip.files)) {
-      if (entry.dir) continue;
-      const cleanEntry = entryName.replace(/\\/g, '/').replace(/^\/+/, '');
-      if (!cleanEntry || cleanEntry.includes('..') || cleanEntry.startsWith('__MACOSX/')) continue;
-      const entryExt = path.extname(cleanEntry).toLowerCase();
-      if (!allowedExts.has(entryExt)) continue;
-      const safeFileName = path.basename(cleanEntry);
-      if (!safeFileName || safeFileName.startsWith('.')) continue;
-      const dest = assertPathWithin(tplDir, path.join(tplDir, safeFileName));
-      const content = await entry.async('nodebuffer');
-      fs.writeFileSync(dest, content);
-      fileCount++;
-      if (entryExt === '.cls') {
-        docclassName = path.basename(safeFileName, '.cls');
-        if (!docclassLine) docclassLine = `\\documentclass{${docclassName}}`;
-        inspectedTexts.push(content.toString('utf8').slice(0, 40000));
-      } else if (entryExt === '.sty') {
-        inspectedTexts.push(content.toString('utf8').slice(0, 20000));
-      } else if (entryExt === '.tex') {
-        inspectTex(content.toString('utf8'), safeFileName);
-      } else if (entryExt === '.bst' && !bibstyle) {
-        bibstyle = path.basename(safeFileName, '.bst');
-      }
-    }
-    if (!fileCount) {
-      throw new Error('Im ZIP-Archiv wurden keine LaTeX-Dateien (.tex, .cls, .sty, .bst) gefunden.');
-    }
-  } else {
-    const safeFileName = path.basename(cleanName);
-    const dest = assertPathWithin(tplDir, path.join(tplDir, safeFileName));
-    fs.writeFileSync(dest, buf);
-    fileCount = 1;
-    if (ext === '.tex') {
-      inspectTex(buf.toString('utf8'), safeFileName);
-    } else {
-      docclassName = path.basename(safeFileName, '.cls');
-      docclassLine = `\\documentclass{${docclassName}}`;
-      inspectedTexts.push(buf.toString('utf8').slice(0, 40000));
+  }else files.set(name,bytes);
+  const names=[...files.keys()];
+  const mains=names.filter(n=>n.endsWith('.tex')&&/\\documentclass(?:\[.*?\])?\s*\{/.test(files.get(n).toString('utf8')));
+  if(mainFile&&!mains.includes(mainFile))throw Error('Diese Hauptdatei ist nicht im Paket enthalten.');
+  const main=mainFile||mains.find(n=>/(?:^|\/)(?:main|template)\.tex$/i.test(n))||mains[0]||'';
+  const cls=names.find(n=>n.endsWith('.cls'));if(!main&&!cls)throw Error('Im Paket fehlt eine Hauptdatei oder LaTeX-Klasse.');
+  const src=main?files.get(main).toString('utf8'):'',dm=src.match(/\\documentclass(?:\[[^\]]*\])?\s*\{([^}]+)\}/);
+  const className=dm?.[1]||path.parse(cls).name,docclass=dm?.[0]||'\\documentclass{'+className+'}';
+  const detected=src.match(/%\s*!\s*TeX\s+(?:TS-)?program\s*=\s*(xelatex|lualatex|pdflatex)/i)?.[1]?.toLowerCase()||(/\\usepackage(?:\[[^\]]*\])?\{(?:fontspec|unicode-math)\}/.test(src)?'xelatex':'pdflatex');
+  if(engine&&!['pdflatex','xelatex','lualatex'].includes(engine))throw Error('Unbekannte TeX-Engine.');
+  const nativeCompiler=engine||detected,baseTitle=path.parse(name).name;
+  const id=sanitizeSlug(baseTitle,'vorlage')+'-'+crypto.createHash('sha256').update(bytes).update('\0'+main+'\0'+nativeCompiler).digest('hex').slice(0,12);
+  const root=customTemplatesDir(sourcePath),dir=path.join(root,id);
+  const inspected=names.filter(n=>/\.(tex|cls|sty)$/i.test(n)).map(n=>files.get(n).toString('utf8').slice(0,40000));
+  const layoutProfile=extractTemplateLayoutProfile(inspected,docclass,className);
+  const bibstyle=src.match(/\\bibliographystyle\{([^}]+)\}/)?.[1]||path.parse(names.find(n=>n.endsWith('.bst'))||'').name||'';
+  const meta={id,label:baseTitle+' ('+className+')',publisher:sourceRepo?'GitHub ('+sourceRepo+')':publisher,sourceRepo,docclass,docclassName:className,bibstyle,nativeCompiler,columns:layoutProfile.columns||detectDocumentColumns(docclass),origin:'imported',installed:true,hasStarterDoc:!!main,starterTexFile:main,layoutProfile,filesCount:names.length,assets:names,mainFiles:mains,missing:[]};
+  if(main){
+    const base=path.posix.dirname(main);
+    for(const m of src.replace(/(?<!\\)%[^\n]*/g,'').matchAll(/\\(input|include|includegraphics)(?:\[[^\]]*\])?\{([^{}\\]+)\}/g)){
+      const part=m[2],relative=path.posix.normalize(path.posix.join(base,part));
+      const suffix=path.extname(part)?['']:m[1]==='includegraphics'?['.pdf','.png','.jpg','.jpeg','.eps']:['.tex'];
+      if(!suffix.some(x=>names.includes(relative+x)||names.includes(part+x)))meta.missing.push(relative);
     }
   }
-
-  if (!docclassLine) docclassLine = `\\documentclass{${docclassName}}`;
-  const layoutProfile = extractTemplateLayoutProfile(inspectedTexts, docclassLine, docclassName);
-
-  const meta = {
-    id,
-    publisher: sourceRepo ? `GitHub (${sourceRepo})` : publisher,
-    label: `${baseTitle} (${docclassName})`,
-    docclass: docclassLine,
-    docclassName,
-    bibstyle,
-    columns: layoutProfile.columns || detectDocumentColumns(docclassLine),
-    installed: true,
-    origin: 'imported',
-    sourceRepo,
-    hasStarterDoc: Boolean(starterTexFile),
-    starterTexFile,
-    layoutProfile,
-    missing: [],
-    filesDir: tplDir,
-    filesCount: fileCount,
-  };
-  fs.writeFileSync(path.join(tplDir, 'template.json'), JSON.stringify(meta, null, 2), 'utf8');
-  customTemplates.set(id, meta);
-  return {
-    ok: true,
-    id,
-    label: meta.label,
-    docclass: meta.docclass,
-    columns: meta.columns,
-    files: fileCount,
-    hasStarterDoc: meta.hasStarterDoc,
-    layoutProfile,
-  };
+  fs.mkdirSync(root,{recursive:true});
+  if(!fs.existsSync(dir)){
+    const tmp=fs.mkdtempSync(path.join(root,'.import-'));
+    try{
+      for(const [rel,content] of files){const dest=assertPathWithin(tmp,path.join(tmp,rel));fs.mkdirSync(path.dirname(dest),{recursive:true});fs.writeFileSync(dest,content);}
+      fs.writeFileSync(path.join(tmp,'template.json'),JSON.stringify(meta,null,2));
+      try{fs.renameSync(tmp,dir);}catch(e){if(!fs.existsSync(dir))throw e;}
+    }finally{fs.rmSync(tmp,{recursive:true,force:true});}
+  }
+  return {...meta,ok:true,files:names.length,filesDir:dir};
 }
 
 export function createProjectFromTemplate(sourcePath, templateId, title = '') {
@@ -1698,24 +1635,10 @@ export function createProjectFromTemplate(sourcePath, templateId, title = '') {
   const filesDir = assertPathWithin(PROJECTS_ROOT, path.join(PROJECTS_ROOT, `tpl-${slug}-${suffix}`, 'files'));
   fs.mkdirSync(filesDir, { recursive: true });
 
-  if (tpl.filesDir && fs.existsSync(tpl.filesDir)) {
-    for (const file of fs.readdirSync(tpl.filesDir)) {
-      if (file === 'template.json') continue;
-      const srcFile = path.join(tpl.filesDir, file);
-      if (!fs.statSync(srcFile).isFile()) continue;
-      fs.copyFileSync(srcFile, path.join(filesDir, file));
-    }
-  }
-
-  const mainTexPath = path.join(filesDir, 'main.tex');
-  if (tpl.starterTexFile && fs.existsSync(path.join(filesDir, tpl.starterTexFile))) {
-    if (tpl.starterTexFile !== 'main.tex') {
-      fs.copyFileSync(path.join(filesDir, tpl.starterTexFile), mainTexPath);
-    }
-  } else {
-    const starter = buildStarterTexFromTemplate(tpl, cleanTitle);
-    fs.writeFileSync(mainTexPath, starter, 'utf8');
-  }
+  const starter=tpl.starterTexFile||'';
+  if(tpl.filesDir&&fs.existsSync(tpl.filesDir))fs.cpSync(tpl.filesDir,filesDir,{recursive:true,filter:f=>path.basename(f)!=='template.json'});
+  const mainTexPath=starter && fs.existsSync(path.join(filesDir,starter)) ? path.join(filesDir,starter) : path.join(filesDir,'main.tex');
+  if(!fs.existsSync(mainTexPath))fs.writeFileSync(mainTexPath,buildStarterTexFromTemplate(tpl,cleanTitle),'utf8');
   if (!fs.existsSync(path.join(filesDir, 'references.bib'))) {
     fs.writeFileSync(path.join(filesDir, 'references.bib'), '', 'utf8');
   }

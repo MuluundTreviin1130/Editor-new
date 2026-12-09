@@ -1,3 +1,7 @@
+import os from 'node:os';
+import {createTemplateFixture} from './server/template_fixture.js';
+import {compileNativeTemplatePdf as compileTestPdf} from './server/native_latex.js';
+import {registerDocumentLayouts,applySelectedWordLayout} from './server/document_layouts.js';
 import {relatedPublications} from './server/services.js';
 import { registerResearchGraphics } from './server/research_graphics.js';
 import { registerWorkspace } from './server/project_workspace.js';
@@ -283,6 +287,7 @@ const WRITING_FILES = {
   'word_tools.mjs': path.join(ROOT, 'manuscript_word_tools.mjs'),
   'comments.mjs': path.join(ROOT, 'manuscript_comments.mjs'),
   'references.mjs': path.join(ROOT, 'manuscript_references.mjs'),
+  'layout_import.mjs': path.join(ROOT,'manuscript_layout_import.mjs'),
   'graphics.mjs': path.join(ROOT,'manuscript_graphics.mjs'),
   'review_data.mjs': path.join(ROOT,'manuscript_review_data.mjs'),
   'planning.mjs': path.join(ROOT,'manuscript_planning.mjs'),
@@ -333,6 +338,7 @@ const app = express();
 app.use(express.json({ limit: '35mb' }));
 registerWorkspace(app);
 registerResearchGraphics(app);
+registerDocumentLayouts(app);
 
 // Health check for Docker / reverse proxies
 app.get('/health', (_req, res) => {
@@ -385,6 +391,7 @@ function getUiAssetVersion() {
     'manuscript_shell.css',
     'manuscript_shell.mjs',
     'manuscript_reading_list.mjs',
+    'manuscript_planning.mjs','manuscript_meaning.mjs','manuscript_graphics.mjs','manuscript_review_data.mjs','manuscript_layout_import.mjs','manuscript_shell_dialogs.mjs',
     'manuscript_references.mjs',
     'manuscript_shared.mjs',
     'manuscript_workspace.mjs',
@@ -528,7 +535,7 @@ app.post('/project/export-zip', async (req, res) => {
 app.get('/project/export-docx', async (req, res) => {
   try {
     const sourcePath = getProjectForRequest(req);
-    const buf = await exportLatexToDocxBuffer(sourcePath, readSourceText(sourcePath));
+    const buf = await applySelectedWordLayout(sourcePath,await exportLatexToDocxBuffer(sourcePath, readSourceText(sourcePath)));
     const filename = `${sanitizeSlug(getProjectName(sourcePath), 'manuskript')}.docx`;
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
     res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
@@ -542,7 +549,7 @@ app.post('/project/export-docx', async (req, res) => {
   try {
     const sourcePath = getProjectForRequest(req);
     const text = typeof req.body?.text === 'string' ? req.body.text : readSourceText(sourcePath);
-    const buf = await exportLatexToDocxBuffer(sourcePath, text);
+    const buf = await applySelectedWordLayout(sourcePath,await exportLatexToDocxBuffer(sourcePath, text));
     const filename = `${sanitizeSlug(getProjectName(sourcePath), 'manuskript')}.docx`;
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
     res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
@@ -781,6 +788,24 @@ app.post('/project/figure-remove', requireAuthIfEnabled, (req, res) => {
 app.post('/project/refresh-bibliography', (req, res) => {
   const sourcePath = getProjectForRequest(req);
   res.json({ ok: true, citation_keys: citationKeys(sourcePath) });
+});
+
+app.post('/project/template-test',requireAuthIfEnabled,async(req,res)=>{
+  let root;
+  try{
+    const template=findTemplateById(getProjectForRequest(req),String(req.body.template||''));
+    if(!template)return res.status(404).json({message:'Vorlage nicht gefunden.'});
+    root=fs.mkdtempSync(path.join(os.tmpdir(),'template-test-'));
+    const fixtureDir=path.join(root,'fixture'),buildDir=path.join(root,'build');
+    fs.mkdirSync(fixtureDir);fs.mkdirSync(buildDir);
+    const {source,text}=await createTemplateFixture(fixtureDir);
+    const result=await compileTestPdf({sourcePath:source,sourceText:text,template,outPdfPath:path.join(buildDir,'proof.pdf')});
+    if(!result.ok)return res.status(422).json({message:result.errorSummary,missing:result.missingFiles||[]});
+    const bytes=fs.readFileSync(result.pdfPath);
+    const {PDFDocument}=await import('pdf-lib');const pdf=await PDFDocument.load(bytes);
+    res.json({engine:result.engine,loadedClass:result.loadedClassPath,bibliography:result.loadedBstPath,pages:pdf.getPageCount(),warnings:result.bibliographyWarnings,pdf:bytes.toString('base64')});
+  }catch(error){res.status(422).json({message:error.message});}
+  finally{if(root)fs.rmSync(root,{recursive:true,force:true});}
 });
 
 app.post('/project/template-preview', async (req, res) => {
@@ -1726,6 +1751,7 @@ app.post('/svc/template-import', requireAuthIfEnabled, async (req, res) => {
     const result = await importTemplateBundle(sourcePath, {
       filename: req.body?.filename,
       base64: req.body?.base64,
+      mainFile:req.body?.mainFile||'',engine:req.body?.engine||'',
     });
     res.json(result);
   } catch (error) {

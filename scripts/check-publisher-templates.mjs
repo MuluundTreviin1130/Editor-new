@@ -1,3 +1,4 @@
+import {createTemplateFixture} from '../server/template_fixture.js';
 // Run from the repository root. Results and build logs stay in the chosen directory.
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -10,20 +11,7 @@ if (!output) throw new Error('Usage: node scripts/check-publisher-templates.mjs 
 const dest = path.resolve(output);
 const fixture = path.join(dest, 'fixture');
 await fs.mkdir(fixture, { recursive: true });
-const bib = '@inproceedings{probe, author={Ada Probe}, title={Benchmark proceedings}, booktitle={Example Conference}, year={2020}}\n@misc{archive,author={Alex Archive},title={Benchmark archive},year={2021}}';
-const text = String.raw`\documentclass{article}
-\usepackage{graphicx}
-\title{Template validation}\author{Ada Probe}
-\begin{document}\maketitle
-\begin{abstract}Validation of a common manuscript across output formats.\end{abstract}
-\section{Results}Prior work \cite{probe,archive}. Equation \ref{eq:probe}, Table \ref{tab:probe} and Figure \ref{fig:probe} describe the calibration.
-\begin{equation}x=42\label{eq:probe}\end{equation}
-\begin{table}[htbp]\centering\caption{Calibration measurements}\label{tab:probe}\begin{tabular}{lc}Sample&Value\\Alpha&42\end{tabular}\end{table}
-\begin{figure}[htbp]\centering\fbox{\rule{0pt}{8mm}\rule{15mm}{1pt}}\caption{Calibration diagram}\label{fig:probe}\end{figure}
-\bibliographystyle{plain}\bibliography{references}\end{document}`;
-const source = path.join(fixture, 'main.tex');
-await fs.writeFile(source, text);
-await fs.writeFile(path.join(fixture, 'references.bib'), bib);
+const {source}=await createTemplateFixture(fixture);
 const inputs = [{ name: 'fixture', file: source, templates: TEMPLATES.filter(t=>t.origin!=='imported') }];
 if (process.argv[3]) {
   const publishers = new Set();
@@ -44,15 +32,16 @@ async function worker() {
     try {
       const result = await compileNativeTemplatePdf({ sourcePath: input.file, sourceText: await fs.readFile(input.file, 'utf8'), template, outPdfPath: pdf });
       const words = result.ok ? execFileSync('pdftotext', ['-layout', pdf, '-'], { encoding: 'utf8' }) : '';
+      const images=result.ok && input.name==='fixture'?execFileSync('pdfimages',['-list',pdf],{encoding:'utf8'}):'';
       const normalized = words.normalize('NFKC').toLowerCase().replace(/\s+/g,' ');
       const bbl=await fs.readFile(path.join(dir,'preview.bbl'),'utf8').catch(()=>'');
       const referenceKeys=['probe','archive'].every(key=>bbl.includes('{'+key+'}'));
       const contents = input.name === 'fixture' ? {
         equation: /x\s*=\s*42/.test(normalized), table: normalized.includes('alpha'),
-        figureCaption: normalized.includes('calibration diagram'), references: referenceKeys && /probe/i.test(words) && /archive/i.test(words),
+        image: /\bimage\s+37\s+19\b/.test(images), figureCaption: normalized.includes('calibration diagram'), references: referenceKeys && /probe/i.test(words) && /archive/i.test(words),
         resolvedCitations: !/\[\s*\?|\?\?/.test(normalized),
       } : { renderedText: words.trim().length > 100 };
-      results.push({ input: input.name, template: template.id, engine: result.engine, pdf: Boolean(result.ok && words), contents, loadedClass: result.loadedClassPath, bibliographyStyle: result.loadedBstPath, warnings: result.bibliographyWarnings || [], error: result.errorSummary });
+      results.push({ input: input.name, template: template.id, engine: result.engine, pages: result.ok ? Number(execFileSync('pdfinfo',[pdf],{encoding:'utf8'}).match(/^Pages:\s*(\d+)/m)?.[1]) : 0, pdf: Boolean(result.ok && words), contents, loadedClass: result.loadedClassPath, bibliographyStyle: result.loadedBstPath, warnings: result.bibliographyWarnings || [], error: result.errorSummary });
     } catch (error) {
       results.push({ input: input.name, template: template.id, pdf: false, error: error.message });
     }

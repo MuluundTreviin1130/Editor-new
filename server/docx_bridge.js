@@ -36,6 +36,7 @@ function runsToTextRuns(runs = []) {
           underline: isUnderline ? {} : undefined,
           font: isCode ? 'Courier New' : undefined,
           color: isCitation ? '16665B' : undefined,
+          style: isCitation ? 'ManuscriptCitation' : undefined,
         })
       );
     } else {
@@ -173,6 +174,7 @@ export async function exportLatexToDocxBuffer(sourcePath, latexText) {
         if (capMatch?.[1]) {
           children.push(
             new Paragraph({
+              style: 'Caption',
               spacing: { after: 160 },
               children: [new TextRun({ text: capMatch[1].replace(/[{}]/g, ''), italics: true, size: 20 })],
             })
@@ -186,6 +188,7 @@ export async function exportLatexToDocxBuffer(sourcePath, latexText) {
         if (capMatch?.[1]) {
           children.push(
             new Paragraph({
+              style: 'Caption',
               spacing: { before: 140, after: 60 },
               children: [new TextRun({ text: decodeEntities(capMatch[1]), bold: true, size: 20 })],
             })
@@ -255,6 +258,7 @@ export async function exportLatexToDocxBuffer(sourcePath, latexText) {
   }
 
   const doc = new Document({
+    styles:{characterStyles:[{id:'ManuscriptCitation',name:'Manuskriptzitat',basedOn:'DefaultParagraphFont'}]},
     sections: [{ properties: {}, children }],
   });
   return Packer.toBuffer(doc);

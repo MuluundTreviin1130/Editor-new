@@ -1899,7 +1899,8 @@ export async function compileNativeTemplatePdf({
   }
   const listings = template?.id === 'wiley-njd-v5' ? kpseFind('listings.sty') : '';
   const preferredPackageDirs = listings ? [path.dirname(listings)] : [];
-  const searchPaths = [buildDir, ...preferredPackageDirs, ...(assetInfo?.packageDirs || []), path.dirname(sourcePath), ''].join(path.delimiter);
+  const importedSearch=template?.origin==='imported' && template.filesDir ? [path.dirname(path.join(template.filesDir,template.starterTexFile||'')),template.filesDir+'//'] : [];
+  const searchPaths = [buildDir, ...importedSearch, ...preferredPackageDirs, ...(assetInfo?.packageDirs || []), path.dirname(sourcePath), ''].join(path.delimiter);
   const env = {
     ...process.env,
     TEXINPUTS: `${searchPaths}${process.env.TEXINPUTS ? `${path.delimiter}${process.env.TEXINPUTS}` : ''}`,

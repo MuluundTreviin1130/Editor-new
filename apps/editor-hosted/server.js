@@ -455,7 +455,7 @@ app.get('/writing/:file', (req, res) => {
 });
 
 // Projects & source
-app.get('/projects', (req, res) => {
+app.get('/projects', requireAuthIfEnabled, (req, res) => {
   const current = getProjectForRequest(req);
   res.json(listProjects(current));
 });
@@ -534,7 +534,7 @@ app.post('/project/file', requireAuthIfEnabled, (req, res) => {
   }
 });
 
-app.get('/project/export-zip', async (req, res) => {
+app.get('/project/export-zip', requireAuthIfEnabled, async (req, res) => {
   try {
     const sourcePath = getProjectForRequest(req);
     const { filename, buffer } = await exportProjectZip(sourcePath);
@@ -546,7 +546,7 @@ app.get('/project/export-zip', async (req, res) => {
   }
 });
 
-app.post('/project/export-zip', async (req, res) => {
+app.post('/project/export-zip', requireAuthIfEnabled, async (req, res) => {
   try {
     const sourcePath = getProjectForRequest(req);
     const { filename, buffer } = await exportProjectZip(sourcePath, req.body?.text);
@@ -558,7 +558,7 @@ app.post('/project/export-zip', async (req, res) => {
   }
 });
 
-app.get('/project/export-docx', async (req, res) => {
+app.get('/project/export-docx', requireAuthIfEnabled, async (req, res) => {
   try {
     const sourcePath = getProjectForRequest(req);
     const buf = await applySelectedWordLayout(sourcePath,await exportLatexToDocxBuffer(sourcePath, readSourceText(sourcePath)));
@@ -571,7 +571,7 @@ app.get('/project/export-docx', async (req, res) => {
   }
 });
 
-app.post('/project/export-docx', async (req, res) => {
+app.post('/project/export-docx', requireAuthIfEnabled, async (req, res) => {
   try {
     const sourcePath = getProjectForRequest(req);
     const text = typeof req.body?.text === 'string' ? req.body.text : readSourceText(sourcePath);
@@ -654,17 +654,17 @@ app.post('/update', requireAuthIfEnabled, async (req, res) => {
   }
 });
 
-app.get('/status', (req, res) => {
+app.get('/status', requireAuthIfEnabled, (req, res) => {
   const sourcePath = getProjectForRequest(req);
   res.json(getBuildStatus(sourcePath));
 });
 
-app.get('/build-log', (req, res) => {
+app.get('/build-log', requireAuthIfEnabled, (req, res) => {
   const sourcePath = getProjectForRequest(req);
   res.json({ log: getBuildStatus(sourcePath).log });
 });
 
-app.get('/preview.pdf', async (req, res) => {
+app.get('/preview.pdf', requireAuthIfEnabled, async (req, res) => {
   try {
     const sourcePath = getProjectForRequest(req);
     const template = typeof req.query?.template === 'string' ? req.query.template.trim() : '';
@@ -694,12 +694,12 @@ app.get('/preview.pdf', async (req, res) => {
   }
 });
 
-app.get('/inverse', (_req, res) => {
+app.get('/inverse', requireAuthIfEnabled, (_req, res) => {
   res.json({ ok: false, message: 'SyncTeX ist ohne lokalen TeX-Compiler nicht verfügbar.' });
 });
 
 // Word-mode projection & zero-leak PDF live preview HTML
-app.post('/project/layout', (req, res) => {
+app.post('/project/layout', requireAuthIfEnabled, (req, res) => {
   try {
     const sourcePath = getProjectForRequest(req);
     const text = typeof req.body?.text === 'string' ? req.body.text : readSourceText(sourcePath);
@@ -713,7 +713,7 @@ app.post('/project/layout', (req, res) => {
   }
 });
 
-app.post('/project/preview-html', (req, res) => {
+app.post('/project/preview-html', requireAuthIfEnabled, (req, res) => {
   try {
     const sourcePath = getProjectForRequest(req);
     const text = typeof req.body?.text === 'string' ? req.body.text : readSourceText(sourcePath);
@@ -758,7 +758,7 @@ app.post('/project/preview-html', (req, res) => {
   }
 });
 
-app.post('/project/accessible-html', (req, res) => {
+app.post('/project/accessible-html', requireAuthIfEnabled, (req, res) => {
   try {
     const sourcePath = getProjectForRequest(req);
     const text = typeof req.body?.text === 'string' ? req.body.text : readSourceText(sourcePath);
@@ -781,12 +781,12 @@ app.post('/project/paragraph-styles', requireAuthIfEnabled, (req, res) => {
   res.json({ ok: true, styles });
 });
 
-app.get('/project/figures', (req, res) => {
+app.get('/project/figures', requireAuthIfEnabled, (req, res) => {
   const sourcePath = getProjectForRequest(req);
   res.json(listProjectFigures(sourcePath));
 });
 
-app.get('/project/image', (req, res) => {
+app.get('/project/image', requireAuthIfEnabled, (req, res) => {
   const sourcePath = getProjectForRequest(req);
   const file = resolveFigureFile(sourcePath, req.query?.name);
   if (!file) return res.status(404).json({ message: 'Abbildung nicht gefunden.' });
@@ -811,7 +811,7 @@ app.post('/project/figure-remove', requireAuthIfEnabled, (req, res) => {
   }
 });
 
-app.post('/project/refresh-bibliography', (req, res) => {
+app.post('/project/refresh-bibliography', requireAuthIfEnabled, (req, res) => {
   const sourcePath = getProjectForRequest(req);
   res.json({ ok: true, citation_keys: citationKeys(sourcePath) });
 });
@@ -834,7 +834,7 @@ app.post('/project/template-test',requireAuthIfEnabled,async(req,res)=>{
   finally{if(root)fs.rmSync(root,{recursive:true,force:true});}
 });
 
-app.post('/project/template-preview', async (req, res) => {
+app.post('/project/template-preview', requireAuthIfEnabled, async (req, res) => {
   try {
     const sourcePath = getProjectForRequest(req);
     const text = typeof req.body?.text === 'string' ? req.body.text : readSourceText(sourcePath);
@@ -946,7 +946,7 @@ app.post('/project/template-preview', async (req, res) => {
   }
 });
 
-app.get('/project/template-status', (req, res) => {
+app.get('/project/template-status', requireAuthIfEnabled, (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   const token = String(req.query?.v || '').trim();
   const entry = getTemplatePreview(token);
@@ -999,7 +999,7 @@ app.get('/project/template-status', (req, res) => {
   });
 });
 
-app.get('/project/template.pdf', (req, res) => {
+app.get('/project/template.pdf', requireAuthIfEnabled, (req, res) => {
   const token = String(req.query?.v || '').trim();
   const entry = getTemplatePreview(token);
   const sourcePath = getProjectForRequest(req);
@@ -1023,7 +1023,7 @@ app.get('/project/template.pdf', (req, res) => {
   return res.sendFile(entry.pdfPath);
 });
 
-app.get('/project/template-log', (req, res) => {
+app.get('/project/template-log', requireAuthIfEnabled, (req, res) => {
   const token = String(req.query?.v || '').trim();
   const entry = getTemplatePreview(token);
   if (!entry) return res.status(404).json({ ok: false, message: 'Kein Kompilierprotokoll gefunden.' });
@@ -1048,28 +1048,28 @@ app.get('/templates/mdpi-journals', (_req, res) => {
   res.json({ ok: true, popular: popular.filter((id) => map.has(id)), journals: items });
 });
 
-app.post('/project/export', (_req, res) => {
+app.post('/project/export', requireAuthIfEnabled, (_req, res) => {
   res.status(503).json({
     message: 'Lokaler Ordner-Export erfordert Desktop-Zugriff. Nutze „Als ZIP herunterladen“ oder „Als Word (.docx) herunterladen“.',
   });
 });
 
-app.post('/project/word', (_req, res) => {
+app.post('/project/word', requireAuthIfEnabled, (_req, res) => {
   res.status(503).json({
     message: 'Microsoft Word ist nur lokal unter Windows verfügbar. Nutze den Browser-Tab „Word“ oder lade das Manuskript als .docx herunter.',
   });
 });
 
-app.post('/project/import', (_req, res) => {
+app.post('/project/import', requireAuthIfEnabled, (_req, res) => {
   res.json({ ok: true, imported: false });
 });
 
-app.post('/project/native-preview', (_req, res) => {
+app.post('/project/native-preview', requireAuthIfEnabled, (_req, res) => {
   res.status(503).json({ message: 'Desktop-Word-Vorschau ist hier nicht verfügbar.' });
 });
 
 // References & Citations & DOI & Zotero Web
-app.get('/references', (req, res) => {
+app.get('/references', requireAuthIfEnabled, (req, res) => {
   const sourcePath = getProjectForRequest(req);
   const rawCite = req.query?.cite;
   const filterKeys = Array.isArray(rawCite)
@@ -1119,7 +1119,7 @@ app.post('/references/bibtex', requireAuthIfEnabled, (req, res) => {
   }
 });
 
-app.get('/references/attachments', (req, res) => {
+app.get('/references/attachments', requireAuthIfEnabled, (req, res) => {
   const sourcePath = getProjectForRequest(req);
   const key = String(req.query?.key || '').trim();
   const refs = listReferences(sourcePath);
@@ -1130,7 +1130,7 @@ app.get('/references/attachments', (req, res) => {
   return res.json([]);
 });
 
-app.get('/references/pdf', (req, res) => {
+app.get('/references/pdf', requireAuthIfEnabled, (req, res) => {
   const sourcePath = getProjectForRequest(req);
   const citeOrKey = String(req.query?.cite || req.query?.key || '').trim();
   const pdf = findLocalReferencePdf(sourcePath, citeOrKey);
@@ -1141,18 +1141,18 @@ app.get('/references/pdf', (req, res) => {
   return res.sendFile(pdf);
 });
 
-app.post('/references/import', (_req, res) => {
+app.post('/references/import', requireAuthIfEnabled, (_req, res) => {
   res.status(503).json({
     message: 'Zotero-Desktop (127.0.0.1:23119) läuft hier nicht. Nutze stattdessen den DOI-Import oder die Zotero Web API.',
   });
 });
 
-app.get('/citations', async (req, res) => {
+app.get('/citations', requireAuthIfEnabled, async (req, res) => {
   const sourcePath = getProjectForRequest(req);
   res.json(await searchCitations(sourcePath, req.query?.q));
 });
 
-app.get('/zotero', async (req, res) => {
+app.get('/zotero', requireAuthIfEnabled, async (req, res) => {
   const sourcePath = getProjectForRequest(req);
   res.json(await searchCitations(sourcePath, req.query?.q));
 });
@@ -1167,7 +1167,7 @@ app.post('/zotero/connect', requireAuthIfEnabled, (req, res) => {
   }
 });
 
-app.get('/zotero/attachments', (req, res) => {
+app.get('/zotero/attachments', requireAuthIfEnabled, (req, res) => {
   const sourcePath = getProjectForRequest(req);
   const key = String(req.query?.key || '').trim();
   const refs = listReferences(sourcePath);
@@ -1178,7 +1178,7 @@ app.get('/zotero/attachments', (req, res) => {
   return res.json([]);
 });
 
-app.get('/zotero/file', (req, res) => {
+app.get('/zotero/file', requireAuthIfEnabled, (req, res) => {
   const sourcePath = getProjectForRequest(req);
   const key = String(req.query?.key || '').trim();
   const pdf = findLocalReferencePdf(sourcePath, key);
@@ -1197,26 +1197,26 @@ app.post('/zotero/save', requireAuthIfEnabled, async (req, res) => {
   }
 });
 
-app.post('/zotero/cite', (req, res) => {
+app.post('/zotero/cite', requireAuthIfEnabled, (req, res) => {
   const key = String(req.body?.key || '').trim();
   if (!key) return res.status(400).json({ message: 'Kein Zitatschlüssel angegeben.' });
   return res.json({ key });
 });
 
-app.post('/zotero/open', (_req, res) => {
+app.post('/zotero/open', requireAuthIfEnabled, (_req, res) => {
   res.status(503).json({ message: 'Zotero-Desktop ist lokal nicht verbunden. Zotero Web API lässt sich über ZOTERO_API_KEY nutzen.' });
 });
 
-app.post('/zotero/start', (_req, res) => {
+app.post('/zotero/start', requireAuthIfEnabled, (_req, res) => {
   res.status(503).json({ message: 'Zotero-Desktop kann nur lokal gestartet werden. Trage API-Key & User-ID für Zotero Web ein.' });
 });
 
 // Thesaurus & Language & Authoring
-app.post('/thesaurus', (req, res) => {
+app.post('/thesaurus', requireAuthIfEnabled, (req, res) => {
   res.json(lookupThesaurus(req.body || {}));
 });
 
-app.get('/svc/synonyms', async (req, res) => {
+app.get('/svc/synonyms', requireAuthIfEnabled, async (req, res) => {
   const word = String(req.query?.word || '').trim();
   const lang = String(req.query?.lang || 'en').trim();
   const before = String(req.query?.before || '').trim();
@@ -1265,7 +1265,7 @@ app.get('/svc/synonyms', async (req, res) => {
   });
 });
 
-app.post('/svc/web-search', async (req, res) => {
+app.post('/svc/web-search', requireAuthIfEnabled, async (req, res) => {
   try {
     const { query = '', engines = ['google', 'duckduckgo', 'wikipedia'], language = 'de' } = req.body || {};
     const result = await searchWebMultiEngine({
@@ -1280,7 +1280,7 @@ app.post('/svc/web-search', async (req, res) => {
   }
 });
 
-app.post('/svc/ai-detect', async (req, res) => {
+app.post('/svc/ai-detect', requireAuthIfEnabled, async (req, res) => {
   try {
     const { text = '', useLlm = true, model = '', fprThreshold = 1, format = 'academic', noStore = true } = req.body || {};
     let report = analyzeAiLikelihoodLocal(String(text || ''), { fprThreshold, format });
@@ -1318,7 +1318,7 @@ app.get('/authoring/capabilities', async (_req, res) => {
   res.json(await getCapabilities());
 });
 
-app.get('/api/openai/models', async (req, res) => {
+app.get('/api/openai/models', requireAuthIfEnabled, async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   try {
     const force = req.query.force === '1' || req.query.force === 'true';
@@ -1329,7 +1329,7 @@ app.get('/api/openai/models', async (req, res) => {
   }
 });
 
-app.post('/authoring/generate', async (req, res) => {
+app.post('/authoring/generate', requireAuthIfEnabled, async (req, res) => {
   try {
     const body = { ...(req.body || {}) };
     const sourcePath = getProjectForRequest(req);
@@ -1399,7 +1399,7 @@ app.post('/authoring/generate', async (req, res) => {
   }
 });
 
-app.post('/api/assistant/proactive', async (req, res) => {
+app.post('/api/assistant/proactive', requireAuthIfEnabled, async (req, res) => {
   try {
     const sourcePath = getProjectForRequest(req);
     const sourceText = typeof req.body?.sourceText === 'string' ? req.body.sourceText : readSourceText(sourcePath);
@@ -1420,7 +1420,7 @@ app.post('/api/assistant/proactive', async (req, res) => {
   }
 });
 
-app.post('/api/authoring/fact-check', async (req, res) => {
+app.post('/api/authoring/fact-check', requireAuthIfEnabled, async (req, res) => {
   try {
     const sourcePath = getProjectForRequest(req);
     const sourceText = typeof req.body?.sourceText === 'string' ? req.body.sourceText : readSourceText(sourcePath);
@@ -1442,7 +1442,7 @@ app.post('/api/authoring/fact-check', async (req, res) => {
   }
 });
 
-app.post('/authoring/ollama-context', async (req, res) => {
+app.post('/authoring/ollama-context', requireAuthIfEnabled, async (req, res) => {
   try {
     res.json(await suggestOllamaContext(req.body || {}));
   } catch (error) {
@@ -1450,16 +1450,16 @@ app.post('/authoring/ollama-context', async (req, res) => {
   }
 });
 
-app.post('/authoring/languagetool', async (req, res) => {
+app.post('/authoring/languagetool', requireAuthIfEnabled, async (req, res) => {
   res.json(await checkLanguageTool(req.body || {}));
 });
 
-app.get('/api/dictionary', (_req, res) => {
+app.get('/api/dictionary', requireAuthIfEnabled, (_req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   res.json({ ok: true, words: getUserDictionary() });
 });
 
-app.post('/api/dictionary', (req, res) => {
+app.post('/api/dictionary', requireAuthIfEnabled, (req, res) => {
   try {
     const words = addUserDictionaryWord(req.body?.word || '');
     res.json({ ok: true, words });
@@ -1468,7 +1468,7 @@ app.post('/api/dictionary', (req, res) => {
   }
 });
 
-app.delete('/api/dictionary/:word', (req, res) => {
+app.delete('/api/dictionary/:word', requireAuthIfEnabled, (req, res) => {
   try {
     const words = removeUserDictionaryWord(decodeURIComponent(req.params.word || ''));
     res.json({ ok: true, words });
@@ -1477,7 +1477,7 @@ app.delete('/api/dictionary/:word', (req, res) => {
   }
 });
 
-app.post('/authoring/translate', async (req, res) => {
+app.post('/authoring/translate', requireAuthIfEnabled, async (req, res) => {
   try {
     const body = { ...(req.body || {}) };
     if (!body.sourceText && !body.manuscriptText) {
@@ -1490,7 +1490,7 @@ app.post('/authoring/translate', async (req, res) => {
   }
 });
 
-app.post('/svc/help-guide', async (req, res) => {
+app.post('/svc/help-guide', requireAuthIfEnabled, async (req, res) => {
   try {
     const result = await answerHelpGuideQuestion({
       question: req.body?.question || '',
@@ -1502,7 +1502,7 @@ app.post('/svc/help-guide', async (req, res) => {
   }
 });
 
-app.get('/svc/citation-managers', (_req, res) => {
+app.get('/svc/citation-managers', requireAuthIfEnabled, (_req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   res.json({ ok: true, managers: listCitationManagers() });
 });
@@ -1534,7 +1534,7 @@ app.delete('/svc/citation-managers/:manager', requireAuthIfEnabled, (req, res) =
   res.json(clearCitationManagerLibrary(req.params.manager));
 });
 
-app.post('/svc/citations/match', async (req, res) => {
+app.post('/svc/citations/match', requireAuthIfEnabled, async (req, res) => {
   try {
     const sourcePath = getProjectForRequest(req);
     const result = await findMatchingCitations({
@@ -1549,7 +1549,7 @@ app.post('/svc/citations/match', async (req, res) => {
   }
 });
 
-app.post('/comments', async (req, res) => {
+app.post('/comments', requireAuthIfEnabled, async (req, res) => {
   try {
     res.json(await reviewComment(req.body || {}));
   } catch (error) {
@@ -1558,45 +1558,45 @@ app.post('/comments', async (req, res) => {
 });
 
 // External academic lookups & team & services
-app.get('/svc/journals', async (req, res) => {
+app.get('/svc/journals', requireAuthIfEnabled, async (req, res) => {
   const journals = await searchJournals(req.query?.q);
   res.json({ journals, titles: journals.map((j) => j.title).filter(Boolean) });
 });
 
-app.get('/journals', async (req, res) => {
+app.get('/journals', requireAuthIfEnabled, async (req, res) => {
   const journals = await searchJournals(req.query?.q);
   res.json({ journals, titles: journals.map((j) => j.title).filter(Boolean) });
 });
 
-app.get('/literature/related',async(req,res)=>{
+app.get('/literature/related',requireAuthIfEnabled, async(req,res)=>{
   try{res.json(await relatedPublications(req.query.doi,{title:req.query.title}));}
   catch(e){res.status(e.status||422).json({message:'Zitationsdaten nicht verfügbar · '+e.message});}
 });
-app.post('/literature/explain-relation',(req,res)=>{
+app.post('/literature/explain-relation',requireAuthIfEnabled, (req,res)=>{
   try{
     const {sourceA,sourceB}=req.body||{};
     res.json(explainSourceRelation(sourceA,sourceB));
   }catch(e){res.status(422).json({message:e.message||'Quellenbeziehung konnte nicht erklärt werden.'});}
 });
-app.post('/literature/grounded-answer',(req,res)=>{
+app.post('/literature/grounded-answer',requireAuthIfEnabled, (req,res)=>{
   try{
     const {question,passage,sources}=req.body||{};
     res.json(buildGroundedWritingAnswer({question,passage,sources}));
   }catch(e){res.status(422).json({message:e.message||'Belegte Antwort konnte nicht erstellt werden.'});}
 });
-app.get('/svc/institutions', async (req, res) => {
+app.get('/svc/institutions', requireAuthIfEnabled, async (req, res) => {
   res.json({ institutions: await searchInstitutions(req.query?.q) });
 });
 
-app.get('/svc/orcid', async (req, res) => {
+app.get('/svc/orcid', requireAuthIfEnabled, async (req, res) => {
   res.json({ people: await searchOrcid(req.query?.q) });
 });
 
-app.get('/orcid', async (req, res) => {
+app.get('/orcid', requireAuthIfEnabled, async (req, res) => {
   res.json({ people: await searchOrcid(req.query?.q) });
 });
 
-app.get('/svc/people', (req, res) => {
+app.get('/svc/people', requireAuthIfEnabled, (req, res) => {
   res.json({ people: listPeople(req.query?.q) });
 });
 
@@ -1605,7 +1605,7 @@ app.post('/svc/people', requireAuthIfEnabled, (req, res) => {
   res.json({ ok: true, count: people.length });
 });
 
-app.post('/literature/search', async (req, res) => {
+app.post('/literature/search', requireAuthIfEnabled, async (req, res) => {
   const result = await searchLiterature(req.body?.query || req.body?.q, {
     page: req.body?.page,
     perPage: req.body?.perPage,
@@ -1623,7 +1623,7 @@ app.post('/literature/search', async (req, res) => {
   res.json({ ...result, zoteroConnected: hasZoteroWeb(), citationManagers: listCitationManagers() });
 });
 
-app.get('/literature/resolve-pdf', async (req, res) => {
+app.get('/literature/resolve-pdf', requireAuthIfEnabled, async (req, res) => {
   try {
     const result = await resolveOpenAccessPdf({
       doi: req.query?.doi || '',
@@ -1635,7 +1635,7 @@ app.get('/literature/resolve-pdf', async (req, res) => {
   }
 });
 
-app.get('/literature/pdf-proxy', async (req, res) => {
+app.get('/literature/pdf-proxy', requireAuthIfEnabled, async (req, res) => {
   try {
     const rawUrl = String(req.query?.url || '').trim();
     if (!rawUrl) return res.status(400).json({ message: 'PDF-URL fehlt.' });
@@ -1650,7 +1650,7 @@ app.get('/literature/pdf-proxy', async (req, res) => {
   }
 });
 
-app.get('/svc/google-drive-config', (_req, res) => {
+app.get('/svc/google-drive-config', requireAuthIfEnabled, (_req, res) => {
   const configPath = path.join(ROOT, 'firebase-applet-config.json');
   if (!fs.existsSync(configPath)) {
     return res.json({ configured: false, reason: 'Keine firebase-applet-config.json gefunden.' });
@@ -1674,7 +1674,7 @@ app.get('/svc/google-drive-config', (_req, res) => {
   }
 });
 
-app.get('/svc/cloud', (req, res) => {
+app.get('/svc/cloud', requireAuthIfEnabled, (req, res) => {
   const sourcePath = getProjectForRequest(req);
   res.json(getCloudInfo(projectKey(sourcePath)));
 });
@@ -1684,13 +1684,13 @@ app.post('/svc/sync', requireAuthIfEnabled, (req, res) => {
   res.json(setCloudTarget(projectKey(sourcePath), req.body));
 });
 
-app.post('/svc/sync-now', (_req, res) => {
+app.post('/svc/sync-now', requireAuthIfEnabled, (_req, res) => {
   res.status(503).json({
     message: 'Lokaler Ordnerabgleich ist nur auf dem Desktop verfügbar. Nutze ZIP-Export oder GitHub.',
   });
 });
 
-app.post('/svc/pick-folder', (_req, res) => {
+app.post('/svc/pick-folder', requireAuthIfEnabled, (_req, res) => {
   res.status(503).json({
     message: 'Lokaler Ordnerdialog steht im Browser nicht zur Verfügung.',
   });
@@ -1731,7 +1731,7 @@ app.post('/svc/template-columns', requireAuthIfEnabled, (req, res) => {
   }
 });
 
-app.post('/svc/floats', (req, res) => {
+app.post('/svc/floats', requireAuthIfEnabled, (req, res) => {
   try {
     const sourcePath = getProjectForRequest(req);
     const text = typeof req.body?.text === 'string' ? req.body.text : readSourceText(sourcePath);
@@ -1777,7 +1777,7 @@ app.post('/svc/float-size', requireAuthIfEnabled, (req, res) => {
   }
 });
 
-app.post('/svc/template-pick', (_req, res) => {
+app.post('/svc/template-pick', requireAuthIfEnabled, (_req, res) => {
   res.status(503).json({
     message: 'Bitte eine .zip-, .cls- oder .tex-Vorlage direkt über den Dateiwähler hochladen.',
   });
@@ -1842,7 +1842,7 @@ app.post('/svc/webhook', requireAuthIfEnabled, async (req, res) => {
 });
 
 // Todoist REST API v2 integration
-app.get('/svc/todoist/projects', async (_req, res) => {
+app.get('/svc/todoist/projects', requireAuthIfEnabled, async (_req, res) => {
   try {
     const projects = await listTodoistProjects();
     res.json({ ok: true, projects });
@@ -1851,7 +1851,7 @@ app.get('/svc/todoist/projects', async (_req, res) => {
   }
 });
 
-app.get('/svc/todoist/tasks', async (req, res) => {
+app.get('/svc/todoist/tasks', requireAuthIfEnabled, async (req, res) => {
   try {
     const tasks = await listTodoistTasks(req.query?.projectId || '');
     res.json({ ok: true, tasks });
@@ -1883,12 +1883,12 @@ app.post('/svc/todoist/tasks/:id/close', requireAuthIfEnabled, async (req, res) 
   }
 });
 
-app.get('/svc/review', (req, res) => {
+app.get('/svc/review', requireAuthIfEnabled, (req, res) => {
   const sourcePath = getProjectForRequest(req);
   res.json(readReviewData(sourcePath));
 });
 
-app.get('/svc/review/stream', (req, res) => {
+app.get('/svc/review/stream', requireAuthIfEnabled, (req, res) => {
   const sourcePath = getProjectForRequest(req);
   subscribeReviewStream(req, res, projectKey(sourcePath));
 });
@@ -1901,7 +1901,7 @@ app.post('/svc/review', requireAuthIfEnabled, (req, res) => {
 });
 
 // Team routes (file-backed per project)
-app.get('/team', (req, res) => {
+app.get('/team', requireAuthIfEnabled, (req, res) => {
   const sourcePath = getProjectForRequest(req);
   const people = listTeam(sourcePath);
   res.json({ people, members: people, key: projectKey(sourcePath), url: '' });
@@ -1919,13 +1919,13 @@ app.post('/team/name', requireAuthIfEnabled, (req, res) => {
 });
 
 // GitHub REST API v3 (OAuth & PAT over HTTPS)
-app.get('/github/who', async (req, res) => {
+app.get('/github/who', requireAuthIfEnabled, async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   const sourcePath = getProjectForRequest(req);
   res.json(await getGitHubStatus(sourcePath));
 });
 
-app.get('/github/repos', async (_req, res) => {
+app.get('/github/repos', requireAuthIfEnabled, async (_req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   try {
     res.json(await listGitHubRepos());
@@ -1944,7 +1944,7 @@ app.post('/github/select-repo', requireAuthIfEnabled, async (req, res) => {
   }
 });
 
-app.get('/github/repo-templates', async (req, res) => {
+app.get('/github/repo-templates', requireAuthIfEnabled, async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   try {
     const repo = String(req.query?.repo || '').trim();
@@ -2015,7 +2015,7 @@ app.post('/cloud/push', requireAuthIfEnabled, async (req, res) => {
   }
 });
 
-app.get('/github/branches', async (req, res) => {
+app.get('/github/branches', requireAuthIfEnabled, async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   try {
     const sourcePath = getProjectForRequest(req);
@@ -2025,7 +2025,7 @@ app.get('/github/branches', async (req, res) => {
   }
 });
 
-app.get('/github', async (req, res) => {
+app.get('/github', requireAuthIfEnabled, async (req, res) => {
   try {
     const sourcePath = getProjectForRequest(req);
     res.json(await previewGitHubBranch(sourcePath, req.query?.branch));
@@ -2034,14 +2034,14 @@ app.get('/github', async (req, res) => {
   }
 });
 
-app.get('/github/login', async (req, res) => {
+app.get('/github/login', requireAuthIfEnabled, async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   const sourcePath = getProjectForRequest(req);
   const st = await getGitHubStatus(sourcePath);
   res.json({ running: false, ...st });
 });
 
-app.get('/github/login-log', async (req, res) => {
+app.get('/github/login-log', requireAuthIfEnabled, async (req, res) => {
   const sourcePath = getProjectForRequest(req);
   const st = await getGitHubStatus(sourcePath);
   res.json({ log: st.message || '', ...st });
@@ -2077,18 +2077,18 @@ app.post('/github/push', requireAuthIfEnabled, async (req, res) => {
   }
 });
 
-app.post('/github/invite', (_req, res) => {
+app.post('/github/invite', requireAuthIfEnabled, (_req, res) => {
   res.status(503).json({
     message: 'Nutze „Team einladen“ in der Projekt-Seitenleiste, um direkt einen Einladungslink zu erstellen.',
   });
 });
 
-app.get('/github/images', async (req, res) => {
+app.get('/github/images', requireAuthIfEnabled, async (req, res) => {
   const sourcePath = getProjectForRequest(req);
   res.json(await listGitHubImages(sourcePath));
 });
 
-app.get('/github/image', async (req, res) => {
+app.get('/github/image', requireAuthIfEnabled, async (req, res) => {
   const sourcePath = getProjectForRequest(req);
   const img = await fetchGitHubImage(sourcePath, req.query?.path);
   if (!img) return res.status(404).json({ message: 'GitHub-Bild nicht verfügbar.' });
@@ -2097,7 +2097,7 @@ app.get('/github/image', async (req, res) => {
 });
 
 // Cross-platform pure-JS Word (.docx) web bridge + graceful COM fallback
-app.get('/word/preview.pdf', (req, res) => {
+app.get('/word/preview.pdf', requireAuthIfEnabled, (req, res) => {
   const sourcePath = getProjectForRequest(req);
   const pdf = findPreviewPdf(sourcePath);
   if (!pdf || !fs.existsSync(pdf)) {
@@ -2137,19 +2137,19 @@ app.post('/word/upload', requireAuthIfEnabled, async (req, res) => {
   }
 });
 
-app.post('/word/export', (req, res) => {
+app.post('/word/export', requireAuthIfEnabled, (req, res) => {
   const sourcePath = getProjectForRequest(req);
   const pdf = findPreviewPdf(sourcePath);
   const mtime = pdf && fs.existsSync(pdf) ? Math.floor(fs.statSync(pdf).mtimeMs) : Date.now();
   res.json({ ok: true, revision: String(mtime) });
 });
 
-app.post('/word/tex-project', (req, res) => {
+app.post('/word/tex-project', requireAuthIfEnabled, (req, res) => {
   const sourcePath = getProjectForRequest(req);
   res.json({ ok: true, project: projectKey(sourcePath) });
 });
 
-app.post('/word/git-branches', async (req, res) => {
+app.post('/word/git-branches', requireAuthIfEnabled, async (req, res) => {
   try {
     const sourcePath = getProjectForRequest(req);
     res.json(await listGitHubBranches(sourcePath, Boolean(req.body?.refresh)));
@@ -2158,7 +2158,7 @@ app.post('/word/git-branches', async (req, res) => {
   }
 });
 
-app.post('/word/git-preview', async (req, res) => {
+app.post('/word/git-preview', requireAuthIfEnabled, async (req, res) => {
   try {
     const sourcePath = getProjectForRequest(req);
     res.json(await previewGitHubBranch(sourcePath, req.body?.branch));
@@ -2176,14 +2176,14 @@ app.post('/word/git-push', requireAuthIfEnabled, async (req, res) => {
   }
 });
 
-app.post('/word/:action', (_req, res) => {
+app.post('/word/:action', requireAuthIfEnabled, (_req, res) => {
   res.status(503).json({
     message: 'Microsoft-Word-Desktop-Steuerung (COM) ist nur unter Windows verfügbar. Nutze den Browser-Tab „Word“ oder den .docx-Import/-Export.',
   });
 });
 
 // ---------------- Central Connections Hub & OAuth 2.0 / PKCE Flows ----------------
-app.get('/api/connections', async (req, res) => {
+app.get('/api/connections', requireAuthIfEnabled, async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   try {
     const sourcePath = getProjectForRequest(req);
@@ -2239,7 +2239,7 @@ app.post('/api/ai/transcribe', requireAuthIfEnabled, async (req, res) => {
 });
 
 // ---------------- Academic Word Formatvorlagen ----------------
-app.get('/project/styles', (req, res) => {
+app.get('/project/styles', requireAuthIfEnabled, (req, res) => {
   const sourcePath = getProjectForRequest(req);
   const styles = listProjectStyles(sourcePath);
   res.json({ ok: true, styles, css: buildProjectStylesCss(styles, '#word-prose') });
@@ -2272,7 +2272,7 @@ app.post('/project/styles/reset', requireAuthIfEnabled, (req, res) => {
 });
 
 // ---------------- Automatic Local Snapshots & Pre-Flight Check ----------------
-app.get('/project/snapshots', (req, res) => {
+app.get('/project/snapshots', requireAuthIfEnabled, (req, res) => {
   const sourcePath = getProjectForRequest(req);
   res.json({ ok: true, snapshots: listSnapshots(sourcePath) });
 });
@@ -2291,7 +2291,7 @@ app.post('/project/snapshots', requireAuthIfEnabled, (req, res) => {
   }
 });
 
-app.get('/project/snapshots/:id', (req, res) => {
+app.get('/project/snapshots/:id', requireAuthIfEnabled, (req, res) => {
   const sourcePath = getProjectForRequest(req);
   const snap = getSnapshotById(sourcePath, req.params.id);
   if (!snap) return res.status(404).json({ ok: false, message: 'Snapshot nicht gefunden.' });
@@ -2303,7 +2303,7 @@ app.delete('/project/snapshots/:id', requireAuthIfEnabled, (req, res) => {
   res.json(deleteSnapshot(sourcePath, req.params.id));
 });
 
-app.post('/project/preflight', (req, res) => {
+app.post('/project/preflight', requireAuthIfEnabled, (req, res) => {
   try {
     const sourcePath = getProjectForRequest(req);
     const text = typeof req.body?.text === 'string' ? req.body.text : readSourceText(sourcePath);
@@ -2480,7 +2480,7 @@ app.get('/project/plagiarism/turnitin/status/:submissionId', requireAuthIfEnable
 });
 
 // ---------------- Authentic GitHub Templates & Journal Guidelines ZIP Sync ----------------
-app.get('/project/guidelines', (_req, res) => {
+app.get('/project/guidelines', requireAuthIfEnabled, (_req, res) => {
   res.json({ ok: true, ...listJournalGuidelines() });
 });
 
@@ -2549,7 +2549,7 @@ app.post('/project/snapshots/freeze', requireAuthIfEnabled, (req, res) => {
   }
 });
 
-app.get('/project/review-rounds', (req, res) => {
+app.get('/project/review-rounds', requireAuthIfEnabled, (req, res) => {
   const sourcePath = getProjectForRequest(req);
   res.json({ ok: true, ...listReviewRounds(sourcePath) });
 });
@@ -2636,7 +2636,7 @@ app.post('/project/review-rounds/draft-response', requireAuthIfEnabled, async (r
   }
 });
 
-app.post('/project/review-rounds/:id/diff', (req, res) => {
+app.post('/project/review-rounds/:id/diff', requireAuthIfEnabled, (req, res) => {
   try {
     const sourcePath = getProjectForRequest(req);
     const store = listReviewRounds(sourcePath);
@@ -2653,7 +2653,7 @@ app.post('/project/review-rounds/:id/diff', (req, res) => {
   }
 });
 
-app.post('/project/review-rounds/:id/export', async (req, res) => {
+app.post('/project/review-rounds/:id/export', requireAuthIfEnabled, async (req, res) => {
   try {
     const sourcePath = getProjectForRequest(req);
     const store = listReviewRounds(sourcePath);
@@ -2699,7 +2699,7 @@ app.get('/api/i18n/:lang', (req, res) => {
 });
 
 // ---------------- Transparent Hybrid & Pay-as-you-go Pricing / Credits ----------------
-app.get('/api/billing', (_req, res) => {
+app.get('/api/billing', requireAuthIfEnabled, (_req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   res.json({ ok: true, ...getBillingState() });
 });
@@ -2775,7 +2775,7 @@ function readProjectSupportFiles(sourcePath) {
   return { bibText, siLatex, siPath };
 }
 
-app.post('/api/qa/manuscript-audit', (req, res) => {
+app.post('/api/qa/manuscript-audit', requireAuthIfEnabled, (req, res) => {
   try {
     const sourcePath = getProjectForRequest(req);
     const latex = typeof req.body?.text === 'string' ? req.body.text : readSourceText(sourcePath);
@@ -2788,7 +2788,7 @@ app.post('/api/qa/manuscript-audit', (req, res) => {
   }
 });
 
-app.post('/api/qa/deep-review', async (req, res) => {
+app.post('/api/qa/deep-review', requireAuthIfEnabled, async (req, res) => {
   try {
     const sourcePath = getProjectForRequest(req);
     const latex = typeof req.body?.text === 'string' ? req.body.text : readSourceText(sourcePath);
@@ -2910,7 +2910,7 @@ app.post('/api/qa/deep-review', async (req, res) => {
 });
 
 // ---------------- Official 28-Profile Authors' Guidelines & Full-Sync API ----------------
-app.get('/api/guidelines/catalog', (_req, res) => {
+app.get('/api/guidelines/catalog', requireAuthIfEnabled, (_req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   res.json({
     ok: true,
@@ -2921,7 +2921,7 @@ app.get('/api/guidelines/catalog', (_req, res) => {
   });
 });
 
-app.get('/api/guidelines/repo-config', (_req, res) => {
+app.get('/api/guidelines/repo-config', requireAuthIfEnabled, (_req, res) => {
   res.json({ ok: true, config: getGuidelinesRepoConfig(), catalog: listJournalGuidelines() });
 });
 
@@ -2937,7 +2937,7 @@ app.post('/api/guidelines/repo-config', requireAuthIfEnabled, (req, res) => {
   }
 });
 
-app.post('/api/guidelines/evaluate', (req, res) => {
+app.post('/api/guidelines/evaluate', requireAuthIfEnabled, (req, res) => {
   try {
     const sourcePath = getProjectForRequest(req);
     const latex = typeof req.body?.text === 'string' ? req.body.text : readSourceText(sourcePath);
@@ -2956,7 +2956,7 @@ app.post('/api/guidelines/evaluate', (req, res) => {
   }
 });
 
-app.post('/api/guidelines/ai-declaration', (req, res) => {
+app.post('/api/guidelines/ai-declaration', requireAuthIfEnabled, (req, res) => {
   const { presetId = 'elsevier', tools = '', purpose = 'language editing and readability improvement' } = req.body || {};
   const preset = AI_DECLARATION_PRESETS.find((p) => p.id === presetId) || AI_DECLARATION_PRESETS[0];
   const latex = tools.trim() ? preset.template(tools.trim(), purpose.trim() || 'language polishing') : AI_DECLARATION_PRESETS.find((p) => p.id === 'none').template();
@@ -3001,7 +3001,7 @@ Discount rate & 4.0 & \\% \\\\
 \\end{document}
 `;
 
-app.get('/api/project/si', (req, res) => {
+app.get('/api/project/si', requireAuthIfEnabled, (req, res) => {
   try {
     const sourcePath = getProjectForRequest(req);
     const { siLatex, siPath } = readProjectSupportFiles(sourcePath);
@@ -3030,7 +3030,7 @@ app.post('/api/project/si', requireAuthIfEnabled, (req, res) => {
 });
 
 // ---------------- First-Class Zenodo Integration API ----------------
-app.get('/api/zenodo/status', (_req, res) => {
+app.get('/api/zenodo/status', requireAuthIfEnabled, (_req, res) => {
   res.json({ ok: true, ...getZenodoStatus() });
 });
 
@@ -3050,7 +3050,7 @@ app.post('/api/zenodo/disconnect', requireAuthIfEnabled, (_req, res) => {
   res.json(disconnectZenodo());
 });
 
-app.get('/api/zenodo/depositions', async (req, res) => {
+app.get('/api/zenodo/depositions', requireAuthIfEnabled, async (req, res) => {
   try {
     const depositions = await listZenodoDepositions(Number(req.query?.limit) || 10);
     res.json({ ok: true, depositions });
@@ -3059,7 +3059,7 @@ app.get('/api/zenodo/depositions', async (req, res) => {
   }
 });
 
-app.post('/api/zenodo/metadata', (req, res) => {
+app.post('/api/zenodo/metadata', requireAuthIfEnabled, (req, res) => {
   try {
     const sourcePath = getProjectForRequest(req);
     const latex = typeof req.body?.text === 'string' ? req.body.text : readSourceText(sourcePath);
@@ -3093,7 +3093,7 @@ app.post('/api/zenodo/push', requireAuthIfEnabled, async (req, res) => {
 });
 
 // ---------------- Complete Submission Kit & Suggested Reviewers API ----------------
-app.post('/api/submission/kit', (req, res) => {
+app.post('/api/submission/kit', requireAuthIfEnabled, (req, res) => {
   try {
     const sourcePath = getProjectForRequest(req);
     const latex = typeof req.body?.text === 'string' ? req.body.text : readSourceText(sourcePath);
@@ -3115,7 +3115,7 @@ app.post('/api/submission/kit', (req, res) => {
   }
 });
 
-app.post('/api/submission/kit-zip', async (req, res) => {
+app.post('/api/submission/kit-zip', requireAuthIfEnabled, async (req, res) => {
   try {
     const sourcePath = getProjectForRequest(req);
     const latex = typeof req.body?.text === 'string' ? req.body.text : readSourceText(sourcePath);
@@ -3142,7 +3142,7 @@ app.post('/api/submission/kit-zip', async (req, res) => {
   }
 });
 
-app.post('/api/submission/reviewers', async (req, res) => {
+app.post('/api/submission/reviewers', requireAuthIfEnabled, async (req, res) => {
   try {
     const sourcePath = getProjectForRequest(req);
     const latex = typeof req.body?.text === 'string' ? req.body.text : readSourceText(sourcePath);
@@ -3160,7 +3160,7 @@ app.post('/api/submission/reviewers', async (req, res) => {
   }
 });
 
-app.post('/api/submission/generate-ai', async (req, res) => {
+app.post('/api/submission/generate-ai', requireAuthIfEnabled, async (req, res) => {
   try {
     const sourcePath = getProjectForRequest(req);
     const latex = typeof req.body?.text === 'string' ? req.body.text : readSourceText(sourcePath);
@@ -3181,7 +3181,7 @@ app.post('/api/submission/generate-ai', async (req, res) => {
 });
 
 // ---------------- Reviewer #2 Simulator & Rebuttal Tone Check API ----------------
-app.post('/api/review/simulate-reviewer2', async (req, res) => {
+app.post('/api/review/simulate-reviewer2', requireAuthIfEnabled, async (req, res) => {
   try {
     const sourcePath = getProjectForRequest(req);
     const latex = typeof req.body?.text === 'string' ? req.body.text : readSourceText(sourcePath);
@@ -3212,7 +3212,7 @@ app.post('/api/review/simulate-reviewer2', async (req, res) => {
   }
 });
 
-app.post('/api/review/rebuttal-tone', async (req, res) => {
+app.post('/api/review/rebuttal-tone', requireAuthIfEnabled, async (req, res) => {
   try {
     const draft = String(req.body?.draft || req.body?.text || '').trim();
     const local = analyzeRebuttalToneLocal(draft);
@@ -3235,7 +3235,7 @@ app.post('/api/review/rebuttal-tone', async (req, res) => {
 });
 
 // ---------------- Project Material Uploads Hub API ----------------
-app.get('/api/uploads', (req, res) => {
+app.get('/api/uploads', requireAuthIfEnabled, (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   try {
     const sourcePath = getProjectForRequest(req);
@@ -3281,7 +3281,7 @@ app.delete('/api/uploads/:id', requireAuthIfEnabled, (req, res) => {
   }
 });
 
-app.get('/api/uploads/:id/preview', (req, res) => {
+app.get('/api/uploads/:id/preview', requireAuthIfEnabled, (req, res) => {
   try {
     const sourcePath = getProjectForRequest(req);
     const info = getUploadFile(sourcePath, req.params.id);
@@ -3298,7 +3298,7 @@ app.get('/api/uploads/:id/preview', (req, res) => {
   }
 });
 
-app.get('/api/uploads/:id/text', (req, res) => {
+app.get('/api/uploads/:id/text', requireAuthIfEnabled, (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   try {
     const sourcePath = getProjectForRequest(req);

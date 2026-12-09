@@ -1,4 +1,14 @@
 #!/usr/bin/env node
+/**
+ * Builds apps/editor-hosted for Grok Build publish (50 MB pack limit).
+ *
+ * Intentional omissions:
+ * - latex-publisher-packages (+ font/image binaries): native journal PDFs need
+ *   the full Docker/TeX Live image; hosted publish uses the built-in PDF path.
+ * - Sample projects, AI Studio dumps, WordNet, translation models.
+ *
+ * Never copies local secrets (see excludes + .dockerignore patterns).
+ */
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -20,8 +30,24 @@ const excludes = [
   '--exclude=./manuscript_translation',
   '--exclude=./compact_pdf_qa',
   '--exclude=./editing-qa-review/Figures',
+  '--exclude=./manuscript_review_inbox',
   '--exclude=./internal',
   '--exclude=./.cursor',
+  // Secrets / local credentials (also listed in .dockerignore)
+  '--exclude=./.env',
+  '--exclude=./.env.*',
+  '--exclude=./manuscript_keys.json',
+  '--exclude=./*_keys.json',
+  '--exclude=./*.pem',
+  '--exclude=./*.key',
+  '--exclude=./credentials.json',
+  '--exclude=./token.json',
+  '--exclude=./.secrets',
+  '--exclude=./.manuscript-secrets.enc',
+  '--exclude=./.manuscript-billing.json',
+  '--exclude=./.manuscript-citation-managers.json',
+  '--exclude=./manuscript_people.json',
+  // Heavy binaries not needed for built-in PDF publish
   '--exclude=*.pdf',
   '--exclude=*.docx',
   '--exclude=*.ttf',
@@ -42,10 +68,39 @@ if (unpack.status !== 0) {
   console.error(unpack.stderr?.toString() || 'tar unpack failed');
   process.exit(unpack.status || 1);
 }
+
+// Defense in depth: delete any secret-looking leftovers if patterns missed them
+for (const name of [
+  '.env',
+  'manuscript_keys.json',
+  'credentials.json',
+  'token.json',
+  '.manuscript-secrets.enc',
+  '.manuscript-billing.json',
+  '.manuscript-citation-managers.json',
+  'manuscript_people.json',
+]) {
+  try {
+    fs.rmSync(path.join(dest, name), { force: true });
+  } catch {
+    // ignore
+  }
+}
+fs.rmSync(path.join(dest, '.secrets'), { recursive: true, force: true });
+
 fs.mkdirSync(path.join(dest, 'manuscript_projects'), { recursive: true });
 fs.mkdirSync(path.join(dest, 'public', 'assets'), { recursive: true });
 fs.writeFileSync(
   path.join(dest, 'README.md'),
-  '# Hosted Editor (Grok Build)\n\nSchlanker Deploy-Baum ohne Verlags-PDF-Samples, Nutzer-Projekte und AI-Studio-Asset-Duplikate.\nZum Aktualisieren: `node scripts/sync-editor-hosted.mjs`\nPublish: `project_dir=apps/editor-hosted`.\n'
+  [
+    '# Hosted Editor (Grok Build)',
+    '',
+    'Slim tree for Grok Build publish (size limit). Uses the **built-in PDF** path.',
+    'Native publisher templates (`latex-publisher-packages`) stay in the main repo / Docker image — not here.',
+    '',
+    'Refresh: `node scripts/sync-editor-hosted.mjs`',
+    'Publish: `project_dir=apps/editor-hosted`',
+    '',
+  ].join('\n')
 );
 console.log('synced', dest);

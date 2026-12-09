@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { ROOT, projectKey, projectMetaDir } from './projects.js';
-import { validateServiceUrl } from './security.js';
+import { allowsInsecureLocalAccess, assertSafeOutboundUrl, serviceUrlOptions, validateServiceUrl } from './security.js';
 
 const PEOPLE_FILE = path.join(ROOT, 'manuscript_people.json');
 
@@ -89,6 +89,12 @@ const URL_PROVIDERS = {
   turnitin_url: { httpsOnly: true, allowLoopback: false, turnitinOnly: true },
 };
 
+function resolveUrlProviderOpts(key) {
+  const base = URL_PROVIDERS[key] || {};
+  // Stored endpoints must not target private networks unless local insecure mode is on.
+  return serviceUrlOptions(base);
+}
+
 export function loadDotEnv(envPath = path.join(ROOT, '.env'), { override = false } = {}) {
   const loaded = {};
   if (!envPath || !fs.existsSync(envPath)) return loaded;
@@ -140,18 +146,38 @@ export function getSecretsStoreFile() {
   return override ? path.resolve(override) : path.join(ROOT, '.manuscript-secrets.enc');
 }
 
+function getOrCreateLocalSecretKey() {
+  const keyPath = path.join(ROOT, '.manuscript-secret-key');
+  try {
+    if (fs.existsSync(keyPath)) {
+      const existing = String(fs.readFileSync(keyPath, 'utf8') || '').trim();
+      if (existing.length >= 24) return existing;
+    }
+  } catch {
+    // fall through and recreate
+  }
+  const key = crypto.randomBytes(32).toString('base64url');
+  try {
+    fs.writeFileSync(keyPath, `${key}\n`, { encoding: 'utf8', mode: 0o600 });
+  } catch {
+    // If the key file cannot be written, still use the ephemeral key for this process.
+  }
+  return key;
+}
+
 function getSecretStoreSeeds() {
   const seeds = [];
   const add = (s) => {
     const clean = String(s || '').trim();
     if (clean && !seeds.includes(clean)) seeds.push(clean);
   };
-  // Primary stable seed: independent of volatile container hostnames or rotating API keys
+  // Primary: explicit env, then a random 0600 key file (not path-derived).
   if (process.env.MANUSCRIPT_SECRET_KEY) {
     add(process.env.MANUSCRIPT_SECRET_KEY);
   }
-  add(`manuskript-editor-vault-v2:${path.resolve(ROOT)}`);
+  add(getOrCreateLocalSecretKey());
   // Legacy fallback seeds so previously encrypted vaults decrypt cleanly on upgrade
+  add(`manuskript-editor-vault-v2:${path.resolve(ROOT)}`);
   if (process.env.GEMINI_API_KEY) {
     add(process.env.GEMINI_API_KEY);
   }
@@ -364,7 +390,7 @@ export function saveSecret(provider, value) {
     }
   }
   if (clean && URL_PROVIDERS[key]) {
-    clean = validateServiceUrl(clean, URL_PROVIDERS[key]);
+    clean = validateServiceUrl(clean, resolveUrlProviderOpts(key));
   }
   const deleted = [];
   if (clean) {
@@ -2888,42 +2914,52 @@ export async function resolveOpenAccessPdf({ doi = '', url = '' } = {}) {
 
 // SSRF-safe remote PDF proxy fetcher for inline in-app PDF preview
 export async function fetchSafeRemotePdf(rawUrl) {
-  const safeUrl = validateServiceUrl(String(rawUrl || '').trim(), { httpsOnly: false, allowLoopback: false });
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 16000);
-  try {
-    const res = await fetch(safeUrl, {
-      redirect: 'follow',
-      headers: {
-        Accept: 'application/pdf,*/*;q=0.8',
-        'User-Agent': 'ManuskriptEditor/1.0 (mailto:research@manuskript-editor.org)',
-      },
-      signal: controller.signal,
-    });
-    if (!res.ok) {
-      throw new Error(`PDF konnte nicht geladen werden (HTTP ${res.status}).`);
+  const outboundOpts = { httpsOnly: true, allowLoopback: false };
+  let currentUrl = await assertSafeOutboundUrl(String(rawUrl || '').trim(), outboundOpts);
+  const headers = {
+    Accept: 'application/pdf,*/*;q=0.8',
+    'User-Agent': 'ManuskriptEditor/1.0 (mailto:research@manuskript-editor.org)',
+  };
+  const maxHops = 5;
+  let res;
+  for (let hop = 0; hop < maxHops; hop += 1) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 16000);
+    try {
+      res = await fetch(currentUrl, {
+        redirect: 'manual',
+        headers,
+        signal: controller.signal,
+      });
+    } finally {
+      clearTimeout(timer);
     }
-    // Validate final redirect URL against SSRF as well
-    if (res.url) {
-      validateServiceUrl(res.url, { httpsOnly: false, allowLoopback: false });
+    if (res.status >= 300 && res.status < 400) {
+      const location = res.headers.get('location');
+      if (!location) throw new Error(`PDF konnte nicht geladen werden (HTTP ${res.status}).`);
+      const next = new URL(location, currentUrl).toString();
+      currentUrl = await assertSafeOutboundUrl(next, outboundOpts);
+      continue;
     }
-    const contentLength = Number(res.headers.get('content-length') || 0);
-    if (contentLength > 28 * 1024 * 1024) {
-      throw new Error('Das PDF ist größer als 28 MB. Bitte direkt im neuen Tab öffnen.');
-    }
-    const buf = Buffer.from(await res.arrayBuffer());
-    if (buf.length > 28 * 1024 * 1024) {
-      throw new Error('Das PDF ist größer als 28 MB. Bitte direkt im neuen Tab öffnen.');
-    }
-    const ct = String(res.headers.get('content-type') || '').toLowerCase();
-    const isPdfMagic = buf.subarray(0, 5).toString('utf8') === '%PDF-';
-    if (!isPdfMagic && !ct.includes('pdf')) {
-      throw new Error('Die Quelle liefert kein direktes PDF (vermutlich Verlagsseite oder Paywall).');
-    }
-    return { buffer: buf, finalUrl: res.url || safeUrl };
-  } finally {
-    clearTimeout(timer);
+    break;
   }
+  if (!res || !res.ok) {
+    throw new Error(`PDF konnte nicht geladen werden (HTTP ${res?.status || 0}).`);
+  }
+  const contentLength = Number(res.headers.get('content-length') || 0);
+  if (contentLength > 28 * 1024 * 1024) {
+    throw new Error('Das PDF ist größer als 28 MB. Bitte direkt im neuen Tab öffnen.');
+  }
+  const buf = Buffer.from(await res.arrayBuffer());
+  if (buf.length > 28 * 1024 * 1024) {
+    throw new Error('Das PDF ist größer als 28 MB. Bitte direkt im neuen Tab öffnen.');
+  }
+  const ct = String(res.headers.get('content-type') || '').toLowerCase();
+  const isPdfMagic = buf.subarray(0, 5).toString('utf8') === '%PDF-';
+  if (!isPdfMagic && !ct.includes('pdf')) {
+    throw new Error('Die Quelle liefert kein direktes PDF (vermutlich Verlagsseite oder Paywall).');
+  }
+  return { buffer: buf, finalUrl: currentUrl };
 }
 
 function cloudFile(key) {

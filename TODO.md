@@ -15,9 +15,12 @@ Die folgenden vier Punkte (Paket A) wurden umgesetzt, getestet und in [WORKLOG.m
 
 Offen bleiben noch die drei Punkte mit externen Zugängen bzw. Live-Konten (Paket B). Der Editor auf `main` ist lauffähig; automatisierte Vorabnahme: `node scripts/accept-paket-b.mjs` → `scripts/paket-b-acceptance.json`. Anbieter-Matrix: `scripts/campus-access-matrix.json`.
 
-- Hochschulzugänge je Anbieter mit einem tatsächlich lizenzierten Konto prüfen. Den offiziellen Browserzugang und die integrierte Suche getrennt bewerten. (Code/UI und Matrix vorbereitet; Live-Uni-Login ausstehend.)
-- PDF-Markierungen und projektweite Freigaben zusätzlich mit zwei echten angemeldeten Konten prüfen. Die lokale Firestore-Rollenprüfung ist bereits vorhanden.
-- Die KI-Tiefenprüfung mit einem verbundenen Modell ausführen. Zitatverankerung, konkrete Prüffrage, Bestätigen, Ausblenden und erneute Prüfung nach einer Überarbeitung kontrollieren. (UI: Prüffrage + „Erneut prüfen“ + stale-Decision-Cleanup; lokale Stufe ohne Modell ok; Live-Modell-Key ausstehend.)
+Stand 9. Dezember 2026 (Security/Publish): Auth-Guards für KI-/Content-Routen, OAuth-Härtung und Publish-Sync ohne Secret-Leaks sind im Stack und gehen nach `main`. Grok-Preview live unter `https://manuscript-editor.apps.grok.bot` (privat, OPENAI gebunden). Startseite liegt abgegrenzt unter [`starting-page/`](starting-page/).
+
+- Hochschulzugänge je Anbieter mit einem tatsächlich lizenzierten Konto prüfen. Den offiziellen Browserzugang und die integrierte Suche getrennt bewerten. (Matrix finalisiert in `scripts/campus-access-matrix.json`; freie Editor-Suchen verifiziert; Live-Uni-Login ausstehend.)
+- PDF-Markierungen und projektweite Freigaben zusätzlich mit zwei echten angemeldeten Konten prüfen. Lokale Firestore-Rollenprüfung vorhanden; Live-Status `scripts/firebase-two-accounts-status.json` (blockiert ohne zweites Konto).
+- Die KI-Tiefenprüfung mit einem verbundenen Modell ausführen. Zitatverankerung, konkrete Prüffrage, Bestätigen, Ausblenden und erneute Prüfung nach einer Überarbeitung kontrollieren. (UI fertig; lokale Stufe ok; OPENAI an published App gebunden — Live-Lauf auf der published App noch ausführen.)
+- Repo-Rename `Editor-new` → `manuscript-editor` manuell in GitHub Settings (API 403).
 
 ## 1. Native PDF-Kompilierung
 

@@ -1,0 +1,567 @@
+{
+  "date": "2026-12-09T19:44:03.092Z",
+  "summary": {
+    "totalQueries": 24,
+    "found": 15,
+    "top1": 13,
+    "top5": 15,
+    "totalDuplicatesMerged": 36,
+    "duplicateDoiViolations": 0,
+    "byStrategy": {
+      "DOI": {
+        "total": 6,
+        "found": 6,
+        "top1": 6,
+        "top5": 6,
+        "meanRank": 1
+      },
+      "Titel": {
+        "total": 6,
+        "found": 5,
+        "top1": 5,
+        "top5": 5,
+        "meanRank": 1
+      },
+      "Fachbegriffe": {
+        "total": 6,
+        "found": 3,
+        "top1": 2,
+        "top5": 3,
+        "meanRank": 2
+      },
+      "Synonyme/DE": {
+        "total": 6,
+        "found": 1,
+        "top1": 0,
+        "top5": 1,
+        "meanRank": 4
+      }
+    },
+    "sources": [
+      {
+        "id": "openalex",
+        "queried": 24,
+        "ok": 0,
+        "totalHits": 0,
+        "errors": 0,
+        "rateLimited": 24
+      },
+      {
+        "id": "crossref",
+        "queried": 24,
+        "ok": 23,
+        "totalHits": 1081,
+        "errors": 1,
+        "rateLimited": 0
+      },
+      {
+        "id": "semanticscholar",
+        "queried": 24,
+        "ok": 2,
+        "totalHits": 60,
+        "errors": 0,
+        "rateLimited": 22
+      },
+      {
+        "id": "dblp",
+        "queried": 24,
+        "ok": 0,
+        "totalHits": 0,
+        "errors": 24,
+        "rateLimited": 0
+      },
+      {
+        "id": "europepmc",
+        "queried": 24,
+        "ok": 16,
+        "totalHits": 554,
+        "errors": 8,
+        "rateLimited": 0
+      },
+      {
+        "id": "doaj",
+        "queried": 24,
+        "ok": 24,
+        "totalHits": 259,
+        "errors": 0,
+        "rateLimited": 0
+      },
+      {
+        "id": "arxiv",
+        "queried": 24,
+        "ok": 24,
+        "totalHits": 925,
+        "errors": 0,
+        "rateLimited": 0
+      },
+      {
+        "id": "hal",
+        "queried": 24,
+        "ok": 24,
+        "totalHits": 111,
+        "errors": 0,
+        "rateLimited": 0
+      },
+      {
+        "id": "doab",
+        "queried": 24,
+        "ok": 0,
+        "totalHits": 0,
+        "errors": 24,
+        "rateLimited": 0
+      },
+      {
+        "id": "openlibrary",
+        "queried": 24,
+        "ok": 24,
+        "totalHits": 79,
+        "errors": 0,
+        "rateLimited": 0
+      }
+    ]
+  },
+  "rows": [
+    {
+      "discipline": "Informationstheorie",
+      "strategy": "DOI",
+      "query": "10.1002/j.1538-7305.1948.tb01338.x",
+      "expandedQuery": "",
+      "expected": "10.1002/j.1538-7305.1948.tb01338.x",
+      "rank": 1,
+      "matchedTitle": "A Mathematical Theory of Communication",
+      "sources": [
+        "crossref"
+      ],
+      "dedup": {
+        "rawCount": 2,
+        "uniqueCount": 2,
+        "mergedCount": 0
+      },
+      "duplicateDois": 0,
+      "durationMs": 11099
+    },
+    {
+      "discipline": "Informationstheorie",
+      "strategy": "Titel",
+      "query": "A mathematical theory of communication",
+      "expandedQuery": "",
+      "expected": "10.1002/j.1538-7305.1948.tb01338.x",
+      "rank": 1,
+      "matchedTitle": "A Mathematical Theory of Communication",
+      "sources": [
+        "crossref"
+      ],
+      "dedup": {
+        "rawCount": 305,
+        "uniqueCount": 301,
+        "mergedCount": 4
+      },
+      "duplicateDois": 0,
+      "durationMs": 3997
+    },
+    {
+      "discipline": "Informationstheorie",
+      "strategy": "Fachbegriffe",
+      "query": "information theory communication channel capacity",
+      "expandedQuery": "",
+      "expected": "10.1002/j.1538-7305.1948.tb01338.x",
+      "rank": null,
+      "matchedTitle": null,
+      "sources": [],
+      "dedup": {
+        "rawCount": 289,
+        "uniqueCount": 283,
+        "mergedCount": 6
+      },
+      "duplicateDois": 0,
+      "durationMs": 6521
+    },
+    {
+      "discipline": "Informationstheorie",
+      "strategy": "Synonyme/DE",
+      "query": "Informationstheorie Kanalkapazität",
+      "expandedQuery": "information theory channel capacity",
+      "expected": "10.1002/j.1538-7305.1948.tb01338.x",
+      "rank": null,
+      "matchedTitle": null,
+      "sources": [],
+      "dedup": {
+        "rawCount": 80,
+        "uniqueCount": 80,
+        "mergedCount": 0
+      },
+      "duplicateDois": 0,
+      "durationMs": 9653
+    },
+    {
+      "discipline": "Psychologie",
+      "strategy": "DOI",
+      "query": "10.1037/0033-295x.84.2.191",
+      "expandedQuery": "",
+      "expected": "10.1037/0033-295x.84.2.191",
+      "rank": 1,
+      "matchedTitle": "Self-efficacy: Toward a unifying theory of behavioral change.",
+      "sources": [
+        "crossref",
+        "doaj"
+      ],
+      "dedup": {
+        "rawCount": 3,
+        "uniqueCount": 2,
+        "mergedCount": 1
+      },
+      "duplicateDois": 0,
+      "durationMs": 11004
+    },
+    {
+      "discipline": "Psychologie",
+      "strategy": "Titel",
+      "query": "Self-efficacy: Toward a unifying theory of behavioral change",
+      "expandedQuery": "",
+      "expected": "10.1037/0033-295x.84.2.191",
+      "rank": 1,
+      "matchedTitle": "Self-efficacy: Toward a unifying theory of behavioral change.",
+      "sources": [
+        "crossref",
+        "openlibrary"
+      ],
+      "dedup": {
+        "rawCount": 111,
+        "uniqueCount": 110,
+        "mergedCount": 1
+      },
+      "duplicateDois": 0,
+      "durationMs": 11080
+    },
+    {
+      "discipline": "Psychologie",
+      "strategy": "Fachbegriffe",
+      "query": "self-efficacy perceived capability behavioral change",
+      "expandedQuery": "self efficacy behavioral change",
+      "expected": "10.1037/0033-295x.84.2.191",
+      "rank": 4,
+      "matchedTitle": "Self-efficacy: Toward a unifying theory of behavioral change.",
+      "sources": [
+        "crossref"
+      ],
+      "dedup": {
+        "rawCount": 145,
+        "uniqueCount": 143,
+        "mergedCount": 2
+      },
+      "duplicateDois": 0,
+      "durationMs": 11088
+    },
+    {
+      "discipline": "Psychologie",
+      "strategy": "Synonyme/DE",
+      "query": "Selbstwirksamkeit Verhaltensänderung",
+      "expandedQuery": "self efficacy behavioral change",
+      "expected": "10.1037/0033-295x.84.2.191",
+      "rank": 4,
+      "matchedTitle": "Self-efficacy: Toward a unifying theory of behavioral change.",
+      "sources": [
+        "crossref"
+      ],
+      "dedup": {
+        "rawCount": 107,
+        "uniqueCount": 107,
+        "mergedCount": 0
+      },
+      "duplicateDois": 0,
+      "durationMs": 1756
+    },
+    {
+      "discipline": "Statistik",
+      "strategy": "DOI",
+      "query": "10.1111/j.2517-6161.1995.tb02031.x",
+      "expandedQuery": "",
+      "expected": "10.1111/j.2517-6161.1995.tb02031.x",
+      "rank": 1,
+      "matchedTitle": "Controlling the False Discovery Rate: A Practical and Powerful Approach to Multiple Testing",
+      "sources": [
+        "crossref"
+      ],
+      "dedup": {
+        "rawCount": 31,
+        "uniqueCount": 31,
+        "mergedCount": 0
+      },
+      "duplicateDois": 0,
+      "durationMs": 614
+    },
+    {
+      "discipline": "Statistik",
+      "strategy": "Titel",
+      "query": "Controlling the False Discovery Rate: A Practical and Powerful Approach to Multiple Testing",
+      "expandedQuery": "",
+      "expected": "10.1111/j.2517-6161.1995.tb02031.x",
+      "rank": 1,
+      "matchedTitle": "Controlling the False Discovery Rate: A Practical and Powerful Approach to Multiple Testing",
+      "sources": [
+        "crossref"
+      ],
+      "dedup": {
+        "rawCount": 188,
+        "uniqueCount": 188,
+        "mergedCount": 0
+      },
+      "duplicateDois": 0,
+      "durationMs": 697
+    },
+    {
+      "discipline": "Statistik",
+      "strategy": "Fachbegriffe",
+      "query": "multiple testing false discovery rate adjustment",
+      "expandedQuery": "",
+      "expected": "10.1111/j.2517-6161.1995.tb02031.x",
+      "rank": 1,
+      "matchedTitle": "Controlling the False Discovery Rate: A Practical and Powerful Approach to Multiple Testing",
+      "sources": [
+        "crossref"
+      ],
+      "dedup": {
+        "rawCount": 168,
+        "uniqueCount": 166,
+        "mergedCount": 2
+      },
+      "duplicateDois": 0,
+      "durationMs": 11108
+    },
+    {
+      "discipline": "Statistik",
+      "strategy": "Synonyme/DE",
+      "query": "Falsch-Entdeckungsrate multiples Testen",
+      "expandedQuery": "false discovery rate multiple testing",
+      "expected": "10.1111/j.2517-6161.1995.tb02031.x",
+      "rank": null,
+      "matchedTitle": null,
+      "sources": [],
+      "dedup": {
+        "rawCount": 110,
+        "uniqueCount": 110,
+        "mergedCount": 0
+      },
+      "duplicateDois": 0,
+      "durationMs": 876
+    },
+    {
+      "discipline": "Biomedizin",
+      "strategy": "DOI",
+      "query": "10.1136/bmj.n71",
+      "expandedQuery": "",
+      "expected": "10.1136/bmj.n71",
+      "rank": 1,
+      "matchedTitle": "The PRISMA 2020 statement: an updated guideline for reporting systematic reviews",
+      "sources": [
+        "crossref"
+      ],
+      "dedup": {
+        "rawCount": 122,
+        "uniqueCount": 122,
+        "mergedCount": 0
+      },
+      "duplicateDois": 0,
+      "durationMs": 10456
+    },
+    {
+      "discipline": "Biomedizin",
+      "strategy": "Titel",
+      "query": "The PRISMA 2020 statement: an updated guideline for reporting systematic reviews",
+      "expandedQuery": "",
+      "expected": "10.1136/bmj.n71",
+      "rank": null,
+      "matchedTitle": null,
+      "sources": [],
+      "dedup": {
+        "rawCount": 110,
+        "uniqueCount": 110,
+        "mergedCount": 0
+      },
+      "duplicateDois": 0,
+      "durationMs": 11072
+    },
+    {
+      "discipline": "Biomedizin",
+      "strategy": "Fachbegriffe",
+      "query": "PRISMA 2020 reporting guideline systematic reviews",
+      "expandedQuery": "",
+      "expected": "10.1136/bmj.n71",
+      "rank": null,
+      "matchedTitle": null,
+      "sources": [],
+      "dedup": {
+        "rawCount": 241,
+        "uniqueCount": 235,
+        "mergedCount": 6
+      },
+      "duplicateDois": 0,
+      "durationMs": 9024
+    },
+    {
+      "discipline": "Biomedizin",
+      "strategy": "Synonyme/DE",
+      "query": "systematische Übersichtsarbeit PRISMA 2020",
+      "expandedQuery": "systematic review prisma 2020",
+      "expected": "10.1136/bmj.n71",
+      "rank": null,
+      "matchedTitle": null,
+      "sources": [],
+      "dedup": {
+        "rawCount": 213,
+        "uniqueCount": 213,
+        "mergedCount": 0
+      },
+      "duplicateDois": 0,
+      "durationMs": 768
+    },
+    {
+      "discipline": "Informatik / KI",
+      "strategy": "DOI",
+      "query": "10.48550/arxiv.1706.03762",
+      "expandedQuery": "",
+      "expected": "10.48550/arxiv.1706.03762",
+      "rank": 1,
+      "matchedTitle": "Attention Is All You Need",
+      "sources": [
+        "arxiv"
+      ],
+      "dedup": {
+        "rawCount": 77,
+        "uniqueCount": 77,
+        "mergedCount": 0
+      },
+      "duplicateDois": 0,
+      "durationMs": 1363
+    },
+    {
+      "discipline": "Informatik / KI",
+      "strategy": "Titel",
+      "query": "Attention Is All You Need",
+      "expandedQuery": "",
+      "expected": "10.48550/arxiv.1706.03762",
+      "rank": 1,
+      "matchedTitle": "Attention Is All You Need",
+      "sources": [
+        "crossref"
+      ],
+      "dedup": {
+        "rawCount": 213,
+        "uniqueCount": 208,
+        "mergedCount": 5
+      },
+      "duplicateDois": 0,
+      "durationMs": 11105
+    },
+    {
+      "discipline": "Informatik / KI",
+      "strategy": "Fachbegriffe",
+      "query": "transformer architecture self-attention neural sequence transduction",
+      "expandedQuery": "transformer attention mechanism",
+      "expected": "10.48550/arxiv.1706.03762",
+      "rank": null,
+      "matchedTitle": null,
+      "sources": [],
+      "dedup": {
+        "rawCount": 246,
+        "uniqueCount": 240,
+        "mergedCount": 6
+      },
+      "duplicateDois": 0,
+      "durationMs": 1460
+    },
+    {
+      "discipline": "Informatik / KI",
+      "strategy": "Synonyme/DE",
+      "query": "Aufmerksamkeitsmechanismus Transformer",
+      "expandedQuery": "attention mechanism transformer",
+      "expected": "10.48550/arxiv.1706.03762",
+      "rank": null,
+      "matchedTitle": null,
+      "sources": [],
+      "dedup": {
+        "rawCount": 172,
+        "uniqueCount": 171,
+        "mergedCount": 1
+      },
+      "duplicateDois": 0,
+      "durationMs": 2594
+    },
+    {
+      "discipline": "Biotechnologie",
+      "strategy": "DOI",
+      "query": "10.1126/science.1225829",
+      "expandedQuery": "",
+      "expected": "10.1126/science.1225829",
+      "rank": 1,
+      "matchedTitle": "A Programmable Dual-RNA–Guided DNA Endonuclease in Adaptive Bacterial Immunity",
+      "sources": [
+        "crossref",
+        "europepmc"
+      ],
+      "dedup": {
+        "rawCount": 7,
+        "uniqueCount": 6,
+        "mergedCount": 1
+      },
+      "duplicateDois": 0,
+      "durationMs": 3195
+    },
+    {
+      "discipline": "Biotechnologie",
+      "strategy": "Titel",
+      "query": "A Programmable Dual-RNA–Guided DNA Endonuclease in Adaptive Bacterial Immunity",
+      "expandedQuery": "",
+      "expected": "10.1126/science.1225829",
+      "rank": 1,
+      "matchedTitle": "A programmable dual-RNA-guided DNA endonuclease in adaptive bacterial immunity.",
+      "sources": [
+        "europepmc",
+        "crossref"
+      ],
+      "dedup": {
+        "rawCount": 187,
+        "uniqueCount": 186,
+        "mergedCount": 1
+      },
+      "duplicateDois": 0,
+      "durationMs": 3650
+    },
+    {
+      "discipline": "Biotechnologie",
+      "strategy": "Fachbegriffe",
+      "query": "CRISPR Cas9 programmable dual-RNA DNA endonuclease",
+      "expandedQuery": "",
+      "expected": "10.1126/science.1225829",
+      "rank": 1,
+      "matchedTitle": "A Programmable Dual-RNA–Guided DNA Endonuclease in Adaptive Bacterial Immunity",
+      "sources": [
+        "crossref"
+      ],
+      "dedup": {
+        "rawCount": 111,
+        "uniqueCount": 111,
+        "mergedCount": 0
+      },
+      "duplicateDois": 0,
+      "durationMs": 11049
+    },
+    {
+      "discipline": "Biotechnologie",
+      "strategy": "Synonyme/DE",
+      "query": "CRISPR-Cas9 Genomeditierung",
+      "expandedQuery": "crispr cas9 genome editing",
+      "expected": "10.1126/science.1225829",
+      "rank": null,
+      "matchedTitle": null,
+      "sources": [],
+      "dedup": {
+        "rawCount": 78,
+        "uniqueCount": 78,
+        "mergedCount": 0
+      },
+      "duplicateDois": 0,
+      "durationMs": 3482
+    }
+  ]
+}

@@ -4,7 +4,7 @@ import crypto from 'node:crypto';
 import { getSecret, saveSecret, getCloudInfo } from './services.js';
 import { getGitHubStatus } from './integrations.js';
 import { testTurnitinConnection, isTurnitinConfigured } from './plagiarism.js';
-import { validateServiceUrl } from './security.js';
+import { allowsInsecureLocalAccess, validateServiceUrl } from './security.js';
 import { ROOT, projectKey } from './projects.js';
 
 const STATE_TTL_MS = 10 * 60 * 1000;
@@ -48,6 +48,28 @@ function base64Url(buf) {
   return Buffer.from(buf).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
 }
 
+const OAUTH_PROVIDERS = new Set(['openrouter', 'github', 'todoist', 'slack', 'dropbox', 'onedrive']);
+
+function isAllowedOAuthOrigin(parsed) {
+  if (!parsed || !parsed.hostname) return false;
+  const host = parsed.hostname.toLowerCase();
+  if (parsed.protocol === 'http:' && (host === 'localhost' || host === '127.0.0.1')) return true;
+  if (parsed.protocol !== 'https:') return false;
+  if (host.endsWith('.run.app')) return true;
+  if (host.endsWith('.cursor.app') || host.endsWith('.cursor.sh')) return true;
+  if (host.endsWith('.grok.computer') || host.endsWith('.any.dev')) return true;
+  return false;
+}
+
+function originFromUrl(raw) {
+  try {
+    const parsed = new URL(String(raw || '').trim());
+    return `${parsed.protocol}//${parsed.host}`;
+  } catch {
+    return '';
+  }
+}
+
 export function resolvePublicAppUrl(fallbackOrigin = '') {
   const envUrl = String(process.env.APP_URL || '').trim().replace(/\/+$/, '');
   if (envUrl && /^https?:\/\/[^/\s]+/i.test(envUrl)) return envUrl;
@@ -55,10 +77,7 @@ export function resolvePublicAppUrl(fallbackOrigin = '') {
   if (cleanOrigin) {
     try {
       const parsed = new URL(cleanOrigin);
-      const isAllowed =
-        (parsed.protocol === 'https:' && parsed.hostname.endsWith('.run.app')) ||
-        (parsed.protocol === 'http:' && (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1'));
-      if (isAllowed) return `${parsed.protocol}//${parsed.host}`;
+      if (isAllowedOAuthOrigin(parsed)) return `${parsed.protocol}//${parsed.host}`;
     } catch {
       // ignore invalid origin
     }
@@ -109,6 +128,9 @@ function getOAuthClientCreds(provider) {
 export function buildOAuthStart(provider, { origin = '' } = {}) {
   pruneStates();
   const id = String(provider || '').toLowerCase().trim();
+  if (!OAUTH_PROVIDERS.has(id)) {
+    throw new Error('OAuth wird für diesen Anbieter nicht unterstützt.');
+  }
   const callbackUrl = callbackUrlFor(id, origin);
   const state = base64Url(crypto.randomBytes(24));
 
@@ -269,14 +291,16 @@ export function buildOAuthStart(provider, { origin = '' } = {}) {
   throw new Error('OAuth wird für diesen Anbieter nicht unterstützt.');
 }
 
-function popupResultHtml({ ok, provider, message }) {
+function popupResultHtml({ ok, provider, message, targetOrigin = '' }) {
   const safeMsg = escapeHtml(message);
   const payload = JSON.stringify({
     type: ok ? 'OAUTH_AUTH_SUCCESS' : 'OAUTH_AUTH_ERROR',
     provider: String(provider || ''),
     message: String(message || ''),
   }).replace(/</g, '\\u003c');
-  return `<!doctype html><html lang="de"><head><meta charset="utf-8"><title>Verbindung</title><style>body{font:14px/1.5 "Segoe UI",system-ui,sans-serif;padding:28px;color:#142624;background:#f4f8f7;text-align:center}.card{max-width:420px;margin:24px auto;padding:22px;background:#fff;border:1px solid #cddad6;border-radius:10px;box-shadow:0 8px 24px #14312e18}h2{margin:0 0 8px;color:${ok ? '#16665b' : '#a1262c'}}p{margin:0 0 12px;color:#3d524f}</style></head><body><div class="card"><h2>${ok ? 'Verbindung erfolgreich' : 'Verbindung fehlgeschlagen'}</h2><p>${safeMsg}</p><p><small>Dieses Fenster schließt sich automatisch.</small></p></div><script>try{if(window.opener){window.opener.postMessage(${payload},'*');setTimeout(function(){window.close();},450);}}catch(e){}</script></body></html>`;
+  const safeOrigin = originFromUrl(targetOrigin);
+  const postTarget = JSON.stringify(safeOrigin || 'null');
+  return `<!doctype html><html lang="de"><head><meta charset="utf-8"><title>Verbindung</title><style>body{font:14px/1.5 "Segoe UI",system-ui,sans-serif;padding:28px;color:#142624;background:#f4f8f7;text-align:center}.card{max-width:420px;margin:24px auto;padding:22px;background:#fff;border:1px solid #cddad6;border-radius:10px;box-shadow:0 8px 24px #14312e18}h2{margin:0 0 8px;color:${ok ? '#16665b' : '#a1262c'}}p{margin:0 0 12px;color:#3d524f}</style></head><body><div class="card"><h2>${ok ? 'Verbindung erfolgreich' : 'Verbindung fehlgeschlagen'}</h2><p>${safeMsg}</p><p><small>Dieses Fenster schließt sich automatisch.</small></p></div><script>try{if(window.opener){var t=${postTarget};if(t&&t!=='null'){window.opener.postMessage(${payload},t);}setTimeout(function(){window.close();},450);}}catch(e){}</script></body></html>`;
 }
 
 export async function handleOAuthCallback(provider, query = {}) {
@@ -285,19 +309,23 @@ export async function handleOAuthCallback(provider, query = {}) {
   const code = String(query.code || '').trim();
   const state = String(query.state || '').trim();
   const oauthErr = String(query.error_description || query.error || '').trim();
+  if (!OAUTH_PROVIDERS.has(id)) {
+    return { status: 400, html: popupResultHtml({ ok: false, provider: id, message: 'Unbekannter OAuth-Anbieter.', targetOrigin: '' }) };
+  }
 
   if (oauthErr) {
-    return { status: 400, html: popupResultHtml({ ok: false, provider: id, message: `Anmeldung abgebrochen: ${oauthErr}` }) };
+    return { status: 400, html: popupResultHtml({ ok: false, provider: id, message: `Anmeldung abgebrochen: ${oauthErr}`, targetOrigin: '' }) };
   }
   if (!code || !state) {
-    return { status: 400, html: popupResultHtml({ ok: false, provider: id, message: 'Fehlender Autorisierungscode oder Status-Parameter.' }) };
+    return { status: 400, html: popupResultHtml({ ok: false, provider: id, message: 'Fehlender Autorisierungscode oder Status-Parameter.', targetOrigin: '' }) };
   }
 
   const entry = pendingStates.get(state);
   pendingStates.delete(state);
   if (!entry || entry.provider !== id || Date.now() - entry.createdAt > STATE_TTL_MS) {
-    return { status: 400, html: popupResultHtml({ ok: false, provider: id, message: 'Die Anmeldesitzung ist abgelaufen. Bitte erneut verbinden.' }) };
+    return { status: 400, html: popupResultHtml({ ok: false, provider: id, message: 'Die Anmeldesitzung ist abgelaufen. Bitte erneut verbinden.', targetOrigin: '' }) };
   }
+  const targetOrigin = originFromUrl(entry.callbackUrl);
 
   try {
     if (id === 'openrouter') {
@@ -321,6 +349,7 @@ export async function handleOAuthCallback(provider, query = {}) {
           ok: true,
           provider: 'openrouter',
           message: 'OpenRouter wurde verbunden – GPT-4o, Claude, Gemini & Llama stehen jetzt im Editor bereit.',
+          targetOrigin,
         }),
       };
     }
@@ -350,7 +379,7 @@ export async function handleOAuthCallback(provider, query = {}) {
       }
       return {
         status: 200,
-        html: popupResultHtml({ ok: true, provider: 'github', message: 'GitHub wurde erfolgreich verbunden.' }),
+        html: popupResultHtml({ ok: true, provider: 'github', message: 'GitHub wurde erfolgreich verbunden.' , targetOrigin }),
       };
     }
 
@@ -373,7 +402,7 @@ export async function handleOAuthCallback(provider, query = {}) {
       saveSecret('todoist', data.access_token);
       return {
         status: 200,
-        html: popupResultHtml({ ok: true, provider: 'todoist', message: 'Todoist wurde erfolgreich verbunden.' }),
+        html: popupResultHtml({ ok: true, provider: 'todoist', message: 'Todoist wurde erfolgreich verbunden.' , targetOrigin }),
       };
     }
 
@@ -398,7 +427,7 @@ export async function handleOAuthCallback(provider, query = {}) {
       saveSecret('slack', webhookUrl);
       return {
         status: 200,
-        html: popupResultHtml({ ok: true, provider: 'slack', message: 'Slack-Kanal wurde erfolgreich verbunden.' }),
+        html: popupResultHtml({ ok: true, provider: 'slack', message: 'Slack-Kanal wurde erfolgreich verbunden.' , targetOrigin }),
       };
     }
 
@@ -427,7 +456,7 @@ export async function handleOAuthCallback(provider, query = {}) {
       }
       return {
         status: 200,
-        html: popupResultHtml({ ok: true, provider: 'dropbox', message: 'Dropbox wurde erfolgreich verbunden.' }),
+        html: popupResultHtml({ ok: true, provider: 'dropbox', message: 'Dropbox wurde erfolgreich verbunden.' , targetOrigin }),
       };
     }
 
@@ -457,7 +486,7 @@ export async function handleOAuthCallback(provider, query = {}) {
       }
       return {
         status: 200,
-        html: popupResultHtml({ ok: true, provider: 'onedrive', message: 'Microsoft OneDrive wurde erfolgreich verbunden.' }),
+        html: popupResultHtml({ ok: true, provider: 'onedrive', message: 'Microsoft OneDrive wurde erfolgreich verbunden.' , targetOrigin }),
       };
     }
 
@@ -465,7 +494,7 @@ export async function handleOAuthCallback(provider, query = {}) {
   } catch (err) {
     return {
       status: 500,
-      html: popupResultHtml({ ok: false, provider: id, message: err?.message || 'OAuth-Anmeldung fehlgeschlagen.' }),
+      html: popupResultHtml({ ok: false, provider: id, message: err?.message || 'OAuth-Anmeldung fehlgeschlagen.', targetOrigin }),
     };
   }
 }
@@ -712,7 +741,7 @@ export async function testProviderConnection(provider) {
     }
 
     if (id === 'ollama') {
-      const host = validateServiceUrl(getSecret('ollama_host') || 'http://127.0.0.1:11434', { allowLoopback: true });
+      const host = validateServiceUrl(getSecret('ollama_host') || 'http://127.0.0.1:11434', { allowLoopback: allowsInsecureLocalAccess() });
       const res = await timedFetch(`${host}/api/tags`, {}, 2500);
       if (!res.ok) return { ok: false, message: `Ollama unter ${host} nicht erreichbar.` };
       const data = await res.json().catch(() => ({}));
@@ -723,7 +752,7 @@ export async function testProviderConnection(provider) {
     if (id === 'custom') {
       const base = getSecret('llm_base_url');
       if (!base) return { ok: false, message: 'Keine Basis-URL für eigenen Server gespeichert.' };
-      const safe = validateServiceUrl(base, { allowLoopback: true });
+      const safe = validateServiceUrl(base, { allowLoopback: allowsInsecureLocalAccess() });
       const key = getSecret('llm_api_key');
       const res = await timedFetch(`${safe.replace(/\/+$/, '')}/models`, {
         headers: key ? { Authorization: `Bearer ${key}` } : {},
@@ -811,7 +840,7 @@ export async function testProviderConnection(provider) {
       const user = getSecret('nextcloud_user');
       const pass = getSecret('nextcloud_password');
       if (!url || !user || !pass) return { ok: false, message: 'Bitte WebDAV-URL, Benutzername und App-Passwort angeben.' };
-      const safe = validateServiceUrl(url, { httpsOnly: true, allowLoopback: true });
+      const safe = validateServiceUrl(url, { httpsOnly: true, allowLoopback: allowsInsecureLocalAccess() });
       const auth = Buffer.from(`${user}:${pass}`).toString('base64');
       const res = await timedFetch(safe, {
         method: 'PROPFIND',

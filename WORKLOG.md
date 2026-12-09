@@ -4,15 +4,16 @@
 
 Der aktuelle Zwischenstand ergänzt die Einleitungsprüfung um profilabhängige Fragen, prüft Übergänge von Forschungslücke zu Forschungsfrage und verankert KI-Tiefenbefunde nur bei eindeutigem Originalzitat und konkreter Prüffrage. Die Rollen- und Freigabeprüfung für PDF-Markierungen lief erfolgreich gegen den lokalen Firestore-Emulator. Der Browserlauf bleibt auf Geräten mit vorhandenem Chromium wiederholbar.
 
-Arbeitsbranch `editor-roadmap-and-tex-fixes` im Repository `MuluundTreviin1130/Editor-new`. Die Aufgaben und Abnahmekriterien stehen in [TODO.md](TODO.md). Der folgende Einstieg bezieht sich auf den Node-Editor dieses Branches.
+**Arbeitsbasis: Branch `main`** im Repository `MuluundTreviin1130/Editor-new` (actual version; Zielname `manuscript-editor`). Die Aufgaben und Abnahmekriterien stehen in [TODO.md](TODO.md). Feature-Branch `editor-roadmap-and-tex-fixes` ist Historie und liegt hinter `main`.
 
 ### Auf einem anderen Rechner einsteigen
 
 Für einen neuen Checkout
 
 ~~~sh
-git clone --branch editor-roadmap-and-tex-fixes https://github.com/MuluundTreviin1130/Editor-new.git
+git clone https://github.com/MuluundTreviin1130/Editor-new.git
 cd Editor-new
+git switch main
 git log -3 --oneline
 ~~~
 
@@ -20,11 +21,11 @@ Für einen vorhandenen sauberen Checkout
 
 ~~~sh
 git fetch origin
-git switch editor-roadmap-and-tex-fixes
-git pull --ff-only
+git switch main
+git pull --ff-only origin main
 ~~~
 
-Node 22 oder neuer und Bun für die eingecheckte Sperrdatei verwenden. `bun install --frozen-lockfile` installiert die Projektabhängigkeiten. `npm start` startet den Editor. Die Konsole zeigt die Adresse an. Ein neues, leeres Testprojekt eignet sich für Schreib- und Importversuche. Die Vorgaben zur persönlichen Windows-/MiKTeX-Installation stehen im historischen Protokoll weiter unten.
+Node 22 oder neuer. `npm ci` installiert die Projektabhängigkeiten. `npm start` startet den Editor. Die Konsole zeigt die Adresse an. Ein neues, leeres Testprojekt eignet sich für Schreib- und Importversuche. Die Vorgaben zur persönlichen Windows-/MiKTeX-Installation stehen im historischen Protokoll weiter unten.
 
 ### Implementierte Arbeitsabläufe und Einstiegspunkte
 
@@ -85,19 +86,25 @@ Arbeitsbasis: GitHub `main` in `MuluundTreviin1130/Editor-new` (actual version).
 
 | Check | Ergebnis |
 | --- | --- |
-| App / GitHub main | Lauffähig; Cloud-Build-Check an `main` beobachtet |
+| App / GitHub main | Lauffähig; Stack Cleanup → Slim → Security/Publish nach `main` |
 | KI-Tiefenprüfung lokal | ok; UI zeigt Prüffrage, Bestätigen/Ausblenden, „Erneut prüfen“ |
-| KI-Tiefenprüfung live | blockiert ohne Modell-Key |
+| KI-Tiefenprüfung live | OPENAI an published App gebunden; Lauf auf Live-URL noch offen |
 | Firestore Rules (lokal) | bestehendes Skript `scripts/check-reading-permissions.mjs` |
-| 2 echte Konten Freigabe | blockiert |
-| Hochschulzugang Browser vs API | Matrix in `scripts/campus-access-matrix.json`; Live-Uni-Login blockiert; lizenzierte APIs ohne Keys = `missing_key` |
+| 2 echte Konten Freigabe | blockiert — Status `scripts/firebase-two-accounts-status.json` |
+| Hochschulzugang Browser vs API | Matrix finalisiert (`scripts/campus-access-matrix.json`); freie APIs ok; Live-Uni-Login + lizenzierte Keys offen |
 | Harness | `scripts/accept-paket-b.mjs` |
+| Security/Publish | Auth für KI-/Content-Routen; OAuth-Allowlist + Callback-Origin; Sync scrubt Secrets; Preview live |
+| Startseite | Ordner `starting-page/` (Landing, klar vom Editor-Root getrennt) |
+| Repo-Sauberkeit | `main` = sole actual; Sample-PDFs/AI-Studio-Dump aus Git entfernt; Slim-Publish `apps/editor-hosted` |
+
+**Published Preview:** https://manuscript-editor.apps.grok.bot (privat). Weitere Provider-Secrets bewusst optional; Fallback lokal.
 
 **Offen für Paket B (mit externen Konten / Live-Modellen):**
 
-1. Projektfreigaben und PDF-Markierungen mit zwei echten angemeldeten Konten gegen Firebase Auth / Firestore prüfen.
-2. Hochschulzugänge je Anbieter mit einem real lizenzierten Konto getrennt nach Browserzugang und integrierter API-Suche verifizieren.
-3. KI-Tiefenprüfung mit einem verbundenen Live-Modell ausführen und Zitatverankerung, Bestätigen, Ausblenden sowie erneute Prüfung kontrollieren.
+1. Projektfreigaben und PDF-Markierungen mit zwei echten angemeldeten Konten gegen Firebase Auth / Firestore prüfen (`scripts/firebase-two-accounts-status.json`).
+2. Hochschulzugänge je Anbieter mit einem real lizenzierten Konto: Browser-Volltext je Verlag (Editor-Suche freier Anbieter ist verifiziert).
+3. KI-Tiefenprüfung auf der published App mit gebundenem OPENAI ausführen (Zitat, Prüffrage, Bestätigen, Ausblenden, Erneut prüfen).
+4. Manuelles Repo-Rename `Editor-new` → `manuscript-editor` in GitHub Settings.
 
 ## Historischer Arbeitsstand vom 27. November 2026
 

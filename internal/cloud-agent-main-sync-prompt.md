@@ -28,9 +28,9 @@ Eine einzige gültige Version mit den aktuellen Änderungen der letzten Tage. Ve
 
 `Editor-new` → `manuscript-editor`. URL `https://github.com/MuluundTreviin1130/manuscript-editor` prüfen. Marker/README anpassen.
 
-### C — Startseite als eigenes Repo
+### C — Startseite im selben Repo, klar abgrenzen
 
-`starting-page` prüfen/anlegen (privat). Landing als `index.html` auf `main`, plus `actual-version.md` / `AGENTS.md` (Startseite hier; Editor in `manuscript-editor`).
+Ordner `starting-page/` auf `main` (Landing `index.html` + README/AGENTS). Sichtbar als Startseite kennzeichnen; keine Editor-Logik. Design-Tour `MuluWrites-Startseite-Tour` nur Referenz.
 
 ### D — Aufräumen
 

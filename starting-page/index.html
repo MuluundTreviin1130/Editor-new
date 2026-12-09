@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>4writing — Startseite</title>
+  <meta name="description" content="Startseite / Landing für 4writing. Nicht der Manuskript-Editor." />
+  <style>
+    :root {
+      --ink: #1a2421;
+      --muted: #4a5c57;
+      --paper: #f7f3ea;
+      --band: #0f3d36;
+      --accent: #c45c26;
+      --line: #d5cdc0;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 500px at 10% -10%, #e8efe9 0%, transparent 55%),
+        linear-gradient(180deg, #efe8da 0%, var(--paper) 42%, #ebe4d6 100%);
+    }
+    .ribbon {
+      background: var(--band);
+      color: #e8f2ef;
+      font-family: "Segoe UI", system-ui, sans-serif;
+      font-size: 0.82rem;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      padding: 0.65rem 1.25rem;
+      border-bottom: 3px solid var(--accent);
+    }
+    main {
+      max-width: 42rem;
+      margin: 0 auto;
+      padding: 3.5rem 1.5rem 4rem;
+    }
+    .label {
+      display: inline-block;
+      font-family: "Segoe UI", system-ui, sans-serif;
+      font-size: 0.75rem;
+      font-weight: 600;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--accent);
+      border: 1px solid var(--accent);
+      padding: 0.25rem 0.55rem;
+      margin-bottom: 1rem;
+    }
+    h1 {
+      font-size: clamp(2.4rem, 6vw, 3.4rem);
+      line-height: 1.05;
+      font-weight: 600;
+      margin: 0 0 0.75rem;
+      letter-spacing: -0.02em;
+    }
+    .lede {
+      font-size: 1.15rem;
+      line-height: 1.45;
+      color: var(--muted);
+      margin: 0 0 1.75rem;
+      max-width: 34rem;
+    }
+    .note {
+      border-top: 1px solid var(--line);
+      border-bottom: 1px solid var(--line);
+      padding: 1rem 0;
+      margin: 0 0 1.75rem;
+      font-family: "Segoe UI", system-ui, sans-serif;
+      font-size: 0.95rem;
+      color: var(--muted);
+    }
+    .note strong { color: var(--ink); }
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.75rem 1rem;
+      font-family: "Segoe UI", system-ui, sans-serif;
+    }
+    a.cta {
+      display: inline-block;
+      background: var(--band);
+      color: #f4faf8;
+      text-decoration: none;
+      padding: 0.7rem 1.15rem;
+      border-radius: 2px;
+    }
+    a.cta:hover { filter: brightness(1.08); }
+    a.secondary {
+      color: var(--band);
+      align-self: center;
+      font-size: 0.95rem;
+    }
+  </style>
+</head>
+<body>
+  <div class="ribbon" role="note">Startseite · Landing · kein Editor</div>
+  <main>
+    <span class="label">starting-page/</span>
+    <h1>4writing</h1>
+    <p class="lede">Einstiegsseite für das Produkt. Der Manuskript-Editor liegt getrennt im Repo-Root und wird hier nicht geladen.</p>
+    <p class="note"><strong>Abgrenzung:</strong> Dateien unter <code>starting-page/</code> sind nur Landing/Marketing. Editor-UI, Server und Vorlagen gehören nicht in diesen Ordner.</p>
+    <div class="actions">
+      <a class="cta" href="../">Zum Editor (Repo-Root)</a>
+      <a class="secondary" href="./README.md">Ordner-README</a>
+    </div>
+  </main>
+</body>
+</html>

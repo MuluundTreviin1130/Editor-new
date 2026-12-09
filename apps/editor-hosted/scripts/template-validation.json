@@ -1,0 +1,1015 @@
+{
+  "date": "2026-12-09",
+  "engineDistribution": "TeX Live 2026",
+  "manuscript": "editing-qa-review/main.tex",
+  "checks": [
+    {
+      "input": "fixture",
+      "template": "aastex-701",
+      "engine": "pdflatex",
+      "pages": 1,
+      "pdf": true,
+      "contents": {
+        "equation": true,
+        "table": true,
+        "image": true,
+        "figureCaption": true,
+        "references": true,
+        "resolvedCitations": true
+      },
+      "loadedClass": "aastex701.cls",
+      "bibliographyStyle": "aasjournalv7.bst",
+      "warnings": [],
+      "error": ""
+    },
+    {
+      "input": "fixture",
+      "template": "aastex-702",
+      "engine": "pdflatex",
+      "pages": 1,
+      "pdf": true,
+      "contents": {
+        "equation": true,
+        "table": true,
+        "image": true,
+        "figureCaption": true,
+        "references": true,
+        "resolvedCitations": true
+      },
+      "loadedClass": "aastex702.cls",
+      "bibliographyStyle": "aasjournalv7.bst",
+      "warnings": [],
+      "error": ""
+    },
+    {
+      "input": "fixture",
+      "template": "achemso",
+      "engine": "pdflatex",
+      "pages": 2,
+      "pdf": true,
+      "contents": {
+        "equation": true,
+        "table": true,
+        "image": true,
+        "figureCaption": true,
+        "references": true,
+        "resolvedCitations": true
+      },
+      "loadedClass": "achemso.cls",
+      "bibliographyStyle": "achemso.bst",
+      "warnings": [],
+      "error": ""
+    },
+    {
+      "input": "fixture",
+      "template": "acl-lualatex",
+      "engine": "lualatex",
+      "pages": 1,
+      "pdf": true,
+      "contents": {
+        "equation": true,
+        "table": true,
+        "image": true,
+        "figureCaption": true,
+        "references": true,
+        "resolvedCitations": true
+      },
+      "loadedClass": "article.cls",
+      "bibliographyStyle": "acl_natbib.bst",
+      "warnings": [],
+      "error": ""
+    },
+    {
+      "input": "fixture",
+      "template": "acl-pdflatex",
+      "engine": "pdflatex",
+      "pages": 1,
+      "pdf": true,
+      "contents": {
+        "equation": true,
+        "table": true,
+        "image": true,
+        "figureCaption": true,
+        "references": true,
+        "resolvedCitations": true
+      },
+      "loadedClass": "article.cls",
+      "bibliographyStyle": "acl_natbib.bst",
+      "warnings": [],
+      "error": ""
+    },
+    {
+      "input": "fixture",
+      "template": "acmart-acmsmall",
+      "engine": "pdflatex",
+      "pages": 1,
+      "pdf": true,
+      "contents": {
+        "equation": true,
+        "table": true,
+        "image": true,
+        "figureCaption": true,
+        "references": true,
+        "resolvedCitations": true
+      },
+      "loadedClass": "acmart.cls",
+      "bibliographyStyle": "ACM-Reference-Format.bst",
+      "warnings": [],
+      "error": ""
+    },
+    {
+      "input": "fixture",
+      "template": "acmart-acmsmall-submission",
+      "engine": "pdflatex",
+      "pages": 1,
+      "pdf": true,
+      "contents": {
+        "equation": true,
+        "table": true,
+        "image": true,
+        "figureCaption": true,
+        "references": true,
+        "resolvedCitations": true
+      },
+      "loadedClass": "acmart.cls",
+      "bibliographyStyle": "ACM-Reference-Format.bst",
+      "warnings": [],
+      "error": ""
+    },
+    {
+      "input": "fixture",
+      "template": "acmart-manuscript",
+      "engine": "pdflatex",
+      "pages": 1,
+      "pdf": true,
+      "contents": {
+        "equation": true,
+        "table": true,
+        "image": true,
+        "figureCaption": true,
+        "references": true,
+        "resolvedCitations": true
+      },
+      "loadedClass": "acmart.cls",
+      "bibliographyStyle": "ACM-Reference-Format.bst",
+      "warnings": [],
+      "error": ""
+    },
+    {
+      "input": "fixture",
+      "template": "acmart-sigconf",
+      "engine": "pdflatex",
+      "pages": 1,
+      "pdf": true,
+      "contents": {
+        "equation": true,
+        "table": true,
+        "image": true,
+        "figureCaption": true,
+        "references": true,
+        "resolvedCitations": true
+      },
+      "loadedClass": "acmart.cls",
+      "bibliographyStyle": "ACM-Reference-Format.bst",
+      "warnings": [],
+      "error": ""
+    },
+    {
+      "input": "fixture",
+      "template": "article-1col",
+      "engine": "pdflatex",
+      "pages": 1,
+      "pdf": true,
+      "contents": {
+        "equation": true,
+        "table": true,
+        "image": true,
+        "figureCaption": true,
+        "references": true,
+        "resolvedCitations": true
+      },
+      "loadedClass": "article.cls",
+      "bibliographyStyle": "plainnat.bst",
+      "warnings": [],
+      "error": ""
+    },
+    {
+      "input": "fixture",
+      "template": "article-2col",
+      "engine": "pdflatex",
+      "pages": 1,
+      "pdf": true,
+      "contents": {
+        "equation": true,
+        "table": true,
+        "image": true,
+        "figureCaption": true,
+        "references": true,
+        "resolvedCitations": true
+      },
+      "loadedClass": "article.cls",
+      "bibliographyStyle": "plainnat.bst",
+      "warnings": [],
+      "error": ""
+    },
+    {
+      "input": "fixture",
+      "template": "cas-dc",
+      "engine": "pdflatex",
+      "pages": 1,
+      "pdf": true,
+      "contents": {
+        "equation": true,
+        "table": true,
+        "image": true,
+        "figureCaption": true,
+        "references": true,
+        "resolvedCitations": true
+      },
+      "loadedClass": "cas-dc.cls",
+      "bibliographyStyle": "cas-model2-names.bst",
+      "warnings": [],
+      "error": ""
+    },
+    {
+      "input": "fixture",
+      "template": "cas-sc",
+      "engine": "pdflatex",
+      "pages": 2,
+      "pdf": true,
+      "contents": {
+        "equation": true,
+        "table": true,
+        "image": true,
+        "figureCaption": true,
+        "references": true,
+        "resolvedCitations": true
+      },
+      "loadedClass": "cas-sc.cls",
+      "bibliographyStyle": "cas-model2-names.bst",
+      "warnings": [],
+      "error": ""
+    },
+    {
+      "input": "fixture",
+      "template": "colt-2026",
+      "engine": "pdflatex",
+      "pages": 1,
+      "pdf": true,
+      "contents": {
+        "equation": true,
+        "table": true,
+        "image": true,
+        "figureCaption": true,
+        "references": true,
+        "resolvedCitations": true
+      },
+      "loadedClass": "colt2026.cls",
+      "bibliographyStyle": "plainnat.bst",
+      "warnings": [],
+      "error": ""
+    },
+    {
+      "input": "fixture",
+      "template": "elsarticle-5p",
+      "engine": "pdflatex",
+      "pages": 1,
+      "pdf": true,
+      "contents": {
+        "equation": true,
+        "table": true,
+        "image": true,
+        "figureCaption": true,
+        "references": true,
+        "resolvedCitations": true
+      },
+      "loadedClass": "elsarticle.cls",
+      "bibliographyStyle": "elsarticle-num.bst",
+      "warnings": [],
+      "error": ""
+    },
+    {
+      "input": "fixture",
+      "template": "elsarticle-harv",
+      "engine": "pdflatex",
+      "pages": 1,
+      "pdf": true,
+      "contents": {
+        "equation": true,
+        "table": true,
+        "image": true,
+        "figureCaption": true,
+        "references": true,
+        "resolvedCitations": true
+      },
+      "loadedClass": "elsarticle.cls",
+      "bibliographyStyle": "elsarticle-harv.bst",
+      "warnings": [],
+      "error": ""
+    },
+    {
+      "input": "fixture",
+      "template": "elsarticle-num",
+      "engine": "pdflatex",
+      "pages": 1,
+      "pdf": true,
+      "contents": {
+        "equation": true,
+        "table": true,
+        "image": true,
+        "figureCaption": true,
+        "references": true,
+        "resolvedCitations": true
+      },
+      "loadedClass": "elsarticle.cls",
+      "bibliographyStyle": "elsarticle-num.bst",
+      "warnings": [],
+      "error": ""
+    },
+    {
+      "input": "fixture",
+      "template": "elsarticle-num-names",
+      "engine": "pdflatex",
+      "pages": 1,
+      "pdf": true,
+      "contents": {
+        "equation": true,
+        "table": true,
+        "image": true,
+        "figureCaption": true,
+        "references": true,
+        "resolvedCitations": true
+      },
+      "loadedClass": "elsarticle.cls",
+      "bibliographyStyle": "elsarticle-num-names.bst",
+      "warnings": [],
+      "error": ""
+    },
+    {
+      "input": "fixture",
+      "template": "icml-2026",
+      "engine": "pdflatex",
+      "pages": 1,
+      "pdf": true,
+      "contents": {
+        "equation": true,
+        "table": true,
+        "image": true,
+        "figureCaption": true,
+        "references": true,
+        "resolvedCitations": true
+      },
+      "loadedClass": "article.cls",
+      "bibliographyStyle": "icml2026.bst",
+      "warnings": [],
+      "error": ""
+    },
+    {
+      "input": "fixture",
+      "template": "ieee-compsoc-conf",
+      "engine": "pdflatex",
+      "pages": 1,
+      "pdf": true,
+      "contents": {
+        "equation": true,
+        "table": true,
+        "image": true,
+        "figureCaption": true,
+        "references": true,
+        "resolvedCitations": true
+      },
+      "loadedClass": "IEEEtran.cls",
+      "bibliographyStyle": "IEEEtran.bst",
+      "warnings": [],
+      "error": ""
+    },
+    {
+      "input": "fixture",
+      "template": "ieee-compsoc-journal",
+      "engine": "pdflatex",
+      "pages": 1,
+      "pdf": true,
+      "contents": {
+        "equation": true,
+        "table": true,
+        "image": true,
+        "figureCaption": true,
+        "references": true,
+        "resolvedCitations": true
+      },
+      "loadedClass": "IEEEtran.cls",
+      "bibliographyStyle": "IEEEtran.bst",
+      "warnings": [],
+      "error": ""
+    },
+    {
+      "input": "fixture",
+      "template": "ieee-comsoc",
+      "engine": "pdflatex",
+      "pages": 1,
+      "pdf": true,
+      "contents": {
+        "equation": true,
+        "table": true,
+        "image": true,
+        "figureCaption": true,
+        "references": true,
+        "resolvedCitations": true
+      },
+      "loadedClass": "IEEEtran.cls",
+      "bibliographyStyle": "IEEEtran.bst",
+      "warnings": [],
+      "error": ""
+    },
+    {
+      "input": "fixture",
+      "template": "ieee-conf",
+      "engine": "pdflatex",
+      "pages": 1,
+      "pdf": true,
+      "contents": {
+        "equation": true,
+        "table": true,
+        "image": true,
+        "figureCaption": true,
+        "references": true,
+        "resolvedCitations": true
+      },
+      "loadedClass": "IEEEtran.cls",
+      "bibliographyStyle": "IEEEtran.bst",
+      "warnings": [],
+      "error": ""
+    },
+    {
+      "input": "fixture",
+      "template": "ieee-journal",
+      "engine": "pdflatex",
+      "pages": 1,
+      "pdf": true,
+      "contents": {
+        "equation": true,
+        "table": true,
+        "image": true,
+        "figureCaption": true,
+        "references": true,
+        "resolvedCitations": true
+      },
+      "loadedClass": "IEEEtran.cls",
+      "bibliographyStyle": "IEEEtran.bst",
+      "warnings": [],
+      "error": ""
+    },
+    {
+      "input": "fixture",
+      "template": "ieee-transmag",
+      "engine": "pdflatex",
+      "pages": 1,
+      "pdf": true,
+      "contents": {
+        "equation": true,
+        "table": true,
+        "image": true,
+        "figureCaption": true,
+        "references": true,
+        "resolvedCitations": true
+      },
+      "loadedClass": "IEEEtran.cls",
+      "bibliographyStyle": "IEEEtran.bst",
+      "warnings": [],
+      "error": ""
+    },
+    {
+      "input": "fixture",
+      "template": "llncs",
+      "engine": "pdflatex",
+      "pages": 1,
+      "pdf": true,
+      "contents": {
+        "equation": true,
+        "table": true,
+        "image": true,
+        "figureCaption": true,
+        "references": true,
+        "resolvedCitations": true
+      },
+      "loadedClass": "llncs.cls",
+      "bibliographyStyle": "splncs04.bst",
+      "warnings": [],
+      "error": ""
+    },
+    {
+      "input": "fixture",
+      "template": "mdpi",
+      "engine": "pdflatex",
+      "pages": 1,
+      "pdf": true,
+      "contents": {
+        "equation": true,
+        "table": true,
+        "image": true,
+        "figureCaption": true,
+        "references": true,
+        "resolvedCitations": true
+      },
+      "loadedClass": "mdpi.cls",
+      "bibliographyStyle": "mdpi.bst",
+      "warnings": [],
+      "error": ""
+    },
+    {
+      "input": "fixture",
+      "template": "medphys-2021",
+      "engine": "pdflatex",
+      "pages": 1,
+      "pdf": true,
+      "contents": {
+        "equation": true,
+        "table": true,
+        "image": true,
+        "figureCaption": true,
+        "references": true,
+        "resolvedCitations": true
+      },
+      "loadedClass": "article.cls",
+      "bibliographyStyle": "medphy.bst",
+      "warnings": [],
+      "error": ""
+    },
+    {
+      "input": "fixture",
+      "template": "nature-portfolio",
+      "engine": "pdflatex",
+      "pages": 2,
+      "pdf": true,
+      "contents": {
+        "equation": true,
+        "table": true,
+        "image": true,
+        "figureCaption": true,
+        "references": true,
+        "resolvedCitations": true
+      },
+      "loadedClass": "sn-jnl.cls",
+      "bibliographyStyle": "sn-nature.bst",
+      "warnings": [],
+      "error": ""
+    },
+    {
+      "input": "fixture",
+      "template": "oup-authoring",
+      "engine": "pdflatex",
+      "pages": 1,
+      "pdf": true,
+      "contents": {
+        "equation": true,
+        "table": true,
+        "image": true,
+        "figureCaption": true,
+        "references": true,
+        "resolvedCitations": true
+      },
+      "loadedClass": "oup-authoring-template.cls",
+      "bibliographyStyle": "abbrvnat.bst",
+      "warnings": [],
+      "error": ""
+    },
+    {
+      "input": "fixture",
+      "template": "plos-one",
+      "engine": "pdflatex",
+      "pages": 1,
+      "pdf": true,
+      "contents": {
+        "equation": true,
+        "table": true,
+        "image": true,
+        "figureCaption": true,
+        "references": true,
+        "resolvedCitations": true
+      },
+      "loadedClass": "article.cls",
+      "bibliographyStyle": "plos2025.bst",
+      "warnings": [],
+      "error": ""
+    },
+    {
+      "input": "fixture",
+      "template": "pvldb",
+      "engine": "pdflatex",
+      "pages": 1,
+      "pdf": true,
+      "contents": {
+        "equation": true,
+        "table": true,
+        "image": true,
+        "figureCaption": true,
+        "references": true,
+        "resolvedCitations": true
+      },
+      "loadedClass": "acmart.cls",
+      "bibliographyStyle": "ACM-Reference-Format.bst",
+      "warnings": [],
+      "error": ""
+    },
+    {
+      "input": "fixture",
+      "template": "revtex-aip",
+      "engine": "pdflatex",
+      "pages": 1,
+      "pdf": true,
+      "contents": {
+        "equation": true,
+        "table": true,
+        "image": true,
+        "figureCaption": true,
+        "references": true,
+        "resolvedCitations": true
+      },
+      "loadedClass": "revtex4-2.cls",
+      "bibliographyStyle": "aipnum4-2.bst",
+      "warnings": [],
+      "error": ""
+    },
+    {
+      "input": "fixture",
+      "template": "revtex-aps",
+      "engine": "pdflatex",
+      "pages": 1,
+      "pdf": true,
+      "contents": {
+        "equation": true,
+        "table": true,
+        "image": true,
+        "figureCaption": true,
+        "references": true,
+        "resolvedCitations": true
+      },
+      "loadedClass": "revtex4-2.cls",
+      "bibliographyStyle": "apsrev4-2.bst",
+      "warnings": [],
+      "error": ""
+    },
+    {
+      "input": "fixture",
+      "template": "revtex-sor",
+      "engine": "pdflatex",
+      "pages": 1,
+      "pdf": true,
+      "contents": {
+        "equation": true,
+        "table": true,
+        "image": true,
+        "figureCaption": true,
+        "references": true,
+        "resolvedCitations": true
+      },
+      "loadedClass": "revtex4-2.cls",
+      "bibliographyStyle": "aipauth4-2.bst",
+      "warnings": [],
+      "error": ""
+    },
+    {
+      "input": "fixture",
+      "template": "rss-2026",
+      "engine": "pdflatex",
+      "pages": 1,
+      "pdf": true,
+      "contents": {
+        "equation": true,
+        "table": true,
+        "image": true,
+        "figureCaption": true,
+        "references": true,
+        "resolvedCitations": true
+      },
+      "loadedClass": "IEEEtran.cls",
+      "bibliographyStyle": "plainnat.bst",
+      "warnings": [],
+      "error": ""
+    },
+    {
+      "input": "fixture",
+      "template": "scrartcl",
+      "engine": "pdflatex",
+      "pages": 1,
+      "pdf": true,
+      "contents": {
+        "equation": true,
+        "table": true,
+        "image": true,
+        "figureCaption": true,
+        "references": true,
+        "resolvedCitations": true
+      },
+      "loadedClass": "scrartcl.cls",
+      "bibliographyStyle": "plainnat.bst",
+      "warnings": [],
+      "error": ""
+    },
+    {
+      "input": "fixture",
+      "template": "sn-jnl-1col",
+      "engine": "pdflatex",
+      "pages": 2,
+      "pdf": true,
+      "contents": {
+        "equation": true,
+        "table": true,
+        "image": true,
+        "figureCaption": true,
+        "references": true,
+        "resolvedCitations": true
+      },
+      "loadedClass": "sn-jnl.cls",
+      "bibliographyStyle": "sn-mathphys-num.bst",
+      "warnings": [],
+      "error": ""
+    },
+    {
+      "input": "fixture",
+      "template": "sn-jnl-2col",
+      "engine": "pdflatex",
+      "pages": 1,
+      "pdf": true,
+      "contents": {
+        "equation": true,
+        "table": true,
+        "image": true,
+        "figureCaption": true,
+        "references": true,
+        "resolvedCitations": true
+      },
+      "loadedClass": "sn-jnl.cls",
+      "bibliographyStyle": "sn-mathphys-num.bst",
+      "warnings": [],
+      "error": ""
+    },
+    {
+      "input": "fixture",
+      "template": "uai-2026",
+      "engine": "pdflatex",
+      "pages": 1,
+      "pdf": true,
+      "contents": {
+        "equation": true,
+        "table": true,
+        "image": true,
+        "figureCaption": true,
+        "references": true,
+        "resolvedCitations": true
+      },
+      "loadedClass": "uai2026.cls",
+      "bibliographyStyle": "plainnat.bst",
+      "warnings": [],
+      "error": ""
+    },
+    {
+      "input": "fixture",
+      "template": "usenix-2019",
+      "engine": "pdflatex",
+      "pages": 1,
+      "pdf": true,
+      "contents": {
+        "equation": true,
+        "table": true,
+        "image": true,
+        "figureCaption": true,
+        "references": true,
+        "resolvedCitations": true
+      },
+      "loadedClass": "article.cls",
+      "bibliographyStyle": "plain.bst",
+      "warnings": [],
+      "error": ""
+    },
+    {
+      "input": "fixture",
+      "template": "wiley-njd-v5",
+      "engine": "xelatex",
+      "pages": 1,
+      "pdf": true,
+      "contents": {
+        "equation": true,
+        "table": true,
+        "image": true,
+        "figureCaption": true,
+        "references": true,
+        "resolvedCitations": true
+      },
+      "loadedClass": "WileyNJDv5.cls",
+      "bibliographyStyle": "WileyNJD-AMA.bst",
+      "warnings": [],
+      "error": ""
+    },
+    {
+      "input": "manuscript",
+      "template": "aastex-701",
+      "engine": "pdflatex",
+      "pages": 21,
+      "pdf": true,
+      "contents": {
+        "renderedText": true
+      },
+      "loadedClass": "aastex701.cls",
+      "bibliographyStyle": "aasjournalv7.bst",
+      "warnings": [],
+      "error": ""
+    },
+    {
+      "input": "manuscript",
+      "template": "achemso",
+      "engine": "pdflatex",
+      "pages": 39,
+      "pdf": true,
+      "contents": {
+        "renderedText": true
+      },
+      "loadedClass": "achemso.cls",
+      "bibliographyStyle": "achemso.bst",
+      "warnings": [],
+      "error": ""
+    },
+    {
+      "input": "manuscript",
+      "template": "acl-pdflatex",
+      "engine": "pdflatex",
+      "pages": 20,
+      "pdf": true,
+      "contents": {
+        "renderedText": true
+      },
+      "loadedClass": "article.cls",
+      "bibliographyStyle": "acl_natbib.bst",
+      "warnings": [],
+      "error": ""
+    },
+    {
+      "input": "manuscript",
+      "template": "acmart-sigconf",
+      "engine": "pdflatex",
+      "pages": 15,
+      "pdf": true,
+      "contents": {
+        "renderedText": true
+      },
+      "loadedClass": "acmart.cls",
+      "bibliographyStyle": "ACM-Reference-Format.bst",
+      "warnings": [],
+      "error": ""
+    },
+    {
+      "input": "manuscript",
+      "template": "article-1col",
+      "engine": "pdflatex",
+      "pages": 24,
+      "pdf": true,
+      "contents": {
+        "renderedText": true
+      },
+      "loadedClass": "article.cls",
+      "bibliographyStyle": "plainnat.bst",
+      "warnings": [],
+      "error": ""
+    },
+    {
+      "input": "manuscript",
+      "template": "elsarticle-num",
+      "engine": "pdflatex",
+      "pages": 26,
+      "pdf": true,
+      "contents": {
+        "renderedText": true
+      },
+      "loadedClass": "elsarticle.cls",
+      "bibliographyStyle": "elsarticle-num.bst",
+      "warnings": [],
+      "error": ""
+    },
+    {
+      "input": "manuscript",
+      "template": "ieee-journal",
+      "engine": "pdflatex",
+      "pages": 15,
+      "pdf": true,
+      "contents": {
+        "renderedText": true
+      },
+      "loadedClass": "IEEEtran.cls",
+      "bibliographyStyle": "IEEEtran.bst",
+      "warnings": [],
+      "error": ""
+    },
+    {
+      "input": "manuscript",
+      "template": "mdpi",
+      "engine": "pdflatex",
+      "pages": 23,
+      "pdf": true,
+      "contents": {
+        "renderedText": true
+      },
+      "loadedClass": "mdpi.cls",
+      "bibliographyStyle": "mdpi.bst",
+      "warnings": [],
+      "error": ""
+    },
+    {
+      "input": "manuscript",
+      "template": "medphys-2021",
+      "engine": "pdflatex",
+      "pages": 25,
+      "pdf": true,
+      "contents": {
+        "renderedText": true
+      },
+      "loadedClass": "article.cls",
+      "bibliographyStyle": "medphy.bst",
+      "warnings": [],
+      "error": ""
+    },
+    {
+      "input": "manuscript",
+      "template": "nature-portfolio",
+      "engine": "pdflatex",
+      "pages": 29,
+      "pdf": true,
+      "contents": {
+        "renderedText": true
+      },
+      "loadedClass": "sn-jnl.cls",
+      "bibliographyStyle": "sn-nature.bst",
+      "warnings": [],
+      "error": ""
+    },
+    {
+      "input": "manuscript",
+      "template": "oup-authoring",
+      "engine": "pdflatex",
+      "pages": 15,
+      "pdf": true,
+      "contents": {
+        "renderedText": true
+      },
+      "loadedClass": "oup-authoring-template.cls",
+      "bibliographyStyle": "abbrvnat.bst",
+      "warnings": [],
+      "error": ""
+    },
+    {
+      "input": "manuscript",
+      "template": "plos-one",
+      "engine": "pdflatex",
+      "pages": 20,
+      "pdf": true,
+      "contents": {
+        "renderedText": true
+      },
+      "loadedClass": "article.cls",
+      "bibliographyStyle": "plos2025.bst",
+      "warnings": [],
+      "error": ""
+    },
+    {
+      "input": "manuscript",
+      "template": "revtex-aps",
+      "engine": "pdflatex",
+      "pages": 16,
+      "pdf": true,
+      "contents": {
+        "renderedText": true
+      },
+      "loadedClass": "revtex4-2.cls",
+      "bibliographyStyle": "apsrev4-2.bst",
+      "warnings": [],
+      "error": ""
+    },
+    {
+      "input": "manuscript",
+      "template": "sn-jnl-1col",
+      "engine": "pdflatex",
+      "pages": 29,
+      "pdf": true,
+      "contents": {
+        "renderedText": true
+      },
+      "loadedClass": "sn-jnl.cls",
+      "bibliographyStyle": "sn-mathphys-num.bst",
+      "warnings": [],
+      "error": ""
+    },
+    {
+      "input": "manuscript",
+      "template": "wiley-njd-v5",
+      "engine": "xelatex",
+      "pages": 21,
+      "pdf": true,
+      "contents": {
+        "renderedText": true
+      },
+      "loadedClass": "WileyNJDv5.cls",
+      "bibliographyStyle": "WileyNJD-AMA.bst",
+      "warnings": [],
+      "error": ""
+    }
+  ]
+}

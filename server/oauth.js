@@ -4,7 +4,7 @@ import crypto from 'node:crypto';
 import { getSecret, saveSecret, getCloudInfo } from './services.js';
 import { getGitHubStatus } from './integrations.js';
 import { testTurnitinConnection, isTurnitinConfigured } from './plagiarism.js';
-import { validateServiceUrl } from './security.js';
+import { allowsInsecureLocalAccess, validateServiceUrl } from './security.js';
 import { ROOT, projectKey } from './projects.js';
 
 const STATE_TTL_MS = 10 * 60 * 1000;
@@ -712,7 +712,7 @@ export async function testProviderConnection(provider) {
     }
 
     if (id === 'ollama') {
-      const host = validateServiceUrl(getSecret('ollama_host') || 'http://127.0.0.1:11434', { allowLoopback: true });
+      const host = validateServiceUrl(getSecret('ollama_host') || 'http://127.0.0.1:11434', { allowLoopback: allowsInsecureLocalAccess() });
       const res = await timedFetch(`${host}/api/tags`, {}, 2500);
       if (!res.ok) return { ok: false, message: `Ollama unter ${host} nicht erreichbar.` };
       const data = await res.json().catch(() => ({}));
@@ -723,7 +723,7 @@ export async function testProviderConnection(provider) {
     if (id === 'custom') {
       const base = getSecret('llm_base_url');
       if (!base) return { ok: false, message: 'Keine Basis-URL für eigenen Server gespeichert.' };
-      const safe = validateServiceUrl(base, { allowLoopback: true });
+      const safe = validateServiceUrl(base, { allowLoopback: allowsInsecureLocalAccess() });
       const key = getSecret('llm_api_key');
       const res = await timedFetch(`${safe.replace(/\/+$/, '')}/models`, {
         headers: key ? { Authorization: `Bearer ${key}` } : {},
@@ -811,7 +811,7 @@ export async function testProviderConnection(provider) {
       const user = getSecret('nextcloud_user');
       const pass = getSecret('nextcloud_password');
       if (!url || !user || !pass) return { ok: false, message: 'Bitte WebDAV-URL, Benutzername und App-Passwort angeben.' };
-      const safe = validateServiceUrl(url, { httpsOnly: true, allowLoopback: true });
+      const safe = validateServiceUrl(url, { httpsOnly: true, allowLoopback: allowsInsecureLocalAccess() });
       const auth = Buffer.from(`${user}:${pass}`).toString('base64');
       const res = await timedFetch(safe, {
         method: 'PROPFIND',

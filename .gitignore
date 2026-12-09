@@ -11,6 +11,7 @@ credentials.json
 token.json
 .secrets/
 .manuscript-secrets.enc
+.manuscript-secret-key
 .manuscript-billing.json
 
 # Python

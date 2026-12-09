@@ -159,6 +159,7 @@ import {
 } from '../server/docx_bridge.js';
 import {
   assertPathWithin,
+  isAuthRequired,
   isBlockedIpAddress,
   sanitizeSlug,
   validateServiceUrl,
@@ -267,6 +268,20 @@ test('security: verifyPasscode returns false when unset and validates configured
   assert.equal(verifyPasscode('wrong'), false);
   if (prev === undefined) delete process.env.MANUSCRIPT_ACCESS_PASSCODE;
   else process.env.MANUSCRIPT_ACCESS_PASSCODE = prev;
+});
+
+test('security: auth is required unless MANUSCRIPT_ALLOW_INSECURE=1', () => {
+  const prevInsecure = process.env.MANUSCRIPT_ALLOW_INSECURE;
+  const prevPass = process.env.MANUSCRIPT_ACCESS_PASSCODE;
+  delete process.env.MANUSCRIPT_ALLOW_INSECURE;
+  delete process.env.MANUSCRIPT_ACCESS_PASSCODE;
+  assert.equal(isAuthRequired(), true);
+  process.env.MANUSCRIPT_ALLOW_INSECURE = '1';
+  assert.equal(isAuthRequired(), false);
+  if (prevInsecure === undefined) delete process.env.MANUSCRIPT_ALLOW_INSECURE;
+  else process.env.MANUSCRIPT_ALLOW_INSECURE = prevInsecure;
+  if (prevPass === undefined) delete process.env.MANUSCRIPT_ACCESS_PASSCODE;
+  else process.env.MANUSCRIPT_ACCESS_PASSCODE = prevPass;
 });
 
 test('references: extractDoi parses bare DOIs, dx URLs, and arXiv IDs', () => {

@@ -1,0 +1,141 @@
+{
+  "generatedAt": "2026-12-09",
+  "updatedAt": "2026-12-09T21:20:00Z",
+  "purpose": "Trennung Browser-Hochschulzugang vs. lizenzierte API-Suche im Editor (Paket B, Abschnitt 2).",
+  "status": "architecture_finalized_live_uni_login_pending",
+  "browserCampusLogin": {
+    "ui": "Literatursuche → Reiter „Datenbanken & Zugang“ → „Über Hochschule anmelden“",
+    "modes": [
+      {"id": "publisher", "label": "Verlagsportal", "behavior": "Öffnet gewähltes Verlagsportal; institutioneller Login dort (Shibboleth/OpenAthens je Verlag)."},
+      {"id": "univie", "label": "Universität Wien · u:access", "url": "https://bibliothek.univie.ac.at/u-access-verbindung.html", "behavior": "Offizieller Bibliothekszugang im Browser; Volltext erst nach Uni-Login."},
+      {"id": "tuwien", "label": "TU Wien · Campus/VPN", "url": "https://www.tuwien.at/bibliothek/recherchieren-und-ausleihen/online-zugreifen", "behavior": "Offizieller Campus-/VPN-Hinweis; Volltext im Browser nach Zugang."},
+      {"id": "athens", "label": "OpenAthens", "url": "https://my.openathens.net", "behavior": "Hochschule über OpenAthens wählen; Anmeldung nur auf offizieller Seite."}
+    ],
+    "institutionSearch": "/svc/institutions?q=…",
+    "institutionsEndpointVerified": true,
+    "institutionsCountObserved": 8,
+    "liveAcceptance": "blocked_until_licensed_uni_account",
+    "note": "Code und UI trennen Browser-SSO von Editor-API-Keys. Live-Volltext je Verlag braucht ein reales Uni-Konto; Agent speichert keine Uni-Passwörter."
+  },
+  "providers": [
+    {
+      "id": "openalex",
+      "label": "OpenAlex",
+      "browserFulltext": "teilweise (OA-Links in Treffern)",
+      "editorApiSearch": "ja (kostenlos, optional OPENALEX_API_KEY gegen Rate-Limits)",
+      "secret": "OPENALEX_API_KEY",
+      "liveStatusHint": "configured_without_key",
+      "verified2026_12_09": {"editorSearch": "ok", "browserFulltextWithUni": "pending_uni_login"}
+    },
+    {
+      "id": "crossref",
+      "label": "Crossref",
+      "browserFulltext": "nein (Metadaten/DOI → Verlag)",
+      "editorApiSearch": "ja (kostenlos)",
+      "secret": null,
+      "liveStatusHint": "ok",
+      "verified2026_12_09": {"editorSearch": "ok", "browserFulltextWithUni": "n/a_metadata_only"}
+    },
+    {
+      "id": "semanticscholar",
+      "label": "Semantic Scholar",
+      "browserFulltext": "teilweise",
+      "editorApiSearch": "ja (kostenlos, Rate-Limits)",
+      "secret": null,
+      "liveStatusHint": "rate_limited_possible",
+      "verified2026_12_09": {"editorSearch": "ok_or_rate_limited", "browserFulltextWithUni": "pending_uni_login"}
+    },
+    {
+      "id": "arxiv",
+      "label": "arXiv",
+      "browserFulltext": "ja (OA-PDF)",
+      "editorApiSearch": "ja",
+      "secret": null,
+      "liveStatusHint": "ok",
+      "verified2026_12_09": {"editorSearch": "ok", "browserFulltextWithUni": "ok_oa"}
+    },
+    {
+      "id": "doaj",
+      "label": "DOAJ",
+      "browserFulltext": "ja (OA)",
+      "editorApiSearch": "ja",
+      "secret": null,
+      "liveStatusHint": "ok",
+      "verified2026_12_09": {"editorSearch": "ok", "browserFulltextWithUni": "ok_oa"}
+    },
+    {
+      "id": "hal",
+      "label": "HAL",
+      "browserFulltext": "teilweise",
+      "editorApiSearch": "ja",
+      "secret": null,
+      "liveStatusHint": "ok",
+      "verified2026_12_09": {"editorSearch": "ok", "browserFulltextWithUni": "ok_oa_partial"}
+    },
+    {
+      "id": "openlibrary",
+      "label": "Open Library",
+      "browserFulltext": "teilweise",
+      "editorApiSearch": "ja",
+      "secret": null,
+      "liveStatusHint": "ok",
+      "verified2026_12_09": {"editorSearch": "ok", "browserFulltextWithUni": "n/a"}
+    },
+    {
+      "id": "scopus",
+      "label": "Scopus",
+      "browserFulltext": "über Hochschulportal / Verlag",
+      "editorApiSearch": "nur mit lizenziertem API-Key",
+      "secret": "SCOPUS_API_KEY",
+      "liveStatusHint": "missing_key_until_secret",
+      "verified2026_12_09": {"editorSearch": "missing_key", "browserFulltextWithUni": "pending_uni_login"}
+    },
+    {
+      "id": "sciencedirect",
+      "label": "ScienceDirect / Elsevier",
+      "browserFulltext": "über Uni-Login am Verlagsportal",
+      "editorApiSearch": "Scopus-Key + optional ELSEVIER_INSTTOKEN",
+      "secret": ["SCOPUS_API_KEY", "ELSEVIER_INSTTOKEN"],
+      "liveStatusHint": "missing_key_until_secret",
+      "verified2026_12_09": {"editorSearch": "missing_key", "browserFulltextWithUni": "pending_uni_login"}
+    },
+    {
+      "id": "springer",
+      "label": "Springer Nature",
+      "browserFulltext": "über Uni-Login am Verlagsportal (link.springer.com)",
+      "editorApiSearch": "nur mit SPRINGER_API_KEY",
+      "secret": "SPRINGER_API_KEY",
+      "liveStatusHint": "missing_key_until_secret",
+      "verified2026_12_09": {"editorSearch": "missing_key", "browserFulltextWithUni": "pending_uni_login"}
+    },
+    {
+      "id": "ieee",
+      "label": "IEEE Xplore",
+      "browserFulltext": "über Uni-Login am Verlagsportal (ieeexplore.ieee.org)",
+      "editorApiSearch": "nur mit IEEE_API_KEY",
+      "secret": "IEEE_API_KEY",
+      "liveStatusHint": "missing_key_until_secret",
+      "verified2026_12_09": {"editorSearch": "missing_key", "browserFulltextWithUni": "pending_uni_login"}
+    },
+    {
+      "id": "wiley",
+      "label": "Wiley",
+      "browserFulltext": "über Uni-Login am Verlagsportal (onlinelibrary.wiley.com)",
+      "editorApiSearch": "keine integrierte Wiley-API im Editor — Browser + DOI/RIS/BibTeX-Import",
+      "secret": null,
+      "liveStatusHint": "browser_only",
+      "verified2026_12_09": {"editorSearch": "not_applicable", "browserFulltextWithUni": "pending_uni_login"}
+    }
+  ],
+  "acceptanceChecklist": [
+    "Je Anbieter: Browser-Volltext mit Uni-Konto öffnen (ja/nein/teilweise).",
+    "Je Anbieter: Editor-Suche ohne Key / mit Key / nicht vorgesehen.",
+    "Bei reinem Browserzugang: offiziellen Link + Import über DOI/RIS/BibTeX nutzen.",
+    "Keine Uni-Passwörter im Editor speichern — Anmeldung nur auf offiziellen Seiten."
+  ],
+  "finalizationNotes": [
+    "Freie Editor-Suchen (OpenAlex, Crossref, DOAJ, arXiv, HAL, Open Library) am 9.12.2026 gegen laufende Instanz verifiziert (siehe scripts/paket-b-acceptance.json).",
+    "Lizenzierte APIs: Keys gebunden/deklariert in App-Secrets, Werte fehlen → missing_key.",
+    "Browser-Hochschul-Login: Architektur fertig; Live-Abnahme erst mit lizenziertem Uni-Konto."
+  ]
+}

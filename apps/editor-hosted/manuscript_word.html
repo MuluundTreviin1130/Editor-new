@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="de">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Word und PDF · Manuskript</title>
+<style>
+<!--SHARED_STYLE-->
+body {height:100dvh;grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto minmax(0,1fr)}
+header,.toolbar,#word-pages {grid-column:1;min-width:0}
+header {gap:8px}
+header .document {flex-basis:210px}
+.toolbar {display:flex;flex-wrap:wrap;align-items:center;gap:7px;padding:7px 14px;border-bottom:1px solid #cbd3d1}
+.toolbar button {background:#eef4f2;color:#234843}
+.toolbar [disabled],header [disabled] {cursor:default;opacity:.5}
+#word-pages {overflow:auto;background:#e5e9e8;padding:12px;position:relative}
+#word-sheet {max-width:950px}
+#word-sheet canvas {height:auto}
+#word-empty {max-width:34rem;margin:12vh auto;color:#405957;text-align:center}
+#word-status {padding:0 14px;color:#244f48}
+#word-page {width:4.5em;padding:4px}
+#word-nav {display:flex;align-items:center;gap:7px;margin-left:auto}
+#word-nav[hidden],#word-sheet[hidden],section[hidden] {display:none}
+.word-details {position:relative}
+.word-details summary {cursor:pointer;padding:5px}
+.word-details>div {position:absolute;top:100%;left:0;z-index:3;background:#fff;border:1px solid #bfcac8;border-radius:5px;padding:6px;min-width:160px;box-shadow:0 3px 16px #24363725}
+.word-details button {display:block;width:100%;margin:2px 0;text-align:left}
+#word-alternatives button {display:block;margin:5px 0}
+</style>
+<header>
+  <div class="document"><strong id="word-name">Word und PDF</strong><span id="filepath">Kein Dokument verbunden</span></div>
+  <nav class="editor-mode" aria-label="Schreibmodus">
+    <a id="native-to-tex" href="/?ansicht=manuskript">LaTeX</a>
+    <span aria-current="page">Word</span>
+  </nav>
+  <details class="authoring-tools" id="file-menu"><summary>Datei</summary><div>
+    <button type="button" id="word-active" disabled>Aktives Word-Dokument verbinden</button>
+    <button type="button" id="word-open" disabled>Datei öffnen …</button>
+    <button type="button" id="word-new" disabled>Neues Dokument</button>
+    <button id="word-save-as" data-bound disabled>Speichern unter …</button>
+    <button id="word-close-file" data-bound disabled>Dokument schließen</button>
+  </div></details>
+  <button type="button" id="word-save" data-bound disabled>Speichern</button>
+  <button type="button" id="word-update" data-bound disabled>PDF aktualisieren</button>
+</header>
+<div class="toolbar">
+  <button type="button" id="word-cite" data-bound disabled>Zotero zitieren</button>
+  <details class="word-details"><summary>Schreibwerkzeuge</summary><div>
+    <button id="open-style" data-bound disabled>Stil überarbeiten</button>
+    <button id="word-thesaurus" data-bound disabled>Thesaurus</button>
+    <button id="open-table" data-bound disabled>Tabelle aus Text</button>
+    <button id="open-translation" data-bound disabled>Englisch parallel</button>
+    <button id="word-comment" data-bound disabled>Word-Randkommentar</button>
+    <button id="word-proof" data-bound disabled>Word-Schreibprüfung</button>
+    <button id="word-bibliography" data-bound disabled>Zotero-Literaturverzeichnis</button>
+  </div></details>
+  <button id="word-count" data-bound disabled>Wortzahl</button>
+  <button id="word-arrange" data-bound disabled>Nebeneinander</button>
+  <button id="open-github" data-bound disabled>GitHub</button>
+  <button type="button" id="note-selection" data-bound disabled>Kommentieren</button>
+  <button type="button" id="notes-open" data-bound disabled>Kommentare (0)</button>
+  <span id="word-status" role="status"></span>
+  <div id="word-nav" hidden>
+    <button id="word-prev" aria-label="Vorherige Seite">‹</button>
+    <label>Seite <input type="number" id="word-page" value="1" min="1"></label>
+    <span id="word-total"></span><button id="word-next" aria-label="Nächste Seite">›</button>
+  </div>
+</div>
+<section id="word-pages" aria-label="Word-PDF-Vorschau">
+  <p id="word-empty">Öffne eine Word-Datei oder verbinde das Dokument, in dem du gerade schreibst.</p>
+  <div class="sheet" id="word-sheet" hidden title="Doppelklick öffnet die Stelle in Word"></div>
+</section>
+<!--AUTHORING-->
+<!--GITHUB-->
+<!--COMMENTS-->
+<dialog id="word-extra">
+  <h2 id="word-extra-title"></h2>
+  <pre id="word-excerpt"></pre>
+  <textarea id="word-note" aria-label="Kommentar" maxlength="4000" hidden></textarea>
+  <div id="word-alternatives"></div>
+  <p id="word-extra-status" role="status"></p>
+  <div class="actions"><button id="word-close">Schließen</button><button id="word-add-note" hidden>Kommentar einfügen</button></div>
+</dialog>
+<script type="module" src="/writing/word.mjs"></script>
+</html>

@@ -1,0 +1,25 @@
+{
+  "generatedAt": "2026-12-09T21:20:00Z",
+  "item": "PDF-Markierungen & projektweite Freigaben mit zwei Firebase-Konten",
+  "paketBId": "two-firebase-accounts",
+  "status": "blocked_external",
+  "local": {
+    "firestoreRules": "firestore.rules",
+    "emulatorScript": "scripts/check-reading-permissions.mjs",
+    "configPresent": true,
+    "configFile": "firebase-applet-config.json",
+    "note": "Rollenprüfung (Privat vs. Projekt-sichtbar; PDF getrennt von Notizen) lokal gegen Emulator abgesichert."
+  },
+  "live": {
+    "required": "Zwei echte Firebase Auth-Konten im Browser am selben Projekt",
+    "pass": false,
+    "skipped": true,
+    "reason": "Kein zweites Testkonto in dieser Agent-Umgebung. Cursor-Secrets liefern keine Firebase-Testuser. External-Action für Zwei-Konten-Abnahme war übersprungen/offen.",
+    "checksWhenAvailable": [
+      "Konto A markiert PDF privat → Konto B sieht Markierung nicht",
+      "Konto A gibt Markierung projektweit frei → Konto B sieht sie",
+      "PDF-Dateizugriff und Notiz-Freigabe bleiben getrennte Rechte"
+    ]
+  },
+  "nextStep": "Zwei Testkonten anmelden und Harness/Browser-Check manuell oder mit PLAYWRIGHT gegen /api/firebase/config + Leseliste ausführen."
+}

@@ -145,8 +145,29 @@ export async function assertSafeOutboundUrl(rawUrl, opts = {}) {
   return safe;
 }
 
+export function allowsInsecureLocalAccess() {
+  return String(process.env.MANUSCRIPT_ALLOW_INSECURE || '').trim() === '1';
+}
+
 export function isPasscodeEnabled() {
   return Boolean(String(process.env.MANUSCRIPT_ACCESS_PASSCODE || '').trim());
+}
+
+/** Sensitive routes require a passcode session unless local insecure mode is explicit. */
+export function isAuthRequired() {
+  if (allowsInsecureLocalAccess()) return false;
+  return true;
+}
+
+/** URL options for stored outbound endpoints (LLM, webhooks, …). */
+export function serviceUrlOptions(extra = {}) {
+  const insecure = allowsInsecureLocalAccess();
+  return {
+    slackOnly: Boolean(extra.slackOnly),
+    turnitinOnly: Boolean(extra.turnitinOnly),
+    httpsOnly: insecure ? Boolean(extra.httpsOnly) : Boolean(extra.httpsOnly || extra.requirePublicHttps),
+    allowLoopback: insecure ? Boolean(extra.allowLoopback) : false,
+  };
 }
 
 function signToken(payload) {
@@ -192,7 +213,8 @@ function parseCookies(header) {
 }
 
 export function isAuthenticatedRequest(req) {
-  if (!isPasscodeEnabled()) return true;
+  if (!isAuthRequired()) return true;
+  if (!isPasscodeEnabled()) return false;
   const cookies = parseCookies(req.headers.cookie);
   if (verifyToken(cookies[COOKIE_NAME])) return true;
   const bearer = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '').trim();
@@ -216,9 +238,14 @@ export function clearSessionCookie(res) {
 }
 
 export function requireAuthIfEnabled(req, res, next) {
-  if (!isPasscodeEnabled() || isAuthenticatedRequest(req)) {
-    return next();
+  if (!isAuthRequired()) return next();
+  if (!isPasscodeEnabled()) {
+    return res.status(503).json({
+      authRequired: true,
+      message: 'Geschützter Modus: bitte MANUSCRIPT_ACCESS_PASSCODE setzen (oder lokal MANUSCRIPT_ALLOW_INSECURE=1).',
+    });
   }
+  if (isAuthenticatedRequest(req)) return next();
   return res.status(401).json({
     authRequired: true,
     message: 'Zugangscode erforderlich. Bitte zuerst anmelden.',

@@ -1,7 +1,7 @@
 import { execFile, execFileSync } from 'node:child_process';
 import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
 import { getSecret, searchLiterature } from './services.js';
-import { validateServiceUrl } from './security.js';
+import { allowsInsecureLocalAccess, validateServiceUrl } from './security.js';
 import { OPENROUTER_MODELS } from './oauth.js';
 import { humanizePassageLocal } from './ai_detector.js';
 import {
@@ -108,7 +108,7 @@ async function probeOllamaModel() {
     };
   }
   try {
-    const safeHost = validateServiceUrl(host, { allowLoopback: true });
+    const safeHost = validateServiceUrl(host, { allowLoopback: allowsInsecureLocalAccess() });
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 600);
     try {
@@ -564,7 +564,7 @@ export async function callOpenAiCompatible({ url, apiKey, model, system, prompt,
 }
 
 async function callOllama({ host, model, system, prompt, jsonMode = false, timeoutMs = 26000 }) {
-  const safeHost = validateServiceUrl(host, { allowLoopback: true });
+  const safeHost = validateServiceUrl(host, { allowLoopback: allowsInsecureLocalAccess() });
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
@@ -888,7 +888,7 @@ async function runModel(preferred, { system, prompt, jsonMode = false, useGoogle
     usedModel = 'codex-cli';
     result = await callCodexCli({ system, prompt });
   } else if (name === 'custom') {
-    const base = validateServiceUrl(getSecret('llm_base_url'), { allowLoopback: true });
+    const base = validateServiceUrl(getSecret('llm_base_url'), { allowLoopback: allowsInsecureLocalAccess() });
     const endpoint = base.endsWith('/chat/completions') ? base : `${base}/chat/completions`;
     usedModel = getSecret('llm_model');
     result = await callOpenAiCompatible({ url: endpoint, apiKey: key, model: usedModel, system, prompt, jsonMode, timeoutMs });
@@ -1824,7 +1824,7 @@ export async function suggestOllamaContext({ text = '', before = '', after = '' 
 
   let safeHost = rawHost;
   try {
-    safeHost = validateServiceUrl(rawHost, { allowLoopback: true });
+    safeHost = validateServiceUrl(rawHost, { allowLoopback: allowsInsecureLocalAccess() });
   } catch (err) {
     return {
       ok: false,
@@ -2026,7 +2026,7 @@ export async function translateDraft({ language = '', from = '', targetLanguage 
   const ltUrl = libreTranslateUrl();
   if (ltUrl && !model) {
     try {
-      const safeUrl = validateServiceUrl(ltUrl, { allowLoopback: true });
+      const safeUrl = validateServiceUrl(ltUrl, { allowLoopback: allowsInsecureLocalAccess() });
       const endpoint = safeUrl.endsWith('/translate') ? safeUrl : `${safeUrl}/translate`;
       const { masked, tokens } = protectLatexTokens(cleanText);
       const ltRes = await fetch(endpoint, {
@@ -2112,7 +2112,7 @@ export async function checkLanguageTool({ text = '', usePublic = false, language
   if (!sample.trim()) return { available: true, matches: [] };
   const ltLang = language === 'en-US' ? 'en-US' : 'en-GB';
   try {
-    const endpoint = validateServiceUrl(rawEndpoint, { allowLoopback: true });
+    const endpoint = validateServiceUrl(rawEndpoint, { allowLoopback: allowsInsecureLocalAccess() });
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 7000);
     try {

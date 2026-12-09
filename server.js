@@ -264,6 +264,7 @@ import {
   assertPathWithin,
   sanitizeSlug,
   isPasscodeEnabled,
+  isAuthRequired,
   isAuthenticatedRequest,
   verifyPasscode,
   issueSessionCookie,
@@ -346,17 +347,25 @@ app.get('/health', (_req, res) => {
   res.json({ ok: true, compiler: DETECTED_COMPILER || 'prebuilt' });
 });
 
-// Optional passcode auth endpoints (inactive unless MANUSCRIPT_ACCESS_PASSCODE is set)
+// Passcode auth: required by default; local open access only with MANUSCRIPT_ALLOW_INSECURE=1
 app.get('/auth/status', (req, res) => {
   res.json({
-    protected: isPasscodeEnabled(),
+    protected: isAuthRequired(),
+    passcodeConfigured: isPasscodeEnabled(),
     authenticated: isAuthenticatedRequest(req),
   });
 });
 
 app.post('/auth/login', (req, res) => {
-  if (!isPasscodeEnabled()) {
+  if (!isAuthRequired()) {
     return res.json({ ok: true, protected: false, authenticated: true });
+  }
+  if (!isPasscodeEnabled()) {
+    return res.status(503).json({
+      ok: false,
+      protected: true,
+      message: 'Geschützter Modus: bitte MANUSCRIPT_ACCESS_PASSCODE setzen.',
+    });
   }
   const passcode = String(req.body?.passcode || '');
   if (!verifyPasscode(passcode)) {
@@ -497,8 +506,24 @@ app.post('/project/file', requireAuthIfEnabled, (req, res) => {
     });
   }
   try {
-    const resolved = path.isAbsolute(reqPath) ? reqPath : path.resolve(ROOT, reqPath);
-    assertPathWithin(ROOT, resolved);
+    const resolved = path.isAbsolute(reqPath) ? path.resolve(reqPath) : path.resolve(ROOT, reqPath);
+    const allowedRoots = [PROJECTS_ROOT, path.join(ROOT, 'editing-qa-review')];
+    let allowed = false;
+    for (const root of allowedRoots) {
+      try {
+        assertPathWithin(root, resolved);
+        allowed = true;
+        break;
+      } catch {
+        // try next root
+      }
+    }
+    if (!allowed) {
+      return res.status(403).json({ message: 'Nur Manuskriptdateien im Projektarbeitsbereich sind erlaubt.' });
+    }
+    if (!/\.tex$/i.test(resolved)) {
+      return res.status(403).json({ message: 'Nur LaTeX-Projektdateien (.tex) können aktiv gesetzt werden.' });
+    }
     if (!fs.existsSync(resolved)) {
       return res.status(404).json({ message: 'Projektdatei im Arbeitsbereich nicht gefunden.' });
     }
@@ -560,7 +585,7 @@ app.post('/project/export-docx', async (req, res) => {
   }
 });
 
-app.get('/source', (req, res) => {
+app.get('/source', requireAuthIfEnabled, (req, res) => {
   try {
     const sourcePath = getProjectForRequest(req);
     const text = readSourceText(sourcePath);

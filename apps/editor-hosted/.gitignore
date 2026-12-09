@@ -1,0 +1,106 @@
+# Secrets / keys
+manuscript_keys.json
+*_keys.json
+!manuscript_keys.example.json
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+credentials.json
+token.json
+.secrets/
+.manuscript-secrets.enc
+.manuscript-secret-key
+.manuscript-billing.json
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Node / frontend caches
+node_modules/
+npm-debug.log*
+.yarn/
+.pnpm-store/
+
+# PDF / LaTeX build artifacts
+*.aux
+*.bbl
+*.blg
+*.fdb_latexmk
+*.fls
+*.synctex.gz
+*.toc
+*.out
+*.nav
+*.snm
+*.vrb
+*.lof
+*.lot
+*.bcf
+*.run.xml
+_build/
+live_latex_build/
+**/build/
+**/.texpadtmp/
+
+# Local logs and probes
+*.log
+layout-probe.txt
+codex_editor_last_delta.txt
+codex_editor_mid.txt
+
+# OS / editor junk
+Thumbs.db
+Desktop.ini
+.DS_Store
+*.swp
+*~
+.idea/
+.vscode/
+*.bak
+*.tmp
+
+# Large local caches / indexes (regenerate locally)
+zotero_index.json
+*.tgz
+*.tar.gz
+
+# Offline translation models / native deps (too large for GitHub)
+manuscript_translation/**/model.bin
+manuscript_translation/dependencies/
+*.dll
+
+# Ephemeral native LaTeX preview/compile caches
+manuscript_projects/*/layout-preview/
+manuscript_projects/*/compiled/
+
+# Large local user/sample binaries (runtime regenerates projects; keep off git)
+manuscript_projects/**/reference-pdfs/
+manuscript_projects/**/*.docx
+
+# AI Studio export dump (duplicates latex-publisher-packages / samples)
+public/assets/aistudio/
+
+
+# Local project working state (keep sample tex/json that are already tracked; don't add new dumps)
+manuscript_projects/**/.manuscript/snapshots.json
+
+manuscript_projects/189f7c98323a2800e3cc5df1/
+manuscript_projects/49a14e0b990a0b67c12d46d5/
+manuscript_projects/5d7db26d520ca56835ec8fa4/
+manuscript_projects/906d67ebbb8781c97f252a6f/
+
+manuscript_projects/**/.manuscript/templates/
+
+# Generated slim publish tree (publish-only branch; not on main)
+apps/editor-hosted/
+# Generated slim publish tree (local / publish-only; not committed on main)

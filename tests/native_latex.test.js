@@ -9,7 +9,22 @@ import {
   adaptManuscriptForTemplate,
   resolveMdpiJournalOption,
   compileNativeTemplatePdf,
+  buildTexChildEnv,
 } from '../server/native_latex.js';
+
+test('buildTexChildEnv keeps TeX paths but drops host secrets and sets paranoid open modes', () => {
+  const prev = process.env.OPENAI_API_KEY;
+  process.env.OPENAI_API_KEY = 'sk-test-should-not-leak';
+  const env = buildTexChildEnv('/tmp/build:');
+  assert.equal(env.openin_any, 'p');
+  assert.equal(env.openout_any, 'p');
+  assert.equal(env.shell_escape, 'f');
+  assert.equal(env.TEXINPUTS, '/tmp/build:');
+  assert.equal(env.OPENAI_API_KEY, undefined);
+  assert.ok(env.PATH);
+  if (prev === undefined) delete process.env.OPENAI_API_KEY;
+  else process.env.OPENAI_API_KEY = prev;
+});
 
 const MES_PATH = path.resolve(process.cwd(), 'editing-qa-review/main.tex');
 const MES_TEX = fs.existsSync(MES_PATH) ? fs.readFileSync(MES_PATH, 'utf8') : '';

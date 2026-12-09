@@ -1725,6 +1725,48 @@ function stageBibliographyCompatibility(buildDir, templateId, assetInfo) {
   fs.writeFileSync(staged, compatible, 'utf8');
 }
 
+/** Minimal child env for TeX: no host secrets, paranoid file open, shell-escape off. */
+export function buildTexChildEnv(searchPaths) {
+  const allow = new Set([
+    'PATH',
+    'PATHEXT',
+    'SystemRoot',
+    'HOME',
+    'USER',
+    'LOGNAME',
+    'USERNAME',
+    'LANG',
+    'LC_ALL',
+    'LC_CTYPE',
+    'LC_MESSAGES',
+    'TMPDIR',
+    'TEMP',
+    'TMP',
+    'TEXMFHOME',
+    'TEXMFVAR',
+    'TEXMFCONFIG',
+    'TEXMFCNF',
+    'TEXFORMATS',
+    'TFMFONTS',
+    'OSFONTDIR',
+    'FONTCONFIG_PATH',
+    'FONTCONFIG_FILE',
+  ]);
+  const env = {};
+  for (const key of allow) {
+    if (process.env[key]) env[key] = process.env[key];
+  }
+  const paths = String(searchPaths || '');
+  env.TEXINPUTS = paths;
+  env.BSTINPUTS = paths;
+  env.BIBINPUTS = paths;
+  // kpathsea: p = paranoid (no absolute / parent paths outside TEXINPUTS tree)
+  env.openin_any = 'p';
+  env.openout_any = 'p';
+  env.shell_escape = 'f';
+  return env;
+}
+
 function runExec(cmd, args, cwd, env, timeoutMs = 60000) {
   return new Promise((resolve) => {
     execFile(cmd, args, { cwd, env, timeout: timeoutMs, maxBuffer: 8 * 1024 * 1024 }, (err, stdout, stderr) => {
@@ -1904,17 +1946,13 @@ export async function compileNativeTemplatePdf({
   const preferredPackageDirs = listings ? [path.dirname(listings)] : [];
   const importedSearch=template?.origin==='imported' && template.filesDir ? [path.dirname(path.join(template.filesDir,template.starterTexFile||'')),template.filesDir+'//'] : [];
   const searchPaths = [buildDir, ...importedSearch, ...preferredPackageDirs, ...(assetInfo?.packageDirs || []), path.dirname(sourcePath), ''].join(path.delimiter);
-  const env = {
-    ...process.env,
-    TEXINPUTS: `${searchPaths}${process.env.TEXINPUTS ? `${path.delimiter}${process.env.TEXINPUTS}` : ''}`,
-    BSTINPUTS: `${searchPaths}${process.env.BSTINPUTS ? `${path.delimiter}${process.env.BSTINPUTS}` : ''}`,
-    BIBINPUTS: `${searchPaths}${process.env.BIBINPUTS ? `${path.delimiter}${process.env.BIBINPUTS}` : ''}`,
-  };
+  const env = buildTexChildEnv(searchPaths);
 
   const engineArgs = [
     '-interaction=nonstopmode',
     '-halt-on-error',
     '-file-line-error',
+    '-no-shell-escape',
     `-jobname=${jobName}`,
     `${jobName}.tex`,
   ];

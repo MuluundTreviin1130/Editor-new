@@ -159,6 +159,7 @@ import {
 } from '../server/docx_bridge.js';
 import {
   assertPathWithin,
+  isBlockedIpAddress,
   sanitizeSlug,
   validateServiceUrl,
   verifyPasscode,
@@ -237,6 +238,24 @@ test('security: validateServiceUrl blocks metadata IPs and enforces Slack webhoo
     validateServiceUrl('https://hooks.slack.com/services/T00/B00/XXX', { slackOnly: true }),
     'https://hooks.slack.com/services/T00/B00/XXX'
   );
+  assert.throws(() => validateServiceUrl('http://[::1]/', { allowLoopback: false }), /nicht zulässig/);
+  assert.throws(() => validateServiceUrl('http://0.0.0.0/'), /nicht zulässig|blockiert/);
+  assert.throws(() => validateServiceUrl('https://user:pass@example.com/x'), /Benutzername|Passwort/);
+});
+
+test('security: isBlockedIpAddress covers private, link-local and mapped ranges', () => {
+  assert.equal(isBlockedIpAddress('8.8.8.8'), false);
+  assert.equal(isBlockedIpAddress('10.0.0.1'), true);
+  assert.equal(isBlockedIpAddress('192.168.1.1'), true);
+  assert.equal(isBlockedIpAddress('127.0.0.1'), true);
+  assert.equal(isBlockedIpAddress('127.0.0.1', { allowLoopback: true }), false);
+  assert.equal(isBlockedIpAddress('169.254.169.254'), true);
+  assert.equal(isBlockedIpAddress('100.64.1.2'), true);
+  assert.equal(isBlockedIpAddress('::1'), true);
+  assert.equal(isBlockedIpAddress('fc00::1'), true);
+  assert.equal(isBlockedIpAddress('fe80::1'), true);
+  assert.equal(isBlockedIpAddress('::ffff:127.0.0.1'), true);
+  assert.equal(isBlockedIpAddress('2001:4860:4860::8888'), false);
 });
 
 test('security: verifyPasscode returns false when unset and validates configured passcode', () => {

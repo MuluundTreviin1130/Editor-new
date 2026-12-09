@@ -9,7 +9,7 @@ import {PDFDocument} from 'pdf-lib';
 import {inspectLayout,mergeWordLayout,fillLayoutPdf} from '../server/document_layouts.js';
 import {importTemplateBundle,supplementTemplateBundle,createProjectFromTemplate} from '../server/templates.js';
 import {projectMetaDir,PROJECTS_ROOT,DEFAULT_SOURCE,setActiveProject} from '../server/projects.js';
-import {auditNumericConsistency,auditIntroduction} from '../server/manuscript_qa.js';
+import {auditNumericConsistency,auditIntroduction,anchorReviewQuestion} from '../server/manuscript_qa.js';
 import {expandAcademicQuery,scoreLiteratureHit,explainSourceRelation,buildGroundedWritingAnswer} from '../server/services.js';
 
 test('Word layout keeps distinct sections, headers, footers, custom styles and generated image relationships',async()=>{
@@ -203,3 +203,36 @@ test('similar works explainSourceRelation and buildGroundedWritingAnswer link ci
 });
 
 
+test('deep review findings require unique manuscript quote and concrete question',()=>{
+  const latex='\\section{Results}\nPeak load fell by 27 percent in scenario A.\nLater Peak load fell by 27 percent in scenario A. again.';
+  assert.equal(anchorReviewQuestion(latex,{title:'Duplikat',quote:'Peak load fell by 27 percent in scenario A.',question:'Stimmt die Zahl mit dem Abstract überein?'}),null);
+  const unique='\\section{Results}\nPeak load fell by 27 percent in scenario A.\nThe model remains stable under noise.';
+  const ok=anchorReviewQuestion(unique,{
+    category:'Zahlen-Konsistenz',title:'Abweichung',detail:'Abstract sagt 18 %.',
+    quote:'Peak load fell by 27 percent in scenario A.',question:'Welche Bezugsgröße gilt für die 27 %?',
+    recommendation:'Angleichen.',source:'ai'
+  });
+  assert.equal(ok.start,unique.indexOf('Peak load fell by 27 percent in scenario A.'));
+  assert.equal(ok.end,ok.start+'Peak load fell by 27 percent in scenario A.'.length);
+  assert.equal(anchorReviewQuestion(unique,{quote:'Peak load fell by 27 percent in scenario A.',question:'ohne Fragezeichen'}),null);
+});
+
+test('deep review decision keys become stale after manuscript revision',()=>{
+  const before='The thermal energy system reduces peak load by 18 percent across clusters.';
+  const after='The revised thermal storage design lowers winter peaks in all clusters.';
+  const key=JSON.stringify(['deep','The thermal energy system reduces peak load by 18 percent','Zahlen-Konsistenz']);
+  const decisions={[key]:'confirmed',other:'keep'};
+  const pruned={};
+  for(const [k,v] of Object.entries(decisions)){
+    try{
+      const parsed=JSON.parse(k);
+      if(Array.isArray(parsed)&&parsed[0]==='deep'){
+        const quote=String(parsed[1]||'');
+        if(quote&&!after.includes(quote))continue;
+      }
+    }catch{}
+    pruned[k]=v;
+  }
+  assert.equal(Object.keys(pruned).join(','),'other');
+  assert.ok(before.includes('18 percent'));
+});

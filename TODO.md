@@ -13,11 +13,11 @@ Die folgenden vier Punkte (Paket A) wurden umgesetzt, getestet und in [WORKLOG.m
 - „Ähnliche Arbeiten & Belege beim Schreiben“ ausgebaut: Zitationsbeziehungen (`Thematisch verwandt`, `Wird zitiert von`, `Zitiert`) mit Crossref-Ausweichpfad, Quellenvergleich („Beziehung erklären“) und belegte Schreibantworten mit Passage + Seitenangabe aus der Leseliste.
 - Einleitungsprüfung am realen MES-Manuskript abgenommen; Fehlalarme bei `\subsection`-Kopfzeilen, Roadmap-Absätzen und Beitragsaussagen behoben sowie Prüfung uneingelöster Beitragsankündigungen und Profilkriterien (`Bachelorarbeit`/`Masterarbeit`/`Literaturreview`) nachgeschärft.
 
-Offen bleiben noch die drei Punkte mit externen Zugängen bzw. Live-Konten (Paket B):
+Offen bleiben noch die drei Punkte mit externen Zugängen bzw. Live-Konten (Paket B). Der Editor auf `main` ist lauffähig; automatisierte Vorabnahme: `node scripts/accept-paket-b.mjs` → `scripts/paket-b-acceptance.json`. Anbieter-Matrix: `scripts/campus-access-matrix.json`.
 
-- Hochschulzugänge je Anbieter mit einem tatsächlich lizenzierten Konto prüfen. Den offiziellen Browserzugang und die integrierte Suche getrennt bewerten.
+- Hochschulzugänge je Anbieter mit einem tatsächlich lizenzierten Konto prüfen. Den offiziellen Browserzugang und die integrierte Suche getrennt bewerten. (Code/UI und Matrix vorbereitet; Live-Uni-Login ausstehend.)
 - PDF-Markierungen und projektweite Freigaben zusätzlich mit zwei echten angemeldeten Konten prüfen. Die lokale Firestore-Rollenprüfung ist bereits vorhanden.
-- Die KI-Tiefenprüfung mit einem verbundenen Modell ausführen. Zitatverankerung, konkrete Prüffrage, Bestätigen, Ausblenden und erneute Prüfung nach einer Überarbeitung kontrollieren.
+- Die KI-Tiefenprüfung mit einem verbundenen Modell ausführen. Zitatverankerung, konkrete Prüffrage, Bestätigen, Ausblenden und erneute Prüfung nach einer Überarbeitung kontrollieren. (UI: Prüffrage + „Erneut prüfen“ + stale-Decision-Cleanup; lokale Stufe ohne Modell ok; Live-Modell-Key ausstehend.)
 
 ## 1. Native PDF-Kompilierung
 
@@ -103,6 +103,8 @@ Prüflauf vom 9. Dezember 2026: 42 Katalogvorlagen mit derselben Testdatei und 1
 - [x] Beleg-Audit ausbauen. Von der Aussage zur konkreten Publikation und zur Seite oder markierten Passage in der Leseliste springen. „Kein Beleg angegeben“, „Quelle vorhanden“ und „Aussage durch Fundstelle geprüft“ als unterschiedliche Zustände darstellen.
 - [x] Methodikprofile für Bachelor-/Masterarbeit, empirischen Artikel und Literaturreview diskutieren. Gemeinsame Prüfungen beibehalten, profilspezifische Fragen ergänzen. Für ein Review etwa Auswahlkriterien und Screening, für eine empirische Arbeit Stichprobe, Datenbasis und Auswertung.
 - [ ] KI-Tiefenprüfung als zweite Stufe anbieten. Jede Rückfrage mit einem Zitat aus dem Manuskript und einer konkreten Prüffrage begründen. Befunde bestätigbar, ausblendbar und nach einer Überarbeitung erneut prüfbar machen.
+
+  Umsetzung in der UI vorhanden (Zitat, Prüffrage, Bestätigen, Ausblenden, „Erneut prüfen“ inkl. Entfernen erledigter Zitate). Live-Abnahme mit verbundenem Modell noch offen.
 
 **Vorschlag für die erste Ausbaustufe:** Zahlenkonsistenz und Beleg-Audit mit Fundstellen. An einem echten Manuskript gemeinsam prüfen, welche Hinweise eine Überarbeitung auslösen und welche als Fehlalarm ausgeblendet werden. Danach entscheiden, welche Methodikprofile zuerst gebraucht werden.
 

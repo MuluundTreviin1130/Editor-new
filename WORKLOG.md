@@ -78,6 +78,21 @@ Paket A (Vorlagen-Vervollständigung, Recherchebenchmark, „Ähnliche Arbeiten 
 3. **Ähnliche Arbeiten & Belege beim Schreiben:** Einstieg über `Recherchieren → Ähnliche & Belege`, in jedem Suchtreffer sowie in der Leseliste. Lädt verwandte Arbeiten, Vorwärtszitationen und Referenzen (OpenAlex mit Crossref-Ausweichpfad), erklärt die Beziehung zweier Quellen (`/literature/explain-relation`) und erstellt belegte Antworten mit exaktem Zitat + Seitenangabe aus PDF-Markierungen/Notizen (`/literature/grounded-answer`) inkl. Direktübernahme (`\cite[S. X]{key}`).
 4. **Einleitungsprüfung (`server/manuscript_qa.js`):** Am realen MES-Manuskript (`editing-qa-review/main.tex`) ohne Fehlalarme abgenommen (`Fachartikel`: 9/9, `Masterarbeit`: 10/10, `Literaturreview`: erkennt fehlenden Review-Suchrahmen); erkennt außerdem angekündigte, aber später nicht eingelöste Beiträge (`Sensitivitätsanalyse`, `Handlungsempfehlungen`, `Fallstudie`, `Experimentelle Validierung`, `Unsicherheitsanalyse`, `Robustheitsprüfung`).
 
+
+### Paket B – Zwischenstand Abnahme (9. Dezember 2026, Cloud-Agent)
+
+Arbeitsbasis: GitHub `main` in `MuluundTreviin1130/Editor-new` (actual version). App lokal gestartet (`STANDALONE=1 node server.js`): `/health` ok, Literatursuche liefert Treffer aus freien Quellen, `/api/qa/deep-review` liefert lokale Befunde ohne Modell.
+
+| Check | Ergebnis |
+| --- | --- |
+| App / GitHub main | Lauffähig; Cloud-Build-Check an `main` beobachtet |
+| KI-Tiefenprüfung lokal | ok; UI zeigt Prüffrage, Bestätigen/Ausblenden, „Erneut prüfen“ |
+| KI-Tiefenprüfung live | blockiert ohne Modell-Key |
+| Firestore Rules (lokal) | bestehendes Skript `scripts/check-reading-permissions.mjs` |
+| 2 echte Konten Freigabe | blockiert |
+| Hochschulzugang Browser vs API | Matrix in `scripts/campus-access-matrix.json`; Live-Uni-Login blockiert; lizenzierte APIs ohne Keys = `missing_key` |
+| Harness | `scripts/accept-paket-b.mjs` |
+
 **Offen für Paket B (mit externen Konten / Live-Modellen):**
 
 1. Projektfreigaben und PDF-Markierungen mit zwei echten angemeldeten Konten gegen Firebase Auth / Firestore prüfen.

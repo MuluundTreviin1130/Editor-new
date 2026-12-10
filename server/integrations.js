@@ -527,12 +527,13 @@ export async function pullGitHubBranch(sourcePath) {
     writeGithubMeta(sourcePath, { ...readGithubMeta(sourcePath), headSha: head.sha, branch: head.branch });
     return { ok: true, connected: true, changed: false, staged: false, token: '', ...head };
   }
+  const writePaths = new Set(writes.map((item) => item.localPath));
   sweepPendingPulls();
   const token = crypto.randomBytes(16).toString('hex');
   pendingPulls.set(token, {
     sourcePath: path.resolve(sourcePath),
     writes,
-    baselines,
+    baselines: baselines.filter((item) => writePaths.has(item.localPath)),
     sha: head.sha,
     branch: head.branch,
     repository: head.repository,
@@ -585,44 +586,38 @@ export function confirmGitHubPull(sourcePath, token) {
   if (!pending || pending.sourcePath !== path.resolve(sourcePath)) {
     throw new Error('Der GitHub-Stand ist abgelaufen. Bitte erneut laden.');
   }
-  const changedSincePull = (pending.baselines || []).some(
-    (item) => fileFingerprint(item.localPath) !== item.fingerprint,
-  );
-  if (changedSincePull) {
-    pendingPulls.delete(String(token));
-    // Remember this remote SHA so the next poll does not apply the same GitHub copy over the save.
-    writeGithubMeta(sourcePath, {
-      ...readGithubMeta(sourcePath),
-      headSha: pending.sha,
-      branch: pending.branch,
-    });
-    return {
-      ok: true,
-      connected: true,
-      changed: false,
-      deferred: true,
-      sha: pending.sha,
-      branch: pending.branch,
-      repository: pending.repository,
-      message: 'Lokal wurde inzwischen gespeichert. Der GitHub-Stand bleibt liegen, bis der Editor ruhig ist.',
-    };
-  }
+  const skipped = [];
+  let applied = 0;
   for (const item of pending.writes) {
+    const base = (pending.baselines || []).find((row) => row.localPath === item.localPath);
+    if (base && fileFingerprint(item.localPath) !== base.fingerprint) {
+      skipped.push(path.basename(item.localPath));
+      continue;
+    }
     fs.mkdirSync(path.dirname(item.localPath), { recursive: true });
     if (item.buffer) fs.writeFileSync(item.localPath, item.buffer);
     else fs.writeFileSync(item.localPath, item.text, 'utf8');
+    applied += 1;
   }
   writeGithubMeta(sourcePath, { ...readGithubMeta(sourcePath), headSha: pending.sha, branch: pending.branch });
   pendingPulls.delete(String(token));
   githubHeadCache.delete(pending.repository);
+  const deferred = applied === 0 && skipped.length > 0;
   return {
     ok: true,
     connected: true,
-    changed: true,
-    deferred: false,
+    changed: applied > 0,
+    deferred,
+    skipped: skipped.length,
+    skippedFiles: skipped,
     sha: pending.sha,
     branch: pending.branch,
     repository: pending.repository,
+    message: deferred
+      ? 'Lokal wurde inzwischen gespeichert. Der GitHub-Stand bleibt liegen, bis der Editor ruhig ist.'
+      : skipped.length
+        ? `Lokal geändert, nicht überschrieben: ${skipped.join(', ')}.`
+        : undefined,
   };
 }
 

@@ -378,6 +378,21 @@ body.shell > header{background:var(--paper);border-bottom:1px solid var(--line)}
 .drive-box h3{margin:0 0 8px}
 .drive-list{display:flex;flex-direction:column;gap:6px;max-height:220px;overflow:auto;margin-top:8px}
 .drive-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:6px 8px;border:1px solid var(--line);border-radius:6px;background:var(--paper)}
+#project-dialog{
+  width:min(780px,calc(100vw - 24px));
+  max-height:92vh;
+  display:flex;
+  flex-direction:column;
+  overflow:hidden;
+}
+#project-dialog .project-dialog-body{overflow:auto;min-height:0;flex:1 1 auto}
+#project-dialog .purpose-card{white-space:normal;overflow:hidden}
+#project-dialog .purpose-card span{white-space:normal;overflow-wrap:anywhere}
+.cloud-import-panel{border:1px solid var(--line);border-radius:8px;padding:12px;margin:0 0 14px;background:var(--panel);min-width:0}
+.cloud-import-panel h3{margin:0 0 4px}
+.cloud-import-providers{margin:8px 0;flex-wrap:wrap}
+.cloud-import-panel .drive-row{min-width:0}
+.cloud-import-panel .drive-row > strong{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .drive-meta{display:flex;flex-direction:column;min-width:0}
 .drive-meta strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .overwrite-confirm{border:1px solid #d99b3d;background:#fff8eb;border-radius:6px;padding:10px;margin:8px 0}

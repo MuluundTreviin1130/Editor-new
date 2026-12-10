@@ -284,24 +284,21 @@ function normalizeClassToken(value) {
 
 /** True when the TeX log's loaded class is the official publisher class, not a stand-in. */
 export function officialClassMatches(tpl, loadedClassPath) {
-  const loaded = normalizeClassToken(loadedClassPath);
-  if (!loaded) return false;
-  const id = String(tpl?.id || '').toLowerCase();
-  const expected = [];
-  const docclassName = normalizeClassToken(tpl?.docclassName);
-  if (docclassName) {
-    expected.push(docclassName, docclassName.split('/').pop());
-  }
-  const spec = TEMPLATE_ASSET_SPECS[id];
+  const loadedBase = normalizeClassToken(loadedClassPath).split('/').pop();
+  if (!loadedBase) return false;
+  const expected = new Set();
+  const add = (value) => {
+    const base = normalizeClassToken(value).split('/').pop();
+    if (base) expected.add(base);
+  };
+  add(tpl?.docclassName);
+  const spec = TEMPLATE_ASSET_SPECS[String(tpl?.id || '').toLowerCase()];
   for (const file of spec?.requiredFiles || []) {
-    if (!/\.cls$/i.test(file)) continue;
-    const token = normalizeClassToken(file);
-    expected.push(token, token.split('/').pop());
+    if (/\.cls$/i.test(file)) add(file);
   }
-  if (id === 'mdpi') expected.push('definitions/mdpi', 'mdpi');
-  const unique = [...new Set(expected.filter(Boolean))];
-  if (!unique.length) return true;
-  return unique.some((token) => loaded === token || loaded.endsWith(`/${token}`) || loaded.includes(token));
+  if (String(tpl?.id || '').toLowerCase() === 'mdpi') add('mdpi');
+  if (!expected.size) return true;
+  return expected.has(loadedBase);
 }
 
 let cachedMdpiJournals = null;

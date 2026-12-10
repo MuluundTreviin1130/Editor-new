@@ -59,7 +59,11 @@ test('officialClassMatches accepts only the publisher class, never a stand-in', 
   assert.equal(officialClassMatches(mdpi, ''), false);
   const els = TEMPLATES.find((t) => t.id === 'elsarticle-num');
   assert.equal(officialClassMatches(els, 'elsarticle.cls'), true);
+  assert.equal(officialClassMatches(els, 'article.cls'), false);
   assert.equal(officialClassMatches(els, 'Definitions/mdpi.cls'), false);
+  const plos = TEMPLATES.find((t) => t.id === 'plos-one');
+  assert.equal(officialClassMatches(plos, 'article.cls'), true);
+  assert.equal(officialClassMatches(plos, 'elsarticle.cls'), false);
 });
 
 test('official MDPI GitHub template compiles with Definitions/mdpi.cls, never Chromium', async () => {

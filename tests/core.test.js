@@ -2965,6 +2965,40 @@ test('github confirm: unchanged disk receives the staged GitHub copy', () => {
   fs.rmSync(projectDir(file), { recursive: true, force: true });
 });
 
+test('github confirm: only unchanged files receive the GitHub copy', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'gh-partial-'));
+  const tex = path.join(tmp, 'main.tex');
+  const bib = path.join(tmp, 'refs.bib');
+  fs.writeFileSync(tex, 'alt-tex\n', 'utf8');
+  fs.writeFileSync(bib, 'alt-bib\n', 'utf8');
+  const token = stagePendingGitHubPull(tex, [
+    { localPath: tex, text: 'github-tex\n' },
+    { localPath: bib, text: 'github-bib\n' },
+  ], { sha: 'sha-partial' });
+  fs.writeFileSync(tex, 'neu-tex\n', 'utf8');
+  const result = confirmGitHubPull(tex, token);
+  assert.equal(result.deferred, false);
+  assert.equal(result.changed, true);
+  assert.equal(result.skipped, 1);
+  assert.equal(fs.readFileSync(tex, 'utf8'), 'neu-tex\n');
+  assert.equal(fs.readFileSync(bib, 'utf8'), 'github-bib\n');
+  const meta = JSON.parse(fs.readFileSync(path.join(projectDir(tex), '.manuscript', 'github.json'), 'utf8'));
+  assert.equal(meta.headSha, 'sha-partial');
+  fs.rmSync(tmp, { recursive: true, force: true });
+  fs.rmSync(projectDir(tex), { recursive: true, force: true });
+});
+
+test('new project dialog can import from connected clouds', () => {
+  const src = fs.readFileSync(path.join(process.cwd(), 'manuscript_shell_dialogs.mjs'), 'utf8');
+  assert.match(src, /createCloudImportPanel/);
+  assert.match(src, /Aus der Cloud holen/);
+  assert.match(src, /\/cloud\/import/);
+  assert.match(src, /includeGdrive:true/);
+  assert.match(src, /nextcloud/);
+  assert.match(src, /dropbox/);
+  assert.match(src, /onedrive/);
+});
+
 test('github sync: große Dateien ohne Inhalt gelten als unvollständig', () => {
   const blob = { content: Buffer.from('Hallo Manuskript').toString('base64') };
   const loaded = githubFilePayload({ encoding: 'none', size: 2_000_000, content: '' }, blob);

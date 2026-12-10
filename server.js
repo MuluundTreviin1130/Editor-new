@@ -241,6 +241,7 @@ import {
   pushGitHubBranch,
   githubHead,
   pullGitHubBranch,
+  confirmGitHubPull,
   listGitHubImages,
   fetchGitHubImage,
   listGitHubRepos,
@@ -2273,6 +2274,14 @@ app.post('/github/pull', requireAuthIfEnabled, async (req, res) => {
     res.json(await pullGitHubBranch(getProjectForRequest(req)));
   } catch (error) {
     res.status(503).json({ message: error.message });
+  }
+});
+
+app.post('/github/pull/confirm', requireAuthIfEnabled, (req, res) => {
+  try {
+    res.json(confirmGitHubPull(getProjectForRequest(req), req.body?.token));
+  } catch (error) {
+    res.status(409).json({ message: error.message });
   }
 });
 

@@ -8333,26 +8333,36 @@ export function installShell(ctx){
   }catch{}
   const docQuery=new URLSearchParams(location.search).get('doc');
   const githubQuery=docQuery?'?doc='+encodeURIComponent(docQuery):'';
+  let githubWatching=false;
   const watchGithub=async()=>{
-    if(ctx.isDirty?.())return;
+    if(githubWatching||ctx.isDirty?.())return;
+    githubWatching=true;
     try{
       const head=await get('/github/head'+githubQuery);
-      if(!head?.connected||!head.sha)return;
+      if(!head?.connected||!head.sha||ctx.isDirty?.())return;
       const seen=sessionStorage.getItem('manuscript-github-sha');
       if(!seen){
         sessionStorage.setItem('manuscript-github-sha',head.sha);
         return;
       }
-      if(seen===head.sha||ctx.isDirty?.())return;
+      if(seen===head.sha)return;
       const pulled=await post('/github/pull'+githubQuery,{});
-      if(!pulled?.ok)return;
+      if(!pulled?.ok||ctx.isDirty?.())return;
       if(pulled.skipped){
         sessionStorage.setItem('manuscript-github-sha',head.sha);
         return;
       }
-      sessionStorage.setItem('manuscript-github-sha',pulled.sha||head.sha);
-      if(pulled.changed&&!ctx.isDirty?.())location.reload();
+      if(!pulled.changed){
+        sessionStorage.setItem('manuscript-github-sha',pulled.sha||head.sha);
+        return;
+      }
+      if(!pulled.token||ctx.isDirty?.())return;
+      const confirmed=await post('/github/pull/confirm'+githubQuery,{token:pulled.token});
+      if(!confirmed?.ok||ctx.isDirty?.())return;
+      sessionStorage.setItem('manuscript-github-sha',confirmed.sha||pulled.sha||head.sha);
+      location.reload();
     }catch{}
+    finally{githubWatching=false;}
   };
   setInterval(watchGithub,20000);
   watchGithub();

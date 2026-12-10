@@ -199,7 +199,7 @@ import {
   buildResponseLetterDocx,
   buildTrackedChangesHtml,
 } from '../server/peer_review.js';
-import { getGitHubStatus, assertSafeCloudPath, parseWebDavListing, listCloudFiles, importCloudDocument, dropboxApiArg, safeCloudFileName, githubFilePayload } from '../server/integrations.js';
+import { getGitHubStatus, assertSafeCloudPath, parseWebDavListing, listCloudFiles, importCloudDocument, dropboxApiArg, safeCloudFileName, githubFilePayload, githubPreviewDecision, manuscriptRemoteText } from '../server/integrations.js';
 import { buildZenodoMetadata } from '../server/zenodo.js';
 import {
   OFFICIAL_JOURNAL_PROFILES,
@@ -2910,6 +2910,17 @@ test('cloud import: Nextcloud-Liste und Import ohne GitHub', async () => {
     saveSecret('nextcloud_user', '');
     saveSecret('nextcloud_password', '');
   }
+});
+
+test('github sync: Bibliographie verdeckt keine eingebundene PDF und große Dateien gelten nicht als Änderung', () => {
+  const tex = manuscriptRemoteText('/proj/main.tex', [
+    { localPath: '/proj/main.tex', binary: false, remoteContent: '\\includepdf{kapitel.pdf}\n' },
+    { localPath: '/proj/refs.bib', binary: false, remoteContent: '@article{ada, title={Cloud}}' },
+  ]);
+  assert.match(tex, /\\includepdf\{kapitel\.pdf\}/);
+  assert.equal(githubPreviewDecision({ tooLarge: true, exists: true, content: '' }, { binary: false, content: 'lokal' }), 'skipped');
+  assert.equal(githubPreviewDecision({ exists: true, content: 'gleich' }, { binary: false, content: 'gleich' }), 'same');
+  assert.equal(githubPreviewDecision({ incomplete: true, exists: false, content: '' }, { binary: false, content: 'lokal' }), 'changed');
 });
 
 test('github sync: große Dateien ohne Inhalt gelten als unvollständig', () => {

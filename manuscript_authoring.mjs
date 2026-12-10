@@ -608,6 +608,7 @@ export function installAuthoring({editor, hint, isSaved, citationKeys, addCitati
       message.hidden = byId('commit-label').hidden = !data.files.length;
       gitButton.textContent = data.files.length ? 'Commit und Push' : 'Push';
       gitStatus.textContent = !isSaved() ? 'Bitte zuerst die offenen TeX-Änderungen speichern.' : data.note
+        || data.warning
         || (data.ahead ? data.ahead+' lokale Commits warten bereits auf den Push.' : '');
       gitButton.disabled = !isSaved() || !!data.note;
     } catch(error) { if(ticket===gitTicket) gitStatus.textContent = error.message; }
@@ -709,7 +710,8 @@ export function installAuthoring({editor, hint, isSaved, citationKeys, addCitati
     try {
       const payload={branch:gitPreview.branch,revision:gitPreview.revision,message:message.value};
       const result = word ? await word.git('push',payload) : await request('/github/push','publish-manuscript',payload);
-      gitStatus.textContent = 'Commit '+result.commit+' liegt auf '+result.repository+' · '+result.branch+'.';
+      const skipped=Array.isArray(result.skipped)&&result.skipped.length?' Nicht hochgeladen, weil größer als 25 MB: '+result.skipped.join(', ')+'.':'';
+      gitStatus.textContent = 'Commit '+result.commit+' liegt auf '+result.repository+' · '+result.branch+'.'+skipped;
       document.dispatchEvent(new CustomEvent('manuscript-connections-changed'));
     } catch(error) { gitStatus.textContent = error.message; }
     finally {

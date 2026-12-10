@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { getSecret, saveSecret } from './services.js';
@@ -349,6 +350,19 @@ async function getRemoteFileContent(repository, filePath, branch) {
   }
 }
 
+export function githubPreviewDecision(remote, local) {
+  if (remote?.tooLarge) return 'skipped';
+  if (remote?.incomplete || remote?.error) return 'changed';
+  const same = Boolean(remote?.exists) && (local?.binary ? remote.base64 === local.content : remote.content === local.content);
+  return same ? 'same' : 'changed';
+}
+
+export function manuscriptRemoteText(sourcePath, files) {
+  const wanted = path.resolve(sourcePath);
+  const hit = (files || []).find((file) => !file.binary && file.remoteContent != null && path.resolve(file.localPath) === wanted);
+  return hit ? hit.remoteContent : null;
+}
+
 export async function previewGitHubBranch(sourcePath, branch) {
   const repository = configuredRepo(sourcePath);
   if (!repository) throw new Error('Kein GitHub-Repository konfiguriert.');
@@ -357,23 +371,26 @@ export async function previewGitHubBranch(sourcePath, branch) {
 
   const candidates = localFilesForRepo(sourcePath);
   const changedFiles = [];
+  const skipped = [];
   for (const f of candidates) {
     const remote = await getRemoteFileContent(repository, f.repoPath, targetBranch);
-    if (remote.incomplete || remote.error) {
-      changedFiles.push(f.repoPath);
-      continue;
-    }
-    const same = remote.exists && (f.binary ? remote.base64 === f.content : remote.content === f.content);
-    if (!same) changedFiles.push(f.repoPath);
+    const decision = githubPreviewDecision(remote, f);
+    if (decision === 'skipped') skipped.push(f.repoPath);
+    else if (decision === 'changed') changedFiles.push(f.repoPath);
   }
+  const tooLargeNote = skipped.length
+    ? `Diese Dateien sind größer als 25 MB und werden nicht hochgeladen: ${skipped.join(', ')}.`
+    : '';
   return {
     branch: targetBranch,
     repository,
     directory: path.basename(path.dirname(sourcePath)),
     revision: String(Date.now()),
     files: changedFiles,
+    skipped,
     ahead: 0,
-    note: changedFiles.length ? '' : 'Alle verfolgten Dateien entsprechen bereits diesem Branch.',
+    warning: changedFiles.length ? tooLargeNote : '',
+    note: changedFiles.length ? '' : (tooLargeNote || 'Alle verfolgten Dateien entsprechen bereits diesem Branch.'),
   };
 }
 
@@ -389,14 +406,18 @@ export async function pushGitHubBranch(sourcePath, { branch, message }) {
 
   const candidates = localFilesForRepo(sourcePath);
   let lastCommitSha = '';
+  const skipped = [];
   for (const f of candidates) {
     const remote = await getRemoteFileContent(repository, f.repoPath, targetBranch);
+    const decision = githubPreviewDecision(remote, f);
+    if (decision === 'skipped') {
+      skipped.push(f.repoPath);
+      continue;
+    }
     if (remote.incomplete || remote.error) {
       throw new Error(`„${f.repoPath}“ konnte nicht vollständig von GitHub gelesen werden.`);
     }
-    if (remote.tooLarge) continue;
-    const same = remote.exists && (f.binary ? remote.base64 === f.content : remote.content === f.content);
-    if (same) continue;
+    if (decision === 'same') continue;
     const res = await githubFetch(
       `/repos/${repository}/contents/${f.repoPath.split('/').map(encodeURIComponent).join('/')}`,
       {
@@ -420,6 +441,7 @@ export async function pushGitHubBranch(sourcePath, { branch, message }) {
     repository,
     branch: targetBranch,
     commit: lastCommitSha ? lastCommitSha.slice(0, 7) : 'aktuell',
+    skipped,
   };
 }
 
@@ -459,7 +481,7 @@ export async function pullGitHubBranch(sourcePath) {
     return { ok: true, connected: true, changed: false, ...head };
   }
   const writes = [];
-  let tex = readSourceText(sourcePath);
+  const fetched = [];
   const consider = (localPath, remote, localComparable, binary) => {
     if (remote.error || remote.incomplete) {
       const err = new Error('GitHub-Dateien konnten nicht vollständig gelesen werden. Der lokale Stand bleibt.');
@@ -476,8 +498,13 @@ export async function pullGitHubBranch(sourcePath) {
   for (const f of localFilesForRepo(sourcePath)) {
     const remote = await getRemoteFileContent(head.repository, f.repoPath, head.branch);
     consider(f.localPath, remote, f.content, Boolean(f.binary));
-    if (!f.binary && remote.exists && !remote.incomplete && !remote.error && !remote.tooLarge) tex = remote.content;
+    fetched.push({
+      localPath: f.localPath,
+      binary: Boolean(f.binary),
+      remoteContent: (!f.binary && remote.exists && !remote.incomplete && !remote.error && !remote.tooLarge) ? remote.content : null,
+    });
   }
+  const tex = manuscriptRemoteText(sourcePath, fetched) ?? readSourceText(sourcePath);
   const baseDir = path.dirname(sourcePath);
   for (const match of tex.matchAll(/\\includepdf(?:\[[^\]]*\])?\{([^{}]+)\}/g)) {
     const pdfName = path.basename(String(match[1] || '').trim());
@@ -487,13 +514,55 @@ export async function pullGitHubBranch(sourcePath) {
     const local = fs.existsSync(dest) ? fs.readFileSync(dest).toString('base64') : '';
     consider(dest, remote, local, true);
   }
-  for (const item of writes) {
+  githubHeadCache.delete(head.repository);
+  if (!writes.length) {
+    writeGithubMeta(sourcePath, { ...readGithubMeta(sourcePath), headSha: head.sha, branch: head.branch });
+    return { ok: true, connected: true, changed: false, staged: false, token: '', ...head };
+  }
+  sweepPendingPulls();
+  const token = crypto.randomBytes(16).toString('hex');
+  pendingPulls.set(token, {
+    sourcePath: path.resolve(sourcePath),
+    writes,
+    sha: head.sha,
+    branch: head.branch,
+    repository: head.repository,
+    at: Date.now(),
+  });
+  return { ok: true, connected: true, changed: true, staged: true, token, ...head };
+}
+
+const pendingPulls = new Map();
+
+function sweepPendingPulls() {
+  const cutoff = Date.now() - 2 * 60 * 1000;
+  for (const [token, entry] of pendingPulls) {
+    if (entry.at < cutoff) pendingPulls.delete(token);
+  }
+}
+
+export function confirmGitHubPull(sourcePath, token) {
+  sweepPendingPulls();
+  const pending = pendingPulls.get(String(token || ''));
+  if (!pending || pending.sourcePath !== path.resolve(sourcePath)) {
+    throw new Error('Der GitHub-Stand ist abgelaufen. Bitte erneut laden.');
+  }
+  for (const item of pending.writes) {
+    fs.mkdirSync(path.dirname(item.localPath), { recursive: true });
     if (item.buffer) fs.writeFileSync(item.localPath, item.buffer);
     else fs.writeFileSync(item.localPath, item.text, 'utf8');
   }
-  writeGithubMeta(sourcePath, { ...readGithubMeta(sourcePath), headSha: head.sha, branch: head.branch });
-  githubHeadCache.delete(head.repository);
-  return { ok: true, connected: true, changed: writes.length > 0, ...head };
+  writeGithubMeta(sourcePath, { ...readGithubMeta(sourcePath), headSha: pending.sha, branch: pending.branch });
+  pendingPulls.delete(String(token));
+  githubHeadCache.delete(pending.repository);
+  return {
+    ok: true,
+    connected: true,
+    changed: true,
+    sha: pending.sha,
+    branch: pending.branch,
+    repository: pending.repository,
+  };
 }
 
 export async function listGitHubImages(sourcePath) {

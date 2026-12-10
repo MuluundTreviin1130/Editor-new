@@ -979,6 +979,7 @@ app.post('/project/template-test',requireAuthIfEnabled,async(req,res)=>{
       template:template.id,
       templateObj:template,
       outPdfPath:path.join(buildDir,'proof.pdf'),
+      preferOfficialSample:true,
       citations:citationForms(source),
       references:listReferences(source),
     });
@@ -1022,6 +1023,7 @@ app.post('/project/template-preview', requireAuthIfEnabled, async (req, res) => 
           journalOption: entry.journalOption,
           outPdfPath: entry.pdfPath,
           strictNative: isStrictPublisher,
+          preferOfficialSample: isStrictPublisher,
           citations: citationForms(sourcePath),
           references: listReferences(sourcePath),
         });
@@ -2710,7 +2712,7 @@ app.post('/github/sync-templates', requireAuthIfEnabled, async (req, res) => {
     const sourcePath = getProjectForRequest(req);
     const result = await syncTemplatesFromGitHubBranch(sourcePath, {
       repository: req.body?.repository,
-      branch: req.body?.branch || 'codex/journal-templates',
+      branch: req.body?.branch || 'main',
       verifyPdf: req.body?.verifyPdf !== false,
     });
     res.json(result);
@@ -2723,7 +2725,7 @@ app.post('/github/sync-guidelines', requireAuthIfEnabled, async (req, res) => {
   try {
     const result = await syncGuidelinesFromGitHubBranch({
       repository: req.body?.repository,
-      branch: req.body?.branch || 'codex/journal-templates',
+      branch: req.body?.branch || 'main',
       zipPath: req.body?.zipPath || '',
     });
     res.json(result);

@@ -6,7 +6,9 @@ import JSZip from 'jszip';
 import { closeBrace } from './projection.js';
 import { ROOT, PROJECTS_ROOT, projectKey, projectMetaDir, setActiveProject } from './projects.js';
 import { assertPathWithin, sanitizeSlug } from './security.js';
-import { adaptManuscriptForTemplate } from './native_latex.js';
+import { adaptManuscriptForTemplate, findPublisherAssetsForTemplate, officialPublisherPdfPath } from './native_latex.js';
+
+export { officialPublisherPdfPath };
 
 // Verified catalog of scientific publisher LaTeX templates based on official uploaded bundles (38 variants + Standard LaTeX)
 export const TEMPLATES = [
@@ -1363,6 +1365,41 @@ function extractTemplateLayoutProfile(texts = [], docclassLine = '', docclassNam
   return profile;
 }
 
+export function copyOfficialPublisherFiles(sourcePath, tpl) {
+  if (!tpl || tpl.origin !== 'publisher') return [];
+  const targetDir = path.dirname(sourcePath);
+  const packageRoot = path.resolve(ROOT, 'latex-publisher-packages');
+  const copied = [];
+  const assets = findPublisherAssetsForTemplate(tpl);
+  for (const subdir of assets.copyWholeSubdirs || []) {
+    for (const packageDir of assets.packageDirs || []) {
+      const cand = path.join(packageDir, subdir);
+      if (!fs.existsSync(cand) || !fs.statSync(cand).isDirectory()) continue;
+      const destSub = path.join(targetDir, subdir);
+      fs.cpSync(cand, destSub, { recursive: true, force: true });
+      copied.push(subdir.replace(/\\/g, '/'));
+      break;
+    }
+  }
+  for (const [name, src] of Object.entries(assets.resolvedFiles || {})) {
+    if (!src || !fs.existsSync(src)) continue;
+    const resolved = path.resolve(src);
+    if (!resolved.startsWith(packageRoot + path.sep)) continue;
+    const rel = name.includes('/') || name.includes('\\') ? name : path.basename(src);
+    const dest = path.join(targetDir, rel);
+    fs.mkdirSync(path.dirname(dest), { recursive: true });
+    fs.copyFileSync(src, dest);
+    copied.push(rel.replace(/\\/g, '/'));
+  }
+  const sample = officialPublisherPdfPath(tpl);
+  if (sample) {
+    const dest = path.join(targetDir, path.basename(sample));
+    fs.copyFileSync(sample, dest);
+    copied.push(path.basename(sample));
+  }
+  return copied;
+}
+
 export function applyTemplate(sourcePath, text, templateId) {
   const tpl = findTemplateById(sourcePath, templateId);
   if (!tpl) throw new Error('Unbekannte Vorlage. Bitte eine Verlagsvorlage wählen oder importieren.');
@@ -1427,7 +1464,7 @@ export function applyTemplate(sourcePath, text, templateId) {
     });
   }
 
-  const copied = [];
+  const copied = copyOfficialPublisherFiles(sourcePath, tpl);
   if (tpl.filesDir && fs.existsSync(tpl.filesDir)) {
     const targetDir = path.dirname(sourcePath);
     const copyTree = (dir, rel = '') => {

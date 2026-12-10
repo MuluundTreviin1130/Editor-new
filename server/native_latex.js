@@ -31,6 +31,19 @@ const PUBLISHER_PACKAGE_CANDIDATE_ROOTS = [
   path.join(ROOT, 'latex-publisher-packages'),
 ].filter(Boolean);
 
+export function officialPublisherPdfPath(tpl) {
+  const sourceFile = String(tpl?.sourceFile || '').replace(/\\/g, '/').replace(/^\/+/, '');
+  if (!sourceFile || sourceFile.includes('..') || !/\.tex$/i.test(sourceFile)) return '';
+  const pdfRel = sourceFile.replace(/\.tex$/i, '.pdf');
+  for (const root of PUBLISHER_PACKAGE_CANDIDATE_ROOTS) {
+    const full = path.resolve(root, pdfRel);
+    const rootResolved = path.resolve(root);
+    if (!full.startsWith(rootResolved + path.sep)) continue;
+    if (fs.existsSync(full) && fs.statSync(full).isFile()) return full;
+  }
+  return '';
+}
+
 // Maps built-in template IDs to their required publisher files (class/style/bst) and optional package folder hints
 const TEMPLATE_ASSET_SPECS = {
   mdpi: {

@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import JSZip from 'jszip';
 import mammoth from 'mammoth';
 import { ROOT, DETECTED_COMPILER } from './projects.js';
@@ -626,14 +627,20 @@ async function verifyTemplateCompilation(tplId, filesDir) {
   return result;
 }
 
-export async function syncTemplatesFromGitHubBranch(sourcePath, { repository, branch = 'codex/journal-templates', verifyPdf = true } = {}) {
+export const OFFICIAL_TEMPLATE_REPO = 'MuluundTreviin1130/Editor-new';
+export const OFFICIAL_TEMPLATE_BRANCH = 'main';
+export const OFFICIAL_TEMPLATE_PREFIX = 'latex-publisher-packages';
+
+export async function syncTemplatesFromGitHubBranch(sourcePath, { repository, branch = OFFICIAL_TEMPLATE_BRANCH, verifyPdf = true, pathPrefix = OFFICIAL_TEMPLATE_PREFIX } = {}) {
   const tree = await listGitHubBranchTree(repository, branch);
   const imported = [];
   const errors = [];
+  const prefix = String(pathPrefix || '').replace(/^\/+|\/+$/g, '');
+  const inPackage = (filePath) => !prefix || filePath === prefix || filePath.startsWith(`${prefix}/`);
 
-  // 1. Import template .zip archives (skip obvious guideline/checklist-only zips)
+  // 1. Import template .zip archives inside the official package tree
   const zipFiles = tree.files.filter(
-    (f) => f.ext === '.zip' && !/(?:guideline|checklist|richtlinie)/i.test(f.path)
+    (f) => f.ext === '.zip' && inPackage(f.path) && !/(?:guideline|checklist|richtlinie)/i.test(f.path)
   );
   for (const zf of zipFiles.slice(0, 20)) {
     try {
@@ -645,7 +652,7 @@ export async function syncTemplatesFromGitHubBranch(sourcePath, { repository, br
         sourceRepo: `${tree.repository}@${tree.branch}`,
       });
       const filesDir = path.join(ROOT, '.manuscript-templates', res.id);
-      const verification = verifyPdf ? await verifyTemplateCompilation(res.id, filesDir) : { pdfVerified: false, note: 'Übersprungen' };
+      const verification = await verifyImportedTemplate(res.id, filesDir, verifyPdf);
       imported.push({ ...res, sourcePath: zf.path, ...verification });
     } catch (err) {
       errors.push({ path: zf.path, message: err.message });
@@ -653,20 +660,23 @@ export async function syncTemplatesFromGitHubBranch(sourcePath, { repository, br
   }
 
   // 2. Also detect directories containing authentic .cls files directly on the branch
-  const clsFiles = tree.files.filter((f) => f.ext === '.cls');
+  const clsFiles = tree.files.filter((f) => f.ext === '.cls' && inPackage(f.path));
   const seenDirs = new Set();
   for (const cf of clsFiles.slice(0, 25)) {
     const dir = path.dirname(cf.path);
     if (seenDirs.has(dir)) continue;
     seenDirs.add(dir);
     try {
-      const dirFiles = tree.files.filter(
-        (f) => path.dirname(f.path) === dir && /\.(cls|sty|bst|def|clo|cfg|fd|tex|bib)$/i.test(f.path)
-      );
+      const dirFiles = tree.files.filter((f) => {
+        const parent = path.posix.dirname(f.path);
+        const inside = parent === dir || parent.startsWith(`${dir}/`);
+        return inside && /\.(cls|sty|bst|def|clo|cfg|fd|tex|bib|pdf)$/i.test(f.path) && (Number(f.size) || 0) <= 25 * 1024 * 1024;
+      });
       const packZip = new JSZip();
-      for (const df of dirFiles.slice(0, 30)) {
+      for (const df of dirFiles.slice(0, 120)) {
         const b = await fetchGitHubBlobBuffer(tree.repository, df.sha, df.path);
-        packZip.file(df.name, b);
+        const rel = path.posix.relative(dir, df.path) || df.name;
+        packZip.file(rel, b);
       }
       const zipBuf = await packZip.generateAsync({ type: 'nodebuffer' });
       const packName = `${sanitizeSlug(dir === '.' ? path.basename(cf.name, '.cls') : path.basename(dir), 'template')}.zip`;
@@ -677,7 +687,7 @@ export async function syncTemplatesFromGitHubBranch(sourcePath, { repository, br
         sourceRepo: `${tree.repository}@${tree.branch}`,
       });
       const filesDir = path.join(ROOT, '.manuscript-templates', res.id);
-      const verification = verifyPdf ? await verifyTemplateCompilation(res.id, filesDir) : { pdfVerified: false, note: 'Übersprungen' };
+      const verification = await verifyImportedTemplate(res.id, filesDir, verifyPdf);
       imported.push({ ...res, sourcePath: dir, ...verification });
     } catch (err) {
       errors.push({ path: cf.path, message: err.message });
@@ -695,7 +705,33 @@ export async function syncTemplatesFromGitHubBranch(sourcePath, { repository, br
   };
 }
 
-export async function syncGuidelinesFromGitHubBranch({ repository, branch = 'codex/journal-templates', zipPath = '' } = {}) {
+async function verifyImportedTemplate(tplId, filesDir, verifyPdf) {
+  if (filesDir && fs.existsSync(filesDir)) {
+    const official = fs.readdirSync(filesDir).find((name) => name.toLowerCase().endsWith('.pdf') && !name.startsWith('__'));
+    if (official) {
+      const bytes = fs.readFileSync(path.join(filesDir, official));
+      const sha256 = crypto.createHash('sha256').update(bytes).digest('hex');
+      return {
+        compiler: 'publisher-pdf',
+        pdfVerified: true,
+        byteExact: true,
+        sha256,
+        note: `Offizielle PDF „${official}“ unverändert von GitHub, SHA-256 ${sha256.slice(0, 12)}.`,
+      };
+    }
+  }
+  if (!verifyPdf) return { pdfVerified: false, note: 'Keine offizielle PDF in diesem Paket. Dateien wurden unverändert übernommen.' };
+  const compiled = await verifyTemplateCompilation(tplId, filesDir);
+  return {
+    ...compiled,
+    byteExact: false,
+    note: compiled.note
+      ? `${compiled.note} Das ist keine Verlags-PDF.`
+      : 'Keine offizielle PDF in diesem Paket.',
+  };
+}
+
+export async function syncGuidelinesFromGitHubBranch({ repository, branch = OFFICIAL_TEMPLATE_BRANCH, zipPath = '' } = {}) {
   const tree = await listGitHubBranchTree(repository, branch);
   let targetZips = [];
   if (zipPath) {

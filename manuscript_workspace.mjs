@@ -3404,11 +3404,12 @@ export function initWorkspaceSuite({
     document.getElementById('gh-templates-sync-modal')?.remove();
     const dlg = el('dialog', { class: 'ws-modal ws-gh-sync-modal', id: 'gh-templates-sync-modal' });
     let activeTab = initialTab;
-    const savedRepo = localStorage.getItem('manuskript_gh_tpl_repo') || '';
-    const savedBranch = localStorage.getItem('manuskript_gh_tpl_branch') || 'codex/journal-templates';
+    const savedRepo = localStorage.getItem('manuskript_gh_tpl_repo') || 'MuluundTreviin1130/Editor-new';
+    const storedBranch = localStorage.getItem('manuskript_gh_tpl_branch') || 'main';
+    const savedBranch = storedBranch === 'codex/journal-templates' ? 'main' : storedBranch;
 
-    const repoInput = el('input', { type: 'text', value: savedRepo, placeholder: 'besitzer/Editor-new (z. B. nutzername/Editor-new)' });
-    const branchInput = el('input', { type: 'text', value: savedBranch, placeholder: 'codex/journal-templates' });
+    const repoInput = el('input', { type: 'text', value: savedRepo, placeholder: 'MuluundTreviin1130/Editor-new' });
+    const branchInput = el('input', { type: 'text', value: savedBranch, placeholder: 'main' });
     const zipPathInput = el('input', { type: 'text', value: '', placeholder: 'Optional: Pfad zur Checklisten-ZIP im Repo (sonst automatisch)' });
     const verifyChk = el('input', { type: 'checkbox', checked: true });
     const statusBox = el('div', { class: 'ws-gh-sync-status' });
@@ -3425,9 +3426,9 @@ export function initWorkspaceSuite({
 
       contentWrap.innerHTML = '';
       if (activeTab === 'templates') {
-        const syncBtn = btn('Vorlagen aus Branch abrufen & PDF prüfen', async () => {
+        const syncBtn = btn('Vorlagen von GitHub holen', async () => {
           const repository = repoInput.value.trim();
-          const branch = branchInput.value.trim() || 'codex/journal-templates';
+          const branch = branchInput.value.trim() || 'main';
           if (!repository) {
             statusBox.replaceChildren(el('p', { class: 'ws-state-err', text: 'Bitte zuerst das GitHub-Repository (besitzer/Editor-new) eintragen.' }));
             repoInput.focus();
@@ -3436,7 +3437,7 @@ export function initWorkspaceSuite({
           localStorage.setItem('manuskript_gh_tpl_repo', repository);
           localStorage.setItem('manuskript_gh_tpl_branch', branch);
           syncBtn.disabled = true;
-          statusBox.replaceChildren(el('p', { class: 'muted', text: `Lade echte Vorlagen aus ${repository}@${branch} und prüfe PDF-Kompilierung …` }));
+          statusBox.replaceChildren(el('p', { class: 'muted', text: `Lade die Verlagsvorlagen aus ${repository}@${branch}/latex-publisher-packages …` }));
           try {
             const res = await post('/github/sync-templates', { repository, branch, verifyPdf: verifyChk.checked }, 'gh-sync-tpl');
             const rows = (res.imported || []).map((t) =>
@@ -3465,19 +3466,19 @@ export function initWorkspaceSuite({
         }, { class: 'primary' });
 
         contentWrap.append(
-          el('p', { class: 'muted', text: 'Lädt deine originalen .cls-, .sty-, .bst- und Vorlagen-ZIPs direkt aus deinem GitHub-Branch (ohne Vorlagen zu erfinden) und prüft jede Vorlage mit dem realen PDF-Compiler.' }),
+          el('p', { class: 'muted', text: 'Lädt die Verlagsvorlagen aus latex-publisher-packages auf GitHub (Branch main). Offizielle PDFs bleiben bytegenau, sie werden nicht neu gezeichnet.' }),
           el('div', { class: 'ws-gh-grid' },
             el('label', {}, 'GitHub Repository (besitzer/repo)', repoInput),
             el('label', {}, 'Branch', branchInput)
           ),
-          el('label', { class: 'ws-check-inline' }, verifyChk, el('span', { text: 'Automatische PDF-Kompilierprüfung je Vorlage ausführen' })),
+          el('label', { class: 'ws-check-inline' }, verifyChk, el('span', { text: 'Wenn keine offizielle PDF dabei ist, eine eigene Vorschau erzeugen' })),
           el('div', { class: 'actions' }, syncBtn, btn('GitHub verbinden', () => { dlg.close(); openConnectionsHub('apps'); }, { class: 'quiet' })),
           statusBox
         );
       } else {
         const ghGuidelineBtn = btn('Checklisten-ZIP aus GitHub importieren', async () => {
           const repository = repoInput.value.trim();
-          const branch = branchInput.value.trim() || 'codex/journal-templates';
+          const branch = branchInput.value.trim() || 'main';
           if (!repository) {
             statusBox.replaceChildren(el('p', { class: 'ws-state-err', text: 'Bitte GitHub-Repository (besitzer/repo) angeben.' }));
             return;
@@ -3558,7 +3559,7 @@ export function initWorkspaceSuite({
       el('div', { class: 'ws-modal-head' },
         el('div', {},
           el('h2', { text: 'GitHub Vorlagen- & Journal-Checklisten-Sync' }),
-          el('p', { class: 'muted', text: 'Authentische LaTeX-Vorlagen (codex/journal-templates) und Journal-Richtlinien-ZIPs ohne Erfindungen.' })
+          el('p', { class: 'muted', text: 'Verlagsvorlagen aus latex-publisher-packages auf GitHub (main) und Journal-Richtlinien.' })
         ),
         btn('Schließen', () => dlg.close(), { class: 'quiet' })
       ),

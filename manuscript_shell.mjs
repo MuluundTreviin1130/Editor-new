@@ -1957,9 +1957,9 @@ export function installShell(ctx){
     const journalOpt=opts.journalOption!==undefined?opts.journalOption:(tpl==='mdpi'?(window.manuscriptMdpiJournal||mdpiSel?.value||'journal'):'');
     const cols=opts.columns||(activeColumnsOverride||detectColumns(editor.value));
     syncColumnsUi(cols);
-    const compileLabel=hasLocalLatex
-      ? (tpl?`Natives LaTeX-PDF wird erstellt (${activeTemplateLabel||tpl}) …`:'Natives LaTeX-PDF wird erstellt …')
-      : (tpl?`Vorschau-PDF wird erstellt (${activeTemplateLabel||tpl}) …`:'A4-Vorschau-PDF wird erstellt …');
+    const compileLabel=tpl
+      ? `Natives Verlags-PDF wird erstellt (${activeTemplateLabel||tpl}) …`
+      : (hasLocalLatex ? 'Natives LaTeX-PDF wird erstellt …' : 'A4-Vorschau-PDF wird erstellt …');
     window.manuscriptSetPdfCompilingState?.(true,compileLabel);
     hint(compileLabel);
     try{
@@ -2065,7 +2065,8 @@ export function installShell(ctx){
     }
     if(editor.value){
       await compileAndShowRealPdf();
-      if(pane?.sheets && !pane.sheets.querySelector('.sheet, .pdf-page, canvas')){
+      const publisherTpl=activeTemplateId && !String(activeTemplateId).startsWith('current:');
+      if(!publisherTpl && pane?.sheets && !pane.sheets.querySelector('.sheet, .pdf-page, canvas')){
         livePreviewMode=true;
         window.manuscriptLivePreviewActive=true;
         syncColumnsUi();

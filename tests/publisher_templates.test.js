@@ -1,9 +1,12 @@
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { officialPublisherPdfPath } from '../server/native_latex.js';
+import { compileNativeTemplatePdf, officialClassMatches, officialPublisherPdfPath } from '../server/native_latex.js';
+import { TEMPLATES } from '../server/templates.js';
+import { compileProjectPdf } from '../server/projects.js';
 import { OFFICIAL_TEMPLATE_BRANCH, OFFICIAL_TEMPLATE_PREFIX, OFFICIAL_TEMPLATE_REPO, officialSiblingPdfName } from '../server/journal_guidelines.js';
 
 test('publisher packages on GitHub main are the template source', () => {
@@ -35,4 +38,76 @@ test('publisher sample PDF is the official GitHub file', () => {
   const sample = officialPublisherPdfPath({ sourceFile: 'Springer-LNCS/samplepaper.tex' });
   assert.ok(fs.existsSync(sample));
   assert.equal(path.basename(sample), 'samplepaper.pdf');
+});
+
+test('every publisher catalog sourceFile exists in latex-publisher-packages', () => {
+  const missing = [];
+  for (const tpl of TEMPLATES.filter((t) => t.origin === 'publisher' && t.sourceFile)) {
+    const full = path.join('latex-publisher-packages', tpl.sourceFile);
+    if (!fs.existsSync(full)) missing.push(`${tpl.id} → ${tpl.sourceFile}`);
+  }
+  assert.equal(missing.length, 0, missing.join('; '));
+  const mdpiCls = path.join('latex-publisher-packages', 'MDPI', 'Definitions', 'mdpi.cls');
+  assert.ok(fs.existsSync(mdpiCls), 'MDPI/Definitions/mdpi.cls must exist on disk from GitHub packages');
+});
+
+test('officialClassMatches accepts only the publisher class, never a stand-in', () => {
+  const mdpi = TEMPLATES.find((t) => t.id === 'mdpi');
+  assert.equal(officialClassMatches(mdpi, 'latex-publisher-packages/MDPI/Definitions/mdpi.cls'), true);
+  assert.equal(officialClassMatches(mdpi, './Definitions/mdpi.cls'), true);
+  assert.equal(officialClassMatches(mdpi, '/usr/share/texlive/texmf-dist/tex/latex/base/article.cls'), false);
+  assert.equal(officialClassMatches(mdpi, ''), false);
+  const els = TEMPLATES.find((t) => t.id === 'elsarticle-num');
+  assert.equal(officialClassMatches(els, 'elsarticle.cls'), true);
+  assert.equal(officialClassMatches(els, 'Definitions/mdpi.cls'), false);
+});
+
+test('official MDPI GitHub template compiles with Definitions/mdpi.cls, never Chromium', async () => {
+  const mdpi = TEMPLATES.find((t) => t.id === 'mdpi');
+  const srcPath = path.resolve('latex-publisher-packages/MDPI/template.tex');
+  const source = fs.readFileSync(srcPath, 'utf8');
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'mdpi-official-'));
+  const outPdf = path.join(tmp, 'preview.pdf');
+  fs.writeFileSync(outPdf, '%PDF-1.4 invented');
+  const native = await compileNativeTemplatePdf({
+    sourcePath: srcPath,
+    sourceText: source,
+    template: mdpi,
+    outPdfPath: outPdf,
+    skipAdaptation: true,
+  });
+  assert.equal(native.ok, true, native.errorSummary || native.log?.slice(-400));
+  assert.equal(native.engine, 'pdflatex');
+  assert.match(String(native.loadedClassPath), /mdpi\.cls/i);
+  assert.ok(fs.existsSync(outPdf));
+  assert.ok(fs.statSync(outPdf).size > 1000);
+  fs.rmSync(tmp, { recursive: true, force: true });
+});
+
+test('publisher compile never writes a Chromium stand-in PDF', async () => {
+  const mdpi = TEMPLATES.find((t) => t.id === 'mdpi');
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'mdpi-native-'));
+  const texPath = path.join(tmp, 'main.tex');
+  const outPdf = path.join(tmp, 'preview.pdf');
+  const source = fs.readFileSync(path.join('editing-qa-review', 'main.tex'), 'utf8');
+  fs.writeFileSync(texPath, source);
+  fs.writeFileSync(outPdf, '%PDF-1.4 invented');
+  const result = await compileProjectPdf(texPath, {
+    sourceText: source,
+    template: 'mdpi',
+    templateObj: mdpi,
+    outPdfPath: outPdf,
+    journalOption: 'energies',
+  });
+  assert.notEqual(result.engine, 'built-in-pdf');
+  assert.equal(Boolean(result.nativeFallback), false);
+  if (result.ok) {
+    assert.match(String(result.loadedClassPath), /mdpi/i);
+    assert.ok(fs.existsSync(outPdf));
+    const head = fs.readFileSync(outPdf).subarray(0, 8).toString('latin1');
+    assert.equal(head.startsWith('%PDF'), true);
+  } else {
+    assert.equal(fs.existsSync(outPdf), false, 'failed publisher compile must not leave a PDF');
+  }
+  fs.rmSync(tmp, { recursive: true, force: true });
 });

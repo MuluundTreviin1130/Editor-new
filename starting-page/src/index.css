@@ -1,0 +1,338 @@
+@tailwind base;
+@tailwind components;
+
+@layer base {
+  .mulu {
+    --background: 228 30% 6%;
+    --foreground: 40 30% 95%;
+    --card: 228 26% 10%;
+    --card-foreground: 40 30% 95%;
+    --popover: 228 26% 10%;
+    --popover-foreground: 40 30% 95%;
+    --primary: 262 90% 68%;
+    --primary-foreground: 228 30% 6%;
+    --secondary: 228 22% 15%;
+    --secondary-foreground: 40 30% 95%;
+    --muted: 228 20% 14%;
+    --muted-foreground: 228 12% 66%;
+    --accent: 262 90% 68%;
+    --accent-foreground: 228 30% 6%;
+    --border: 228 20% 18%;
+    --input: 228 20% 20%;
+    --ring: 262 90% 68%;
+    --glow: 262 90% 68%;
+    --glow-soft: 262 60% 30%;
+    --mint: 158 64% 60%;
+  }
+  .fourwriting {
+    --background: 0 0% 100%;
+    --foreground: 183 19% 15%;
+    --card: 0 0% 100%;
+    --card-foreground: 183 19% 15%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 183 19% 15%;
+    --primary: 172 65% 24%;
+    --primary-foreground: 0 0% 100%;
+    --secondary: 150 11% 97%;
+    --secondary-foreground: 183 19% 15%;
+    --muted: 150 11% 97%;
+    --muted-foreground: 183 8% 40%;
+    --accent: 172 30% 92%;
+    --accent-foreground: 172 65% 20%;
+    --border: 160 11% 85%;
+    --input: 160 11% 85%;
+    --ring: 172 65% 24%;
+    --glow: 183 19% 15%;
+    --glow-soft: 160 11% 85%;
+    --mint: 172 65% 24%;
+    --paper: 150 11% 97%;
+    --shadow-paper: 0 24px 60px -28px hsl(183 19% 15% / 0.28);
+  }
+}
+
+@layer utilities {
+  .fourwriting, .fourwriting * { letter-spacing: 0; }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+    .fourwriting *, .fourwriting *::before, .fourwriting *::after {
+      animation: none !important;
+      transition: none !important;
+    }
+  }
+}
+
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --background: 0 0% 100%;
+    --foreground: 0 0% 8%;
+
+    --card: 0 0% 100%;
+    --card-foreground: 0 0% 8%;
+
+    --popover: 0 0% 100%;
+    --popover-foreground: 0 0% 8%;
+
+    --primary: 0 0% 8%;
+    --primary-foreground: 0 0% 100%;
+
+    --secondary: 0 0% 96%;
+    --secondary-foreground: 0 0% 8%;
+
+    --muted: 0 0% 96%;
+    --muted-foreground: 0 0% 45%;
+
+    --accent: 17 97% 52%;
+    --accent-foreground: 0 0% 100%;
+
+    --destructive: 0 84.2% 60.2%;
+    --destructive-foreground: 0 0% 100%;
+
+    --border: 0 0% 90%;
+    --input: 0 0% 90%;
+    --ring: 17 97% 52%;
+
+    --radius: 0.75rem;
+
+    /* Custom tokens */
+    --lime: 17 97% 52%;
+    --lime-light: 17 97% 60%;
+    --lime-dark: 17 97% 45%;
+    --gray-50: 0 0% 98%;
+    --gray-100: 0 0% 96%;
+    --gray-200: 0 0% 90%;
+    --gray-300: 0 0% 80%;
+    --gray-400: 0 0% 60%;
+    --gray-500: 0 0% 45%;
+    --gray-600: 0 0% 32%;
+    --gray-700: 0 0% 20%;
+    --gray-800: 0 0% 12%;
+    --gray-900: 0 0% 8%;
+
+    --sidebar-background: 0 0% 98%;
+    --sidebar-foreground: 240 5.3% 26.1%;
+    --sidebar-primary: 240 5.9% 10%;
+    --sidebar-primary-foreground: 0 0% 98%;
+    --sidebar-accent: 240 4.8% 95.9%;
+    --sidebar-accent-foreground: 240 5.9% 10%;
+    --sidebar-border: 220 13% 91%;
+    --sidebar-ring: 17 97% 52%;
+  }
+
+  .dark {
+    --background: 0 0% 4%;
+    --foreground: 0 0% 98%;
+
+    --card: 0 0% 8%;
+    --card-foreground: 0 0% 98%;
+
+    --popover: 0 0% 8%;
+    --popover-foreground: 0 0% 98%;
+
+    --primary: 0 0% 98%;
+    --primary-foreground: 0 0% 8%;
+
+    --secondary: 0 0% 15%;
+    --secondary-foreground: 0 0% 98%;
+
+    --muted: 0 0% 15%;
+    --muted-foreground: 0 0% 65%;
+
+    --accent: 17 97% 52%;
+    --accent-foreground: 0 0% 100%;
+
+    --destructive: 0 62.8% 30.6%;
+    --destructive-foreground: 0 0% 98%;
+
+    --border: 0 0% 20%;
+    --input: 0 0% 20%;
+    --ring: 17 97% 52%;
+  }
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+
+  html {
+    scroll-behavior: smooth;
+    overflow-x: hidden;
+  }
+
+  body {
+    @apply bg-background text-foreground font-sans antialiased;
+    font-family: 'Outfit', system-ui, sans-serif;
+    overflow-x: hidden;
+  }
+}
+
+@layer utilities {
+  .text-balance {
+    text-wrap: balance;
+  }
+
+  .animate-fade-up {
+    animation: fade-up 0.6s ease-out forwards;
+  }
+
+  .animate-fade-in {
+    animation: fade-in 0.6s ease-out forwards;
+  }
+
+  .animate-slide-in-left {
+    animation: slide-in-left 0.6s ease-out forwards;
+  }
+
+  .animate-slide-in-right {
+    animation: slide-in-right 0.6s ease-out forwards;
+  }
+}
+
+@keyframes fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(30px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes slide-in-left {
+  from {
+    opacity: 0;
+    transform: translateX(-30px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes slide-in-right {
+  from {
+    opacity: 0;
+    transform: translateX(30px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+/* Smooth scroll offset for fixed header */
+section[id] {
+  scroll-margin-top: 80px;
+}
+
+/* Tiptap Editor Styles */
+.tiptap {
+  outline: none;
+}
+
+.tiptap p.is-editor-empty:first-child::before {
+  color: hsl(var(--muted-foreground));
+  content: attr(data-placeholder);
+  float: left;
+  height: 0;
+  pointer-events: none;
+}
+
+.tiptap h1 {
+  font-size: 2rem;
+  font-weight: 700;
+  margin: 1rem 0;
+}
+
+.tiptap h2 {
+  font-size: 1.5rem;
+  font-weight: 600;
+  margin: 0.75rem 0;
+}
+
+.tiptap h3 {
+  font-size: 1.25rem;
+  font-weight: 600;
+  margin: 0.5rem 0;
+}
+
+.tiptap p {
+  margin: 0.5rem 0;
+}
+
+.tiptap ul,
+.tiptap ol {
+  padding-left: 1.5rem;
+  margin: 0.5rem 0;
+}
+
+.tiptap ul {
+  list-style-type: disc;
+}
+
+.tiptap ol {
+  list-style-type: decimal;
+}
+
+.tiptap blockquote {
+  border-left: 3px solid hsl(var(--lime));
+  padding-left: 1rem;
+  margin: 1rem 0;
+  font-style: italic;
+  color: hsl(var(--muted-foreground));
+}
+
+.tiptap pre {
+  background: hsl(var(--muted));
+  border-radius: 0.5rem;
+  padding: 1rem;
+  margin: 1rem 0;
+  overflow-x: auto;
+}
+
+.tiptap code {
+  background: hsl(var(--muted));
+  padding: 0.2rem 0.4rem;
+  border-radius: 0.25rem;
+  font-size: 0.875rem;
+}
+
+.tiptap pre code {
+  background: none;
+  padding: 0;
+}
+
+.tiptap hr {
+  border: none;
+  border-top: 1px solid hsl(var(--border));
+  margin: 1.5rem 0;
+}
+
+.tiptap img {
+  max-width: 100%;
+  height: auto;
+  border-radius: 0.5rem;
+  margin: 1rem 0;
+}
+
+.tiptap a {
+  color: hsl(var(--lime));
+  text-decoration: underline;
+}
+
+.fourwriting { --primary-soft: 168 45% 62%; }
+@keyframes fw-drift { 0%,100% { transform: translate(0,0) rotate(-1deg); } 50% { transform: translate(6px,-8px) rotate(1.5deg); } }
+.fw-drift { animation: fw-drift 5s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .fw-drift { animation: none; } }

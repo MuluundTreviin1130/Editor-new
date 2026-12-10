@@ -1,12 +1,10 @@
-const CACHE_STATIC = '4writing-static-v2';
-const CACHE_RUNTIME = '4writing-runtime-v2';
+const CACHE_STATIC = '4writing-static-v3';
+const CACHE_RUNTIME = '4writing-runtime-v3';
 
 const IS_PREVIEW_PROXY = /^ais-(?:dev|pre)-.*\.run\.app$/i.test(self.location.hostname || '');
 
 const PRECACHE_URLS = [
   '/start',
-  '/starting-page/landing.css',
-  '/starting-page/landing.js',
   '/manifest.webmanifest',
   '/public/icon.svg',
   '/public/pwa-192x192.png',

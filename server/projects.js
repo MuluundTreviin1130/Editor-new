@@ -5,7 +5,16 @@ import { execFile, execFileSync } from 'node:child_process';
 import JSZip from 'jszip';
 import { assertPathWithin, sanitizeSlug } from './security.js';
 import { compileBuiltInPdf, hasBuiltinPdfEngine } from './pdf_compiler.js';
-import { compileNativeTemplatePdf, detectNativeTexTools } from './native_latex.js';
+import { compileNativeTemplatePdf, detectNativeTexTools, officialClassMatches } from './native_latex.js';
+
+function unlinkPdfIfExists(filePath) {
+  if (!filePath) return;
+  try {
+    if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
+  } catch {
+    // ignore
+  }
+}
 
 export const ROOT = process.cwd();
 export const PROJECTS_ROOT = process.env.MANUSCRIPT_PROJECTS_DIR ? path.resolve(process.env.MANUSCRIPT_PROJECTS_DIR) : path.join(ROOT, 'manuscript_projects');
@@ -356,15 +365,21 @@ export async function compileProjectPdf(sourcePath, options = {}) {
       !String(options.template).startsWith('current:') &&
       !options.templateObj?.current,
   );
-  const requireNativeOnly = Boolean(options.requireNativeOnly);
-  const strictNative = Boolean(options.strictNative || isPublisherTemplate);
+  const forbidInventedPdf = Boolean(
+    options.requireNativeOnly ||
+      options.strictNative ||
+      isPublisherTemplate ||
+      options.templateObj?.origin === 'publisher',
+  );
+  const requireNativeOnly = Boolean(options.requireNativeOnly || forbidInventedPdf);
   const text = typeof options.sourceText === 'string' ? options.sourceText : readSourceText(sourcePath);
   const outPdf = options.outPdfPath || path.join(PROJECTS_ROOT, key, 'compiled', 'preview.pdf');
   let usedBuiltinFallback = false;
+  const templateForNative = options.templateObj || (isPublisherTemplate ? { id: options.template, label: options.template } : null);
 
   try {
     const tools = detectNativeTexTools();
-    const canBuiltin = hasBuiltinPdfEngine();
+    const canBuiltin = hasBuiltinPdfEngine() && !forbidInventedPdf;
     const runBuiltin = async (asFallback) => {
       usedBuiltinFallback = Boolean(asFallback);
       builtMeta = await compileBuiltInPdf(sourcePath, text, outPdf, {
@@ -384,7 +399,7 @@ export async function compileProjectPdf(sourcePath, options = {}) {
         nativeRes = await compileNativeTemplatePdf({
           sourcePath,
           sourceText: text,
-          template: options.templateObj || (isPublisherTemplate ? { id: options.template, label: options.template } : null),
+          template: templateForNative,
           outPdfPath: outPdf,
           columns: options.columns,
           journalOption: options.journalOption || '',
@@ -392,30 +407,34 @@ export async function compileProjectPdf(sourcePath, options = {}) {
         });
         if (nativeRes.log) logs.push(nativeRes.log);
         ok = Boolean(nativeRes.ok);
+        if (ok && forbidInventedPdf && !officialClassMatches(templateForNative, nativeRes.loadedClassPath)) {
+          ok = false;
+          unlinkPdfIfExists(outPdf);
+          nativeRes = {
+            ...nativeRes,
+            ok: false,
+            pdfPath: '',
+            errorSummary: `Geladene Klasse „${nativeRes.loadedClassPath || 'unbekannt'}“ ist nicht die offizielle Verlagsvorlage. Es wird kein PDF ausgegeben.`,
+          };
+          logs.push(nativeRes.errorSummary);
+        }
       } catch (nativeErr) {
         logs.push(`Nativer Compiler-Fehler: ${nativeErr?.message || String(nativeErr)}`);
         ok = false;
       }
-      // If TinyTeX/TeX Live fails or throws, still serve a usable A4 preview.
-      if (!ok && !requireNativeOnly && canBuiltin) {
+      if (!ok) unlinkPdfIfExists(outPdf);
+      if (!ok && !forbidInventedPdf && canBuiltin) {
         await runBuiltin(true);
       }
     } else if (canBuiltin) {
-      // Cloud/preview fallback when no native TeX binary (TeX Live / TinyTeX) is installed on the host
-      await runBuiltin(Boolean(strictNative));
-    } else if (strictNative) {
+      await runBuiltin(false);
+    } else if (forbidInventedPdf) {
       nativeTried = true;
-      nativeRes = await compileNativeTemplatePdf({
-        sourcePath,
-        sourceText: text,
-        template: options.templateObj || (isPublisherTemplate ? { id: options.template, label: options.template } : null),
-        outPdfPath: outPdf,
-        columns: options.columns,
-        journalOption: options.journalOption || '',
-        skipAdaptation: !isPublisherTemplate,
-      });
-      if (nativeRes.log) logs.push(nativeRes.log);
-      ok = Boolean(nativeRes.ok);
+      logs.push(
+        'Verlagsvorlage: ohne natives LaTeX (pdflatex/xelatex/lualatex) wird kein PDF gebaut. Ein Chromium-Nachbau der Vorlage ist deaktiviert.',
+      );
+      ok = false;
+      unlinkPdfIfExists(outPdf);
     } else {
       logs.push(
         'Kein PDF-Compiler verfügbar: weder nativer LaTeX (pdflatex/xelatex/lualatex) noch Chromium für den integrierten Renderer.',
@@ -425,7 +444,8 @@ export async function compileProjectPdf(sourcePath, options = {}) {
   } catch (err) {
     logs.push(`Compiler-Fehler: ${err?.message || String(err)}`);
     ok = false;
-    if (!requireNativeOnly && hasBuiltinPdfEngine() && !builtMeta) {
+    unlinkPdfIfExists(outPdf);
+    if (!forbidInventedPdf && hasBuiltinPdfEngine() && !builtMeta) {
       try {
         usedBuiltinFallback = true;
         builtMeta = await compileBuiltInPdf(sourcePath, text, outPdf, {
@@ -439,6 +459,7 @@ export async function compileProjectPdf(sourcePath, options = {}) {
         ok = builtMeta.ok;
       } catch (fallbackErr) {
         logs.push(`Built-in-Fallback fehlgeschlagen: ${fallbackErr?.message || String(fallbackErr)}`);
+        unlinkPdfIfExists(outPdf);
       }
     }
   } finally {
@@ -459,6 +480,7 @@ export async function compileProjectPdf(sourcePath, options = {}) {
       ...status,
       ok: false,
       queued: true,
+      nativeFallback: false,
       engine: nativeRes?.engine || NATIVE_TEX_COMPILER || '',
       loadedClassPath: nativeRes?.loadedClassPath || '',
       loadedBstPath: nativeRes?.loadedBstPath || '',

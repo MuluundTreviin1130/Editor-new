@@ -4,7 +4,7 @@
 
 - Aktuelles GitHub-Repo: [`MuluundTreviin1130/Editor-new`](https://github.com/MuluundTreviin1130/Editor-new)
 - Zielname (Rename): `manuscript-editor` → dann `https://github.com/MuluundTreviin1130/manuscript-editor`
-- **Startseite (4writing Landing):** Ordner [`starting-page/`](starting-page/) — klar vom Editor-Root getrennt (siehe Ribbon in `starting-page/index.html`). Design-Tour nur Referenz: `MuluWrites-Startseite-Tour`.
+- **Startseite (4writing Landing):** Ordner [`starting-page/`](starting-page/) aus dem öffentlichen Repo `muluwrites` — klar vom Editor-Root getrennt. Editor-Einstieg: `/editor?from=start`.
 - Live-Preview (privat): https://manuscript-editor.apps.grok.bot
 
 ## Für Mitarbeit / KI-Agenten

@@ -274,6 +274,36 @@ export function findPublisherAssetsForTemplate(tpl) {
   };
 }
 
+function normalizeClassToken(value) {
+  return String(value || '')
+    .replace(/\\/g, '/')
+    .replace(/\.cls$/i, '')
+    .trim()
+    .toLowerCase();
+}
+
+/** True when the TeX log's loaded class is the official publisher class, not a stand-in. */
+export function officialClassMatches(tpl, loadedClassPath) {
+  const loaded = normalizeClassToken(loadedClassPath);
+  if (!loaded) return false;
+  const id = String(tpl?.id || '').toLowerCase();
+  const expected = [];
+  const docclassName = normalizeClassToken(tpl?.docclassName);
+  if (docclassName) {
+    expected.push(docclassName, docclassName.split('/').pop());
+  }
+  const spec = TEMPLATE_ASSET_SPECS[id];
+  for (const file of spec?.requiredFiles || []) {
+    if (!/\.cls$/i.test(file)) continue;
+    const token = normalizeClassToken(file);
+    expected.push(token, token.split('/').pop());
+  }
+  if (id === 'mdpi') expected.push('definitions/mdpi', 'mdpi');
+  const unique = [...new Set(expected.filter(Boolean))];
+  if (!unique.length) return true;
+  return unique.some((token) => loaded === token || loaded.endsWith(`/${token}`) || loaded.includes(token));
+}
+
 let cachedMdpiJournals = null;
 export function listValidMdpiJournals() {
   if (cachedMdpiJournals) return cachedMdpiJournals;
@@ -1681,6 +1711,31 @@ export function adaptManuscriptForTemplate(rawTex, tpl, options = {}) {
 
 // ── Isolated Native Build Execution ──────────────────────────────────────────
 
+function stripDocumentMetadataBlock(tex) {
+  const src = String(tex || '');
+  const start = src.search(/\\DocumentMetadata\s*\{/);
+  if (start < 0) return src;
+  const brace = src.indexOf('{', start);
+  let depth = 0;
+  for (let i = brace; i < src.length; i += 1) {
+    if (src[i] === '{') depth += 1;
+    else if (src[i] === '}') {
+      depth -= 1;
+      if (depth === 0) {
+        return `${src.slice(0, start)}% DocumentMetadata omitted: this TeX Live kernel does not support the tagging keys in the official ACM sample.\n${src.slice(i + 1)}`;
+      }
+    }
+  }
+  return src;
+}
+
+function isBundledTexLiveShadow(fileName, srcFull) {
+  if (!/\.sty$/i.test(fileName)) return false;
+  if (!String(srcFull).includes(`${path.sep}latex-publisher-packages${path.sep}`)) return false;
+  const kpse = kpseFind(fileName);
+  return Boolean(kpse && /\/texlive\//.test(kpse.replace(/\\/g, '/')));
+}
+
 function linkOrCopy(src, dest) {
   if (!fs.existsSync(src) || fs.existsSync(dest)) return;
   try {
@@ -1709,6 +1764,7 @@ function stageBuildDirectory(buildDir, sourcePath, assetInfo) {
         if (entry.name === 'node_modules' || entry.name === 'layout-preview' || entry.name === 'compiled') continue;
         linkOrCopy(srcFull, destFull);
       } else if (/\.(bib|png|jpe?g|pdf|eps|cls|sty|bst|def|clo|cfg|fd|bbx|cbx)$/i.test(entry.name)) {
+        if (isBundledTexLiveShadow(entry.name, srcFull)) continue;
         linkOrCopy(srcFull, destFull);
       }
     }
@@ -1855,6 +1911,7 @@ export async function compileNativeTemplatePdf({
   journalOption = '',
   skipAdaptation = false,
   _retriedAdapted = false,
+  _retriedDocumentMetadata = false,
 }) {
   const tools = detectNativeTexTools();
   const buildDir = path.dirname(outPdfPath);
@@ -2128,6 +2185,25 @@ export async function compileNativeTemplatePdf({
         journalOption,
         skipAdaptation: false,
         _retriedAdapted: true,
+        _retriedDocumentMetadata,
+      });
+    }
+    if (
+      !_retriedDocumentMetadata &&
+      /The key 'document\//i.test(diagUnwrapped) &&
+      /\\DocumentMetadata\s*\{/.test(sourceText)
+    ) {
+      const stripped = stripDocumentMetadataBlock(sourceText);
+      return compileNativeTemplatePdf({
+        sourcePath,
+        sourceText: stripped,
+        template,
+        outPdfPath,
+        columns,
+        journalOption,
+        skipAdaptation,
+        _retriedAdapted,
+        _retriedDocumentMetadata: true,
       });
     }
     return {
@@ -2143,6 +2219,32 @@ export async function compileNativeTemplatePdf({
       errorSummary:
         parsedDiag.errorSummary ||
         `Native LaTeX-Kompilierung (${engine}) für „${template?.label || template?.id || 'Manuskript'}“ fehlgeschlagen.`,
+      errorLines: parsedDiag.errorLines,
+      log: combinedLog.slice(-60000),
+    };
+  }
+
+  const publisherTpl = template && !template.current;
+  if (publisherTpl && !officialClassMatches(template, parsedDiag.loadedClassPath)) {
+    try {
+      if (fs.existsSync(generatedPdf)) fs.unlinkSync(generatedPdf);
+      if (outPdfPath && fs.existsSync(outPdfPath) && path.resolve(generatedPdf) !== path.resolve(outPdfPath)) {
+        fs.unlinkSync(outPdfPath);
+      }
+    } catch {
+      // ignore
+    }
+    return {
+      ok: false,
+      engine,
+      texPath,
+      logPath,
+      pdfPath: '',
+      loadedClassPath: parsedDiag.loadedClassPath,
+      loadedBstPath: parsedDiag.loadedBstPath,
+      journalOption: adaptMeta.journalOption || '',
+      columns: adaptMeta.columns,
+      errorSummary: `Geladene Klasse „${parsedDiag.loadedClassPath || 'unbekannt'}“ ist nicht die offizielle Verlagsvorlage „${template.docclassName || template.id}“. Es wird kein PDF ausgegeben.`,
       errorLines: parsedDiag.errorLines,
       log: combinedLog.slice(-60000),
     };

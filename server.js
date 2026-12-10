@@ -465,7 +465,9 @@ const publicDir = path.join(ROOT, 'public');
 app.use('/public', express.static(publicDir, { maxAge: '1d' }));
 
 const startingPageDir = path.join(ROOT, 'starting-page');
+const startingPageDist = path.join(startingPageDir, 'dist');
 app.use('/starting-page', express.static(startingPageDir, { maxAge: 0 }));
+app.use('/start', express.static(startingPageDist, { maxAge: 0, index: false, fallthrough: true }));
 
 app.get('/manifest.webmanifest', (_req, res) => {
   const file = path.join(publicDir, 'manifest.webmanifest');
@@ -547,14 +549,19 @@ function renderEditorHtml(req, res) {
 }
 
 function sendStartingPage(res) {
-  const landingHtml = path.join(startingPageDir, 'index.html');
+  const built = path.join(startingPageDist, 'index.html');
+  const landingHtml = fs.existsSync(built) ? built : path.join(startingPageDir, 'index.html');
   res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
   res.setHeader('Pragma', 'no-cache');
   return res.sendFile(landingHtml);
 }
 
 // Startseite (strictly separated in starting-page/) & Editor entry points
-app.get('/start', (_req, res) => sendStartingPage(res));
+app.get(['/start', '/start/'], (_req, res) => sendStartingPage(res));
+app.get(/^\/start\/(?!assets\/).*/, (req, res, next) => {
+  if (path.extname(req.path) && !req.path.endsWith('.html')) return next();
+  return sendStartingPage(res);
+});
 
 app.get('/editor', (req, res) => {
   res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
@@ -576,7 +583,7 @@ app.get('/', (req, res) => {
     res.setHeader('Pragma', 'no-cache');
     return res.type('html').send(renderEditorHtml(req, res));
   }
-  return sendStartingPage(res);
+  return res.redirect(302, '/start');
 });
 
 app.get('/word', (_req, res) => {

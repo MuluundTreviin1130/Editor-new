@@ -482,6 +482,11 @@ export async function pullGitHubBranch(sourcePath) {
   }
   const writes = [];
   const fetched = [];
+  const baselines = [];
+  const rememberBaseline = (localPath) => {
+    if (baselines.some((item) => item.localPath === localPath)) return;
+    baselines.push({ localPath, fingerprint: fileFingerprint(localPath) });
+  };
   const consider = (localPath, remote, localComparable, binary) => {
     if (remote.error || remote.incomplete) {
       const err = new Error('GitHub-Dateien konnten nicht vollständig gelesen werden. Der lokale Stand bleibt.');
@@ -495,7 +500,9 @@ export async function pullGitHubBranch(sourcePath) {
       ? { localPath, buffer: Buffer.from(remote.base64, 'base64') }
       : { localPath, text: remote.content });
   };
-  for (const f of localFilesForRepo(sourcePath)) {
+  const localFiles = localFilesForRepo(sourcePath);
+  for (const f of localFiles) rememberBaseline(f.localPath);
+  for (const f of localFiles) {
     const remote = await getRemoteFileContent(head.repository, f.repoPath, head.branch);
     consider(f.localPath, remote, f.content, Boolean(f.binary));
     fetched.push({
@@ -510,6 +517,7 @@ export async function pullGitHubBranch(sourcePath) {
     const pdfName = path.basename(String(match[1] || '').trim());
     if (!pdfName || pdfName.includes('..') || !pdfName.toLowerCase().endsWith('.pdf')) continue;
     const dest = path.join(baseDir, pdfName);
+    rememberBaseline(dest);
     const remote = await getRemoteFileContent(head.repository, pdfName, head.branch);
     const local = fs.existsSync(dest) ? fs.readFileSync(dest).toString('base64') : '';
     consider(dest, remote, local, true);
@@ -524,10 +532,7 @@ export async function pullGitHubBranch(sourcePath) {
   pendingPulls.set(token, {
     sourcePath: path.resolve(sourcePath),
     writes,
-    baselines: writes.map((item) => ({
-      localPath: item.localPath,
-      fingerprint: fileFingerprint(item.localPath),
-    })),
+    baselines,
     sha: head.sha,
     branch: head.branch,
     repository: head.repository,
@@ -556,6 +561,24 @@ export function fileFingerprint(localPath) {
   }
 }
 
+export function stagePendingGitHubPull(sourcePath, writes, extras = {}) {
+  sweepPendingPulls();
+  const token = crypto.randomBytes(16).toString('hex');
+  pendingPulls.set(token, {
+    sourcePath: path.resolve(sourcePath),
+    writes,
+    baselines: extras.baselines || writes.map((item) => ({
+      localPath: item.localPath,
+      fingerprint: fileFingerprint(item.localPath),
+    })),
+    sha: extras.sha || 'sha-remote',
+    branch: extras.branch || 'main',
+    repository: extras.repository || 'owner/repo',
+    at: Date.now(),
+  });
+  return token;
+}
+
 export function confirmGitHubPull(sourcePath, token) {
   sweepPendingPulls();
   const pending = pendingPulls.get(String(token || ''));
@@ -567,12 +590,18 @@ export function confirmGitHubPull(sourcePath, token) {
   );
   if (changedSincePull) {
     pendingPulls.delete(String(token));
+    // Remember this remote SHA so the next poll does not apply the same GitHub copy over the save.
+    writeGithubMeta(sourcePath, {
+      ...readGithubMeta(sourcePath),
+      headSha: pending.sha,
+      branch: pending.branch,
+    });
     return {
       ok: true,
       connected: true,
       changed: false,
       deferred: true,
-      sha: '',
+      sha: pending.sha,
       branch: pending.branch,
       repository: pending.repository,
       message: 'Lokal wurde inzwischen gespeichert. Der GitHub-Stand bleibt liegen, bis der Editor ruhig ist.',

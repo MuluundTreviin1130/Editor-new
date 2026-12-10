@@ -8364,7 +8364,10 @@ export function installShell(ctx){
       if(!pulled.token||ctx.isDirty?.())return;
       const confirmed=await post('/github/pull/confirm'+githubQuery,{token:pulled.token});
       if(!confirmed?.ok)return;
-      if(confirmed.deferred)return;
+      if(confirmed.deferred){
+        sessionStorage.setItem('manuscript-github-sha',confirmed.sha||pulled.sha||head.sha);
+        return;
+      }
       sessionStorage.setItem('manuscript-github-sha',confirmed.sha||pulled.sha||head.sha);
       if(!ctx.isDirty?.())location.reload();
     }catch{}

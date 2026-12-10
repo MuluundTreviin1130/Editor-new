@@ -172,6 +172,7 @@ import {
   DEFAULT_SOURCE,
   PROJECTS_ROOT,
   ROOT,
+  projectDir,
   projectKey,
 } from '../server/projects.js';
 import {
@@ -199,7 +200,7 @@ import {
   buildResponseLetterDocx,
   buildTrackedChangesHtml,
 } from '../server/peer_review.js';
-import { getGitHubStatus, assertSafeCloudPath, parseWebDavListing, listCloudFiles, importCloudDocument, dropboxApiArg, safeCloudFileName, githubFilePayload, githubPreviewDecision, manuscriptRemoteText, fileFingerprint } from '../server/integrations.js';
+import { getGitHubStatus, assertSafeCloudPath, parseWebDavListing, listCloudFiles, importCloudDocument, dropboxApiArg, safeCloudFileName, githubFilePayload, githubPreviewDecision, manuscriptRemoteText, fileFingerprint, stagePendingGitHubPull, confirmGitHubPull } from '../server/integrations.js';
 import { buildZenodoMetadata } from '../server/zenodo.js';
 import {
   OFFICIAL_JOURNAL_PROFILES,
@@ -2933,6 +2934,35 @@ test('github sync: Datei-Fingerabdruck ändert sich nach dem Speichern', () => {
   assert.notEqual(before, after);
   assert.equal(fileFingerprint(path.join(tmp, 'fehlt.tex')), '');
   fs.rmSync(tmp, { recursive: true, force: true });
+});
+
+test('github confirm: newer local save is kept and the remote SHA is remembered', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'gh-confirm-'));
+  const file = path.join(tmp, 'main.tex');
+  fs.writeFileSync(file, 'alt\n', 'utf8');
+  const token = stagePendingGitHubPull(file, [{ localPath: file, text: 'github\n' }], { sha: 'sha-github' });
+  fs.writeFileSync(file, 'neu\n', 'utf8');
+  const result = confirmGitHubPull(file, token);
+  assert.equal(result.deferred, true);
+  assert.equal(result.sha, 'sha-github');
+  assert.equal(fs.readFileSync(file, 'utf8'), 'neu\n');
+  const meta = JSON.parse(fs.readFileSync(path.join(projectDir(file), '.manuscript', 'github.json'), 'utf8'));
+  assert.equal(meta.headSha, 'sha-github');
+  fs.rmSync(tmp, { recursive: true, force: true });
+  fs.rmSync(projectDir(file), { recursive: true, force: true });
+});
+
+test('github confirm: unchanged disk receives the staged GitHub copy', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'gh-apply-'));
+  const file = path.join(tmp, 'main.tex');
+  fs.writeFileSync(file, 'alt\n', 'utf8');
+  const token = stagePendingGitHubPull(file, [{ localPath: file, text: 'github\n' }], { sha: 'sha-applied' });
+  const result = confirmGitHubPull(file, token);
+  assert.equal(result.deferred, false);
+  assert.equal(result.changed, true);
+  assert.equal(fs.readFileSync(file, 'utf8'), 'github\n');
+  fs.rmSync(tmp, { recursive: true, force: true });
+  fs.rmSync(projectDir(file), { recursive: true, force: true });
 });
 
 test('github sync: große Dateien ohne Inhalt gelten als unvollständig', () => {

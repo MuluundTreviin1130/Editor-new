@@ -258,50 +258,9 @@ dialog input { width: 100%; min-height: 45px; border: 1px solid var(--line-stron
 }
 @keyframes feature-enter { from { opacity: .65; transform: translateY(4px) } }
 
-/* Abgrenzungs-Ribbon + Desktop/Mobile Download-Dialoge */
-.landing-ribbon {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 12px;
-  padding: 8px var(--inset);
-  background: var(--accent-dark);
-  color: #e8f2ef;
-  font-size: .78rem;
-  letter-spacing: .04em;
-  text-transform: uppercase;
-}
-.landing-ribbon a { color: #cfe8e1; text-decoration: underline; text-underline-offset: .2em }
-.header-actions {
-  justify-self: end;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-.header-actions .secondary { min-height: 40px; font-size: .86rem }
-.download-strip {
-  margin: clamp(28px, 4vw, 48px) auto 0;
-  max-width: 930px;
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
-}
-.download-card {
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: var(--paper);
-  padding: 18px 18px 16px;
-  display: grid;
-  gap: 10px;
-}
-.download-card h3 {
-  margin: 0;
-  font: 400 1.35rem/1.15 var(--serif);
-  letter-spacing: -.03em;
-}
-.download-card p { margin: 0; color: var(--muted); font-size: .92rem }
-.download-card .secondary, .download-card .primary { width: fit-content }
+/* Download dialogs + footer actions (Paperflow Vorlage bleibt sonst unverändert) */
+.footer-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 18px }
+.footer-actions .text-button { padding: 0; color: inherit; background: transparent; border: 0; text-decoration: underline; text-underline-offset: .2em }
 dialog.app-modal {
   width: min(520px, calc(100% - 28px));
   border: 1px solid var(--line);
@@ -338,10 +297,6 @@ dialog.app-modal p { margin: 0 0 .85rem; color: var(--muted) }
   width: 112px; height: 112px; border: 1px solid var(--line); border-radius: 8px;
   display: grid; place-items: center; background: #fff; padding: 4px;
 }
-.signin-status { margin: .4rem 0 0; font-size: .9rem; color: var(--muted) }
-.signin-status[data-state="error"] { color: #843e42 }
 @media (max-width: 680px) {
-  .download-strip { grid-template-columns: 1fr }
   .qr-wrap { grid-template-columns: 1fr }
-  .header-actions .nav-hide-sm { display: none }
 }

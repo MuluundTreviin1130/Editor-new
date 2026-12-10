@@ -1,0 +1,46 @@
+{
+  "walkthrough": [
+    {
+      "title": "Schreibprüfung",
+      "start": 1.169,
+      "end": 12.874,
+      "summary": "Eine Formulierung am Abstract prüfen und den Vorschlag im Manuskript übernehmen."
+    },
+    {
+      "title": "KI am Text",
+      "start": 12.874,
+      "end": 22.46,
+      "summary": "Eine konkrete Frage zum Abstract stellen und eine vorbereitete Beispielantwort lesen."
+    },
+    {
+      "title": "Rechte Seitenleiste",
+      "start": 22.46,
+      "end": 45.121,
+      "summary": "Fundstellen, Kommentare und nachverfolgte Änderungen am Beispiel durchgehen."
+    },
+    {
+      "title": "Referenzen",
+      "start": 45.121,
+      "end": 62.551,
+      "summary": "Ein vorhandenes Zitat öffnen und einen Literaturtreffer ins BibTeX-Verzeichnis übernehmen."
+    },
+    {
+      "title": "Manuskript und LaTeX",
+      "start": 62.551,
+      "end": 71.364,
+      "summary": "Die übernommene Korrektur im Quelltext wiederfinden."
+    },
+    {
+      "title": "Layout und PDF",
+      "start": 71.364,
+      "end": 81.604,
+      "summary": "Zwei Spalten wählen und die PDF-Vorschau anzeigen."
+    },
+    {
+      "title": "Weitere Werkzeuge",
+      "start": 81.604,
+      "end": 96.284,
+      "summary": "Abkürzungen, Formeln, Tabellen und Aufgaben im Editor finden."
+    }
+  ]
+}

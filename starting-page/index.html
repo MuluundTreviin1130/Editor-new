@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="4writing verbindet wissenschaftliches Schreiben, Stilprüfung, Literaturarbeit und LaTeX in einem Editor.">
-  <title>4writing · Der Editor für wissenschaftliche Manuskripte</title>
+  <meta name="description" content="Paperflow verbindet wissenschaftliches Schreiben, Stilprüfung, Literaturarbeit und LaTeX in einem Editor.">
+  <title>Paperflow · Der Editor für wissenschaftliche Manuskripte</title>
   <meta name="theme-color" content="#14312e" />
   <link rel="manifest" href="/manifest.webmanifest" />
   <link rel="icon" type="image/svg+xml" href="/public/icon.svg" />
@@ -12,21 +12,15 @@
   <link rel="stylesheet" href="/starting-page/landing.css">
 </head>
 <body>
-  <div class="landing-ribbon" role="note">
-    <span>Startseite · Landing · kein Editor</span>
-    <a href="/starting-page/README.md">Ordner-README</a>
-  </div>
   <a class="skip-link" href="#main-content">Zum Inhalt</a>
   <header class="site-header">
     <div class="header-inner">
-      <a class="brand" href="/start" aria-label="4writing Startseite"><span class="brand-mark" aria-hidden="true">4</span>4writing</a>
+      <a class="brand" href="/start" aria-label="Paperflow Startseite"><span class="brand-mark" aria-hidden="true">P</span>Paperflow</a>
       <nav aria-label="Hauptnavigation">
         <a class="nav-features" href="#funktionen">Funktionen</a>
-        <a href="#apps">Apps</a>
+        <a href="#workflow">Tour</a>
       </nav>
-      <div class="header-actions">
-        <a id="header-open-editor" class="secondary" href="/editor?from=start">Editor öffnen</a>
-      </div>
+      <a class="secondary" href="/editor?from=start">Editor öffnen</a>
     </div>
   </header>
   <main id="main-content">
@@ -37,11 +31,11 @@
         <div class="hero-intro">
           <p>Schreib dein Manuskript, prüfe Formulierungen und besprich Änderungen mit deinem Team. Mit LaTeX und deinen Werkzeugen für die Recherche.</p>
           <div class="hero-actions">
-            <a id="hero-open-editor" class="primary" href="/editor?from=start">Editor öffnen</a>
-            <button id="desktop-primary-btn" type="button" class="secondary" data-open-desktop>Desktop-App</button>
+            <a class="primary" href="/editor?from=start">Editor öffnen</a>
+            <a class="tour-link" href="#workflow"><span class="play-icon" aria-hidden="true"></span>Tour ansehen</a>
+            <button type="button" class="secondary" data-open-desktop>Desktop-App</button>
             <button type="button" class="secondary" data-open-mobile>Smartphone-App</button>
           </div>
-          <p id="signin-status" class="signin-status" role="status" aria-live="polite"></p>
         </div>
       </div>
       <figure class="hero-stage" aria-label="Beispielansicht eines Manuskripts mit Stilvorschlag">
@@ -75,20 +69,6 @@
         </div>
       </figure>
     </section>
-
-    <section id="apps" class="download-strip" aria-label="Desktop- und Smartphone-App">
-      <article class="download-card">
-        <h3>Desktop-App</h3>
-        <p id="desktop-os-note">Windows, macOS und Linux — mit Verlagsvorlagen und lokalem Offline-PDF.</p>
-        <button id="desktop-card-btn" type="button" class="primary" data-open-desktop>Desktop-App laden</button>
-      </article>
-      <article class="download-card">
-        <h3>Smartphone-App</h3>
-        <p>iOS, Android und installierbare Web-App — Manuskripte unterwegs lesen und markieren.</p>
-        <button type="button" class="primary" data-open-mobile>Smartphone-App · iOS &amp; Android</button>
-      </article>
-    </section>
-
     <section id="funktionen" class="features" aria-labelledby="features-title">
       <div class="section-intro">
         <h2 id="features-title">Ein Manuskript. Der ganze Workflow.</h2>
@@ -101,6 +81,7 @@
           </div>
           <h3>Text überarbeiten</h3>
           <p>Prüfe dein wissenschaftliches Englisch und entscheide Satz für Satz, welche Stil- und KI-Vorschläge du übernimmst.</p>
+          <a class="feature-tour" href="#workflow" data-tour-chapter="Schreibprüfung">Schreibprüfung ansehen</a>
         </article>
         <article class="feature" data-feature="Quellen" id="feature-sources">
           <div class="feature-visual feature-sources" aria-hidden="true">
@@ -108,6 +89,7 @@
           </div>
           <h3>Mit Quellen arbeiten</h3>
           <p>Recherchiere in OpenAlex und Crossref, übernimm Einträge in deine BibTeX-Bibliothek und öffne Belege direkt aus dem Text.</p>
+          <a class="feature-tour" href="#workflow" data-tour-chapter="Referenzen">Referenzen ansehen</a>
         </article>
         <article class="feature" data-feature="Zusammenarbeit" id="feature-team">
           <div class="feature-visual feature-team" aria-hidden="true">
@@ -117,7 +99,8 @@
             </div>
           </div>
           <h3>Feedback direkt am Manuskript</h3>
-          <p>Kommentiere markierte Textstellen, halte Aufgaben fest und prüfe nachverfolgte Änderungen. Teile Rückmeldungen mit deinen Co-Autor:innen.</p>
+          <p>Kommentiere markierte Textstellen, halte Aufgaben fest und prüfe nachverfolgte Änderungen. Teile Rückmeldungen mit deinen Co-Autor:innen per E-Mail oder über Slack.</p>
+          <a class="feature-tour" href="#workflow" data-tour-chapter="Rechte Seitenleiste">Kommentare und Änderungen ansehen</a>
         </article>
         <article class="feature" data-feature="LaTeX und PDF" id="feature-layout">
           <div class="feature-visual feature-layout" aria-hidden="true">
@@ -125,29 +108,50 @@
           </div>
           <h3>In LaTeX setzen</h3>
           <p>Wechsle vom Manuskript zum LaTeX-Quelltext und sieh in der PDF-Vorschau, wie dein Paper gesetzt ist.</p>
+          <a class="feature-tour" href="#workflow" data-tour-chapter="Layout und PDF">PDF-Layout ansehen</a>
         </article>
         <article class="feature" data-feature="Anbindungen" id="feature-integrations">
           <div class="feature-visual feature-integrations" aria-hidden="true">
             <div class="showcase-tools">
               <div><strong>Zotero</strong><span>Literatur</span></div>
               <div><strong>Slack</strong><span>Feedback</span></div>
-              <div><strong>OpenAI</strong><span>Schreibassistenz</span></div>
+              <div><strong>Gemini</strong><span>Schreibassistenz</span></div>
               <div><strong>Perplexity</strong><span>Quellen zur Textstelle</span></div>
             </div>
           </div>
           <h3>Deine Werkzeuge am Text</h3>
-          <p>Greife auf deine Zotero-Bibliothek zu, teile Kommentare und binde KI-Dienste wie OpenAI, Gemini oder Perplexity ein.</p>
+          <p>Greife auf deine Zotero-Bibliothek zu, teile Kommentare in Slack und binde KI-Dienste wie Gemini, OpenAI oder Perplexity ein.</p>
+          <a class="feature-tour" href="#workflow" data-tour-chapter="KI am Text">KI am Manuskript ansehen</a>
         </article>
       </div>
     </section>
+    <section id="workflow" class="workflow" aria-labelledby="workflow-title">
+      <div class="tour-intro">
+        <h2 id="workflow-title">So sieht Paperflow im Einsatz aus.</h2>
+        <p id="video-intro" hidden>Sieh, wie ein echtes Review-Paper im Editor überarbeitet wird. Wähle ein Kapitel und folge den Klicks.</p>
+      </div>
+      <section class="video-section" id="video-info" hidden aria-labelledby="video-title">
+        <h3 id="video-title">Geführte Tour im Editor</h3>
+        <div class="demo-steps" id="video-chapters" aria-label="Tourkapitel"></div>
+        <video controls playsinline preload="metadata" aria-label="Geführte Tour durch den Editor"></video>
+        <p id="chapter-summary" role="status"></p>
+      </section>
+      <p class="after-demo"><a href="/editor?from=start">Im Editor weiterarbeiten</a></p>
+    </section>
   </main>
   <footer>
-    <a class="brand" href="/start"><span class="brand-mark" aria-hidden="true">4</span>4writing</a>
-    <a href="/editor?from=start">Editor öffnen</a>
+    <a class="brand" href="/start"><span class="brand-mark" aria-hidden="true">P</span>Paperflow</a>
+    <div class="footer-actions">
+      <button type="button" class="text-button" data-open-desktop>Desktop-App</button>
+      <button type="button" class="text-button" data-open-mobile>Smartphone-App</button>
+      <a href="#workflow">Tour ansehen</a>
+      <a href="/editor?from=start">Editor öffnen</a>
+    </div>
   </footer>
 
   <dialog id="desktop-modal" class="app-modal" aria-labelledby="desktop-modal-title">
-    <h3 id="desktop-modal-title">4writing Desktop-App</h3>
+    <button class="close" type="button" data-close-modal aria-label="Schließen">×</button>
+    <h3 id="desktop-modal-title">Paperflow Desktop-App</h3>
     <p id="desktop-modal-desc"></p>
     <div class="os-switcher" role="group" aria-label="System wählen">
       <button type="button" class="os-btn" data-os-pick="windows" aria-pressed="true">Windows (.exe)</button>
@@ -162,8 +166,9 @@
   </dialog>
 
   <dialog id="mobile-modal" class="app-modal" aria-labelledby="mobile-modal-title">
-    <h3 id="mobile-modal-title">4writing Smartphone-App</h3>
-    <p>Öffne 4writing am Handy als installierbare Web-App oder nutze die Capacitor-Builds für iOS und Android.</p>
+    <button class="close" type="button" data-close-modal aria-label="Schließen">×</button>
+    <h3 id="mobile-modal-title">Paperflow Smartphone-App</h3>
+    <p>Öffne Paperflow am Handy als installierbare Web-App oder nutze die Capacitor-Builds für iOS und Android.</p>
     <div class="qr-wrap">
       <div id="mobile-qr-box" class="qr-box" aria-hidden="true"></div>
       <div>
@@ -180,6 +185,6 @@
     </div>
   </dialog>
 
-  <script src="/starting-page/landing.js" defer></script>
+  <script src="/starting-page/landing.js" type="module"></script>
 </body>
 </html>

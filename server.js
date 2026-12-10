@@ -980,7 +980,6 @@ app.post('/project/template-test',requireAuthIfEnabled,async(req,res)=>{
       template:template.id,
       templateObj:template,
       outPdfPath:path.join(buildDir,'proof.pdf'),
-      preferOfficialSample:true,
       citations:citationForms(source),
       references:listReferences(source),
     });
@@ -1024,7 +1023,6 @@ app.post('/project/template-preview', requireAuthIfEnabled, async (req, res) => 
           journalOption: entry.journalOption,
           outPdfPath: entry.pdfPath,
           strictNative: isStrictPublisher,
-          preferOfficialSample: isStrictPublisher,
           citations: citationForms(sourcePath),
           references: listReferences(sourcePath),
         });

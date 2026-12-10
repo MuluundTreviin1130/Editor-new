@@ -5,7 +5,7 @@ import { execFile, execFileSync } from 'node:child_process';
 import JSZip from 'jszip';
 import { assertPathWithin, sanitizeSlug } from './security.js';
 import { compileBuiltInPdf, hasBuiltinPdfEngine } from './pdf_compiler.js';
-import { compileNativeTemplatePdf, detectNativeTexTools, officialPublisherPdfPath } from './native_latex.js';
+import { compileNativeTemplatePdf, detectNativeTexTools } from './native_latex.js';
 
 export const ROOT = process.cwd();
 export const PROJECTS_ROOT = process.env.MANUSCRIPT_PROJECTS_DIR ? path.resolve(process.env.MANUSCRIPT_PROJECTS_DIR) : path.join(ROOT, 'manuscript_projects');
@@ -361,21 +361,9 @@ export async function compileProjectPdf(sourcePath, options = {}) {
   const text = typeof options.sourceText === 'string' ? options.sourceText : readSourceText(sourcePath);
   const outPdf = options.outPdfPath || path.join(PROJECTS_ROOT, key, 'compiled', 'preview.pdf');
   let usedBuiltinFallback = false;
-  let officialSample = '';
 
   try {
-    if (options.preferOfficialSample) {
-      officialSample = officialPublisherPdfPath(options.templateObj);
-      if (officialSample) {
-        fs.mkdirSync(path.dirname(outPdf), { recursive: true });
-        fs.copyFileSync(officialSample, outPdf);
-        const sha = crypto.createHash('sha256').update(fs.readFileSync(outPdf)).digest('hex');
-        logs.push(`Offizielle Verlags-PDF aus latex-publisher-packages (GitHub): ${officialSample}`);
-        logs.push(`SHA-256: ${sha}`);
-        ok = true;
-      }
-    }
-    const tools = officialSample ? { available: false } : detectNativeTexTools();
+    const tools = detectNativeTexTools();
     const canBuiltin = hasBuiltinPdfEngine();
     const runBuiltin = async (asFallback) => {
       usedBuiltinFallback = Boolean(asFallback);
@@ -390,9 +378,7 @@ export async function compileProjectPdf(sourcePath, options = {}) {
       ok = builtMeta.ok;
     };
 
-    if (officialSample) {
-      ok = true;
-    } else if (tools.available || requireNativeOnly) {
+    if (tools.available || requireNativeOnly) {
       nativeTried = true;
       try {
         nativeRes = await compileNativeTemplatePdf({
@@ -487,18 +473,11 @@ export async function compileProjectPdf(sourcePath, options = {}) {
       log: combinedLog,
     };
   }
-  const tplLabel = officialSample
-    ? (options.templateObj?.label || '')
-    : ((usedBuiltinFallback ? builtMeta?.templateLabel : null) || nativeRes?.templateLabel || builtMeta?.templateLabel || '');
+  const tplLabel = (usedBuiltinFallback ? builtMeta?.templateLabel : null) || nativeRes?.templateLabel || builtMeta?.templateLabel || '';
   const tplInfo = tplLabel ? ` (${tplLabel})` : '';
-  const officialSha = officialSample
-    ? crypto.createHash('sha256').update(fs.readFileSync(outPdf)).digest('hex')
-    : '';
-  const engineName = officialSample
-    ? 'publisher-pdf'
-    : (usedBuiltinFallback || builtMeta?.ok
-      ? 'built-in-pdf'
-      : (nativeRes?.engine || DETECTED_COMPILER || ''));
+  const engineName = usedBuiltinFallback || builtMeta?.ok
+    ? 'built-in-pdf'
+    : (nativeRes?.engine || DETECTED_COMPILER || '');
   const builtinFallbackReason = nativeTried
     ? ' (natives LaTeX fehlgeschlagen)'
     : ' (kein lokales LaTeX auf diesem Server)';
@@ -507,10 +486,8 @@ export async function compileProjectPdf(sourcePath, options = {}) {
     ok: true,
     queued: true,
     engine: engineName,
-    byteExact: Boolean(officialSample),
-    sha256: officialSha,
     nativeFallback: usedBuiltinFallback,
-    loadedClassPath: officialSample || (usedBuiltinFallback ? '' : (nativeRes?.loadedClassPath || '')),
+    loadedClassPath: usedBuiltinFallback ? '' : (nativeRes?.loadedClassPath || ''),
     loadedBstPath: usedBuiltinFallback ? '' : (nativeRes?.loadedBstPath || ''),
     texPath: usedBuiltinFallback ? '' : (nativeRes?.texPath || ''),
     logPath: usedBuiltinFallback ? '' : (nativeRes?.logPath || ''),
@@ -520,11 +497,9 @@ export async function compileProjectPdf(sourcePath, options = {}) {
     templateLabel: tplLabel,
     publisher: (usedBuiltinFallback ? builtMeta?.publisher : null) || nativeRes?.publisher || builtMeta?.publisher || '',
     bibliographyWarnings: usedBuiltinFallback ? [] : (nativeRes?.bibliographyWarnings || []),
-    message: officialSample
-      ? `Offizielle Verlags-PDF aus dem GitHub-Paket${tplInfo}, Byte für Byte (SHA-256 ${officialSha.slice(0, 12)}). Das ist die Musterdatei des Verlags.`
-      : (usedBuiltinFallback
-        ? `Vorschau-PDF aktuell${tplInfo} · integrierter Renderer${builtinFallbackReason}`
-        : 'PDF aktuell' + tplInfo + (nativeRes?.bibliographyWarnings?.length ? ' · Literaturverzeichnis prüfen: ' + nativeRes.bibliographyWarnings[0] : '')),
+    message: usedBuiltinFallback
+      ? `Vorschau-PDF aktuell${tplInfo} · integrierter Renderer${builtinFallbackReason}`
+      : 'PDF aktuell' + tplInfo + (nativeRes?.bibliographyWarnings?.length ? ' · Literaturverzeichnis prüfen: ' + nativeRes.bibliographyWarnings[0] : ''),
     log: combinedLog,
   };
 }

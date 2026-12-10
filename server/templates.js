@@ -6,9 +6,7 @@ import JSZip from 'jszip';
 import { closeBrace } from './projection.js';
 import { ROOT, PROJECTS_ROOT, projectKey, projectMetaDir, setActiveProject } from './projects.js';
 import { assertPathWithin, sanitizeSlug } from './security.js';
-import { adaptManuscriptForTemplate, findPublisherAssetsForTemplate, officialPublisherPdfPath } from './native_latex.js';
-
-export { officialPublisherPdfPath };
+import { adaptManuscriptForTemplate, findPublisherAssetsForTemplate } from './native_latex.js';
 
 // Verified catalog of scientific publisher LaTeX templates based on official uploaded bundles (38 variants + Standard LaTeX)
 export const TEMPLATES = [
@@ -1390,12 +1388,6 @@ export function copyOfficialPublisherFiles(sourcePath, tpl) {
     fs.mkdirSync(path.dirname(dest), { recursive: true });
     fs.copyFileSync(src, dest);
     copied.push(rel.replace(/\\/g, '/'));
-  }
-  const sample = officialPublisherPdfPath(tpl);
-  if (sample) {
-    const dest = path.join(targetDir, path.basename(sample));
-    fs.copyFileSync(sample, dest);
-    copied.push(path.basename(sample));
   }
   return copied;
 }

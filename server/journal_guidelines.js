@@ -705,9 +705,22 @@ export async function syncTemplatesFromGitHubBranch(sourcePath, { repository, br
   };
 }
 
+export function officialSiblingPdfName(names) {
+  const list = Array.isArray(names) ? names.map((name) => path.basename(String(name))) : [];
+  const texBases = new Set(
+    list.filter((name) => name.toLowerCase().endsWith('.tex')).map((name) => name.slice(0, -4).toLowerCase()),
+  );
+  return list
+    .filter((name) => {
+      const lower = name.toLowerCase();
+      return lower.endsWith('.pdf') && !name.startsWith('__') && texBases.has(lower.slice(0, -4));
+    })
+    .sort((a, b) => a.localeCompare(b))[0] || '';
+}
+
 async function verifyImportedTemplate(tplId, filesDir, verifyPdf) {
   if (filesDir && fs.existsSync(filesDir)) {
-    const official = fs.readdirSync(filesDir).find((name) => name.toLowerCase().endsWith('.pdf') && !name.startsWith('__'));
+    const official = officialSiblingPdfName(fs.readdirSync(filesDir));
     if (official) {
       const bytes = fs.readFileSync(path.join(filesDir, official));
       const sha256 = crypto.createHash('sha256').update(bytes).digest('hex');

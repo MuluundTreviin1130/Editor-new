@@ -4,6 +4,7 @@
 
 - **Editor-Arbeit ausschließlich in diesem Repo** auf Branch **`main`**.
 - Dieses Repo ist die **actual version** des Editors (`actual-version.md`).
+- **Google AI Studio, Gemini und andere Modelle** syncen nur den Default-Branch **`main`**. Ein `cursor/*`-PR ist für sie unsichtbar, bis er gemergt ist. Fertige Arbeit deshalb **sofort nach `main` mergen** (Fast-Forward, kein Force-Push).
 - Aktueller GitHub-Name: `Editor-new` (Ziel-Rename: `manuscript-editor`; Agent-API liefert 403 — Rename manuell in GitHub Settings).
 - Die **Startseite / Landing (4writing)** liegt **in diesem Repo** unter [`starting-page/`](starting-page/) (klar abgetrennt vom Editor-Root). Design-Tour nur als Referenz: `MuluWrites-Startseite-Tour`. Dort und hier unter `starting-page/` keine Editor-Logik.
 

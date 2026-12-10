@@ -2990,6 +2990,7 @@ test('github confirm: only unchanged files receive the GitHub copy', () => {
 
 test('new project dialog can import from connected clouds', () => {
   const src = fs.readFileSync(path.join(process.cwd(), 'manuscript_shell_dialogs.mjs'), 'utf8');
+  const css = fs.readFileSync(path.join(process.cwd(), 'manuscript_shell.css'), 'utf8');
   assert.match(src, /createCloudImportPanel/);
   assert.match(src, /Aus der Cloud holen/);
   assert.match(src, /\/cloud\/import/);
@@ -2997,6 +2998,8 @@ test('new project dialog can import from connected clouds', () => {
   assert.match(src, /nextcloud/);
   assert.match(src, /dropbox/);
   assert.match(src, /onedrive/);
+  assert.match(css, /#project-dialog\[open\]/);
+  assert.doesNotMatch(css, /#project-dialog\{[^}]*\bdisplay\s*:\s*flex/);
 });
 
 test('github sync: große Dateien ohne Inhalt gelten als unvollständig', () => {

@@ -381,6 +381,8 @@ body.shell > header{background:var(--paper);border-bottom:1px solid var(--line)}
 #project-dialog{
   width:min(780px,calc(100vw - 24px));
   max-height:92vh;
+}
+#project-dialog[open]{
   display:flex;
   flex-direction:column;
   overflow:hidden;

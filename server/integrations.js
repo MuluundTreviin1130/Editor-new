@@ -312,16 +312,40 @@ function localFilesForRepo(sourcePath) {
   return files;
 }
 
+export function githubFilePayload(data, blob) {
+  const size = Number(data?.size) || 0;
+  if (size > 25 * 1024 * 1024) {
+    return { incomplete: false, tooLarge: true, base64: '', content: '' };
+  }
+  let base64 = String(data?.content || '').replace(/\s+/g, '');
+  if ((!base64 || data?.encoding === 'none') && blob) {
+    base64 = String(blob.content || '').replace(/\s+/g, '');
+  }
+  if (!base64 && size > 0) return { incomplete: true, tooLarge: false, base64: '', content: '' };
+  return {
+    incomplete: false,
+    tooLarge: false,
+    base64,
+    content: base64 ? Buffer.from(base64, 'base64').toString('utf8') : '',
+  };
+}
+
 async function getRemoteFileContent(repository, filePath, branch) {
   try {
     const data = await githubFetch(
       `/repos/${repository}/contents/${filePath.split('/').map(encodeURIComponent).join('/')}?ref=${encodeURIComponent(branch)}`
     );
-    const base64 = String(data.content || '').replace(/\s+/g, '');
-    const decoded = base64 ? Buffer.from(base64, 'base64').toString('utf8') : '';
-    return { exists: true, sha: data.sha, content: decoded, base64 };
-  } catch {
-    return { exists: false, sha: null, content: '' };
+    let blob = null;
+    const size = Number(data.size) || 0;
+    const inline = String(data.content || '').replace(/\s+/g, '');
+    if ((!inline || data.encoding === 'none') && data.sha && size > 0 && size <= 25 * 1024 * 1024) {
+      blob = await githubFetch(`/repos/${repository}/git/blobs/${encodeURIComponent(data.sha)}`);
+    }
+    const payload = githubFilePayload(data, blob);
+    return { exists: true, sha: data.sha || null, error: false, ...payload };
+  } catch (error) {
+    if (error.status === 404) return { exists: false, error: false, incomplete: false, tooLarge: false, sha: null, content: '', base64: '' };
+    return { exists: false, error: true, incomplete: true, tooLarge: false, sha: null, content: '', base64: '' };
   }
 }
 
@@ -335,10 +359,12 @@ export async function previewGitHubBranch(sourcePath, branch) {
   const changedFiles = [];
   for (const f of candidates) {
     const remote = await getRemoteFileContent(repository, f.repoPath, targetBranch);
-    const same = f.binary ? remote.base64 === f.content : remote.content === f.content;
-    if (!remote.exists || !same) {
+    if (remote.incomplete || remote.error) {
       changedFiles.push(f.repoPath);
+      continue;
     }
+    const same = remote.exists && (f.binary ? remote.base64 === f.content : remote.content === f.content);
+    if (!same) changedFiles.push(f.repoPath);
   }
   return {
     branch: targetBranch,
@@ -365,8 +391,12 @@ export async function pushGitHubBranch(sourcePath, { branch, message }) {
   let lastCommitSha = '';
   for (const f of candidates) {
     const remote = await getRemoteFileContent(repository, f.repoPath, targetBranch);
-    const same = f.binary ? remote.base64 === f.content : remote.content === f.content;
-    if (remote.exists && same) continue;
+    if (remote.incomplete || remote.error) {
+      throw new Error(`„${f.repoPath}“ konnte nicht vollständig von GitHub gelesen werden.`);
+    }
+    if (remote.tooLarge) continue;
+    const same = remote.exists && (f.binary ? remote.base64 === f.content : remote.content === f.content);
+    if (same) continue;
     const res = await githubFetch(
       `/repos/${repository}/contents/${f.repoPath.split('/').map(encodeURIComponent).join('/')}`,
       {
@@ -411,46 +441,59 @@ export async function githubHead(sourcePath) {
 }
 
 export async function pullGitHubBranch(sourcePath) {
+  const meta = readGithubMeta(sourcePath);
+  if (!meta.repository) {
+    return {
+      ok: true,
+      connected: Boolean(getSecret('github')),
+      changed: false,
+      skipped: true,
+      message: 'Dieses Manuskript ist noch keinem eigenen GitHub-Repository zugeordnet.',
+    };
+  }
   const head = await githubHead(sourcePath);
   if (!head.connected) {
     return { ok: true, connected: false, changed: false, message: 'GitHub ist noch nicht verbunden oder es ist kein Repository gewählt.' };
   }
-  const meta = readGithubMeta(sourcePath);
   if (head.sha && meta.headSha === head.sha) {
     return { ok: true, connected: true, changed: false, ...head };
   }
-  const files = localFilesForRepo(sourcePath);
-  let changed = false;
-  for (const f of files) {
-    const remote = await getRemoteFileContent(head.repository, f.repoPath, head.branch);
-    if (!remote.exists) continue;
-    if (f.binary) {
-      if (remote.base64 && remote.base64 !== f.content) {
-        fs.writeFileSync(f.localPath, Buffer.from(remote.base64, 'base64'));
-        changed = true;
-      }
-    } else if (remote.content !== f.content) {
-      fs.writeFileSync(f.localPath, remote.content, 'utf8');
-      changed = true;
+  const writes = [];
+  let tex = readSourceText(sourcePath);
+  const consider = (localPath, remote, localComparable, binary) => {
+    if (remote.error || remote.incomplete) {
+      const err = new Error('GitHub-Dateien konnten nicht vollständig gelesen werden. Der lokale Stand bleibt.');
+      err.incomplete = true;
+      throw err;
     }
+    if (!remote.exists || remote.tooLarge) return;
+    const next = binary ? remote.base64 : remote.content;
+    if (next === localComparable) return;
+    writes.push(binary
+      ? { localPath, buffer: Buffer.from(remote.base64, 'base64') }
+      : { localPath, text: remote.content });
+  };
+  for (const f of localFilesForRepo(sourcePath)) {
+    const remote = await getRemoteFileContent(head.repository, f.repoPath, head.branch);
+    consider(f.localPath, remote, f.content, Boolean(f.binary));
+    if (!f.binary && remote.exists && !remote.incomplete && !remote.error && !remote.tooLarge) tex = remote.content;
   }
-  const tex = readSourceText(sourcePath);
   const baseDir = path.dirname(sourcePath);
   for (const match of tex.matchAll(/\\includepdf(?:\[[^\]]*\])?\{([^{}]+)\}/g)) {
     const pdfName = path.basename(String(match[1] || '').trim());
     if (!pdfName || pdfName.includes('..') || !pdfName.toLowerCase().endsWith('.pdf')) continue;
-    const remote = await getRemoteFileContent(head.repository, pdfName, head.branch);
-    if (!remote.exists || !remote.base64) continue;
     const dest = path.join(baseDir, pdfName);
+    const remote = await getRemoteFileContent(head.repository, pdfName, head.branch);
     const local = fs.existsSync(dest) ? fs.readFileSync(dest).toString('base64') : '';
-    if (local !== remote.base64) {
-      fs.writeFileSync(dest, Buffer.from(remote.base64, 'base64'));
-      changed = true;
-    }
+    consider(dest, remote, local, true);
+  }
+  for (const item of writes) {
+    if (item.buffer) fs.writeFileSync(item.localPath, item.buffer);
+    else fs.writeFileSync(item.localPath, item.text, 'utf8');
   }
   writeGithubMeta(sourcePath, { ...readGithubMeta(sourcePath), headSha: head.sha, branch: head.branch });
   githubHeadCache.delete(head.repository);
-  return { ok: true, connected: true, changed, ...head };
+  return { ok: true, connected: true, changed: writes.length > 0, ...head };
 }
 
 export async function listGitHubImages(sourcePath) {
@@ -837,10 +880,10 @@ export async function listCloudFiles(provider, folder = '') {
 
   if (id === 'dropbox') {
     const remote = rel ? `/${rel}` : '';
-    const rows = [];
+    const entries = [];
     let cursor = '';
     let truncated = false;
-    for (let page = 0; page < 8 && rows.length < 400; page += 1) {
+    for (let page = 0; page < 40 && entries.length < 200; page += 1) {
       const res = await withProviderToken('dropbox', (token) => fetch(
         cursor ? 'https://api.dropboxapi.com/2/files/list_folder/continue' : 'https://api.dropboxapi.com/2/files/list_folder',
         {
@@ -854,25 +897,26 @@ export async function listCloudFiles(provider, folder = '') {
         throw new Error(`Dropbox-Ordner nicht lesbar (HTTP ${res.status}): ${errText.slice(0, 140)}`);
       }
       const data = await res.json();
-      rows.push(...(data.entries || []));
+      for (const row of data.entries || []) {
+        const folder = row['.tag'] === 'folder';
+        const kind = cloudDocKind(row.name, folder);
+        if (!folder && !kind) continue;
+        const display = String(row.path_display || row.name || '').replace(/^\/+/, '');
+        entries.push({
+          id: row.id || display,
+          name: row.name,
+          path: display,
+          folder,
+          size: Number(row.size) || 0,
+          modified: row.server_modified || row.client_modified || '',
+          kind,
+        });
+      }
       if (!data.has_more) { truncated = false; break; }
       cursor = data.cursor || '';
       truncated = true;
       if (!cursor) break;
     }
-    const entries = rows.map((row) => {
-      const folder = row['.tag'] === 'folder';
-      const display = String(row.path_display || row.name || '').replace(/^\/+/, '');
-      return {
-        id: row.id || display,
-        name: row.name,
-        path: display,
-        folder,
-        size: Number(row.size) || 0,
-        modified: row.server_modified || row.client_modified || '',
-        kind: cloudDocKind(row.name, folder),
-      };
-    }).filter((row) => row.folder || row.kind);
     return { ok: true, provider: id, folder: rel, entries, truncated };
   }
 
@@ -881,9 +925,9 @@ export async function listCloudFiles(provider, folder = '') {
     let graphPath = item === 'root'
       ? 'https://graph.microsoft.com/v1.0/me/drive/root/children?$top=200'
       : `https://graph.microsoft.com/v1.0/me/drive/items/${encodeURIComponent(item)}/children?$top=200`;
-    const rows = [];
+    const entries = [];
     let truncated = false;
-    for (let page = 0; page < 8 && rows.length < 400; page += 1) {
+    for (let page = 0; page < 40 && entries.length < 200; page += 1) {
       const res = await withProviderToken('onedrive', (token) => fetch(graphPath, {
         headers: { Authorization: `Bearer ${token}` },
       }));
@@ -892,23 +936,24 @@ export async function listCloudFiles(provider, folder = '') {
         throw new Error(`OneDrive-Ordner nicht lesbar (HTTP ${res.status}): ${errText.slice(0, 140)}`);
       }
       const data = await res.json();
-      rows.push(...(data.value || []));
+      for (const row of data.value || []) {
+        const folder = Boolean(row.folder);
+        const kind = cloudDocKind(row.name, folder);
+        if (!folder && !kind) continue;
+        entries.push({
+          id: row.id,
+          name: row.name,
+          path: row.id,
+          folder,
+          size: Number(row.size) || 0,
+          modified: row.lastModifiedDateTime || '',
+          kind,
+        });
+      }
       if (!data['@odata.nextLink']) { truncated = false; break; }
       graphPath = data['@odata.nextLink'];
       truncated = true;
     }
-    const entries = rows.map((row) => {
-      const folder = Boolean(row.folder);
-      return {
-        id: row.id,
-        name: row.name,
-        path: row.id,
-        folder,
-        size: Number(row.size) || 0,
-        modified: row.lastModifiedDateTime || '',
-        kind: cloudDocKind(row.name, folder),
-      };
-    }).filter((row) => row.folder || row.kind);
     return { ok: true, provider: id, folder: item === 'root' ? '' : item, entries, truncated };
   }
 

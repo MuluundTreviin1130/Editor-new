@@ -697,7 +697,7 @@ export function installDialogs(api){
           })));
         }
         if(!entries.length)rows.push(el('p',{class:'muted',text:'Keine Manuskripte in diesem Ordner.'}));
-        if(data.truncated)rows.push(el('p',{class:'muted',text:'Die Liste ist gekürzt. Öffne einen Unterordner, um den Rest zu sehen.'}));
+        if(data.truncated)rows.push(el('p',{class:'muted',text:'In diesem Ordner liegen noch weitere Dateien. Die Liste zeigt die ersten Manuskripte.'}));
         for(const entry of entries){
           if(entry.folder){
             rows.push(el('div',{class:'drive-row'},

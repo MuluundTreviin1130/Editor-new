@@ -199,7 +199,7 @@ import {
   buildResponseLetterDocx,
   buildTrackedChangesHtml,
 } from '../server/peer_review.js';
-import { getGitHubStatus, assertSafeCloudPath, parseWebDavListing, listCloudFiles, importCloudDocument, dropboxApiArg, safeCloudFileName } from '../server/integrations.js';
+import { getGitHubStatus, assertSafeCloudPath, parseWebDavListing, listCloudFiles, importCloudDocument, dropboxApiArg, safeCloudFileName, githubFilePayload } from '../server/integrations.js';
 import { buildZenodoMetadata } from '../server/zenodo.js';
 import {
   OFFICIAL_JOURNAL_PROFILES,
@@ -2910,6 +2910,16 @@ test('cloud import: Nextcloud-Liste und Import ohne GitHub', async () => {
     saveSecret('nextcloud_user', '');
     saveSecret('nextcloud_password', '');
   }
+});
+
+test('github sync: große Dateien ohne Inhalt gelten als unvollständig', () => {
+  const blob = { content: Buffer.from('Hallo Manuskript').toString('base64') };
+  const loaded = githubFilePayload({ encoding: 'none', size: 2_000_000, content: '' }, blob);
+  assert.equal(loaded.incomplete, false);
+  assert.equal(loaded.content, 'Hallo Manuskript');
+  const missing = githubFilePayload({ encoding: 'none', size: 2_000_000, content: '' }, null);
+  assert.equal(missing.incomplete, true);
+  assert.equal(missing.content, '');
 });
 
 test('cloud import: Leerzeichen, Bibliographie und Dropbox-Umlaute', async () => {

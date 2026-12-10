@@ -524,6 +524,10 @@ export async function pullGitHubBranch(sourcePath) {
   pendingPulls.set(token, {
     sourcePath: path.resolve(sourcePath),
     writes,
+    baselines: writes.map((item) => ({
+      localPath: item.localPath,
+      fingerprint: fileFingerprint(item.localPath),
+    })),
     sha: head.sha,
     branch: head.branch,
     repository: head.repository,
@@ -541,11 +545,38 @@ function sweepPendingPulls() {
   }
 }
 
+export function fileFingerprint(localPath) {
+  try {
+    if (!fs.existsSync(localPath)) return '';
+    const stat = fs.statSync(localPath);
+    if (!stat.isFile()) return '';
+    return `${stat.size}:${stat.mtimeMs}`;
+  } catch {
+    return '';
+  }
+}
+
 export function confirmGitHubPull(sourcePath, token) {
   sweepPendingPulls();
   const pending = pendingPulls.get(String(token || ''));
   if (!pending || pending.sourcePath !== path.resolve(sourcePath)) {
     throw new Error('Der GitHub-Stand ist abgelaufen. Bitte erneut laden.');
+  }
+  const changedSincePull = (pending.baselines || []).some(
+    (item) => fileFingerprint(item.localPath) !== item.fingerprint,
+  );
+  if (changedSincePull) {
+    pendingPulls.delete(String(token));
+    return {
+      ok: true,
+      connected: true,
+      changed: false,
+      deferred: true,
+      sha: '',
+      branch: pending.branch,
+      repository: pending.repository,
+      message: 'Lokal wurde inzwischen gespeichert. Der GitHub-Stand bleibt liegen, bis der Editor ruhig ist.',
+    };
   }
   for (const item of pending.writes) {
     fs.mkdirSync(path.dirname(item.localPath), { recursive: true });
@@ -559,6 +590,7 @@ export function confirmGitHubPull(sourcePath, token) {
     ok: true,
     connected: true,
     changed: true,
+    deferred: false,
     sha: pending.sha,
     branch: pending.branch,
     repository: pending.repository,

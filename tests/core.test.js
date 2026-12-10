@@ -199,7 +199,7 @@ import {
   buildResponseLetterDocx,
   buildTrackedChangesHtml,
 } from '../server/peer_review.js';
-import { getGitHubStatus, assertSafeCloudPath, parseWebDavListing, listCloudFiles, importCloudDocument, dropboxApiArg, safeCloudFileName, githubFilePayload, githubPreviewDecision, manuscriptRemoteText } from '../server/integrations.js';
+import { getGitHubStatus, assertSafeCloudPath, parseWebDavListing, listCloudFiles, importCloudDocument, dropboxApiArg, safeCloudFileName, githubFilePayload, githubPreviewDecision, manuscriptRemoteText, fileFingerprint } from '../server/integrations.js';
 import { buildZenodoMetadata } from '../server/zenodo.js';
 import {
   OFFICIAL_JOURNAL_PROFILES,
@@ -2921,6 +2921,18 @@ test('github sync: Bibliographie verdeckt keine eingebundene PDF und große Date
   assert.equal(githubPreviewDecision({ tooLarge: true, exists: true, content: '' }, { binary: false, content: 'lokal' }), 'skipped');
   assert.equal(githubPreviewDecision({ exists: true, content: 'gleich' }, { binary: false, content: 'gleich' }), 'same');
   assert.equal(githubPreviewDecision({ incomplete: true, exists: false, content: '' }, { binary: false, content: 'lokal' }), 'changed');
+});
+
+test('github sync: Datei-Fingerabdruck ändert sich nach dem Speichern', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'gh-fingerprint-'));
+  const file = path.join(tmp, 'main.tex');
+  fs.writeFileSync(file, 'alt\n', 'utf8');
+  const before = fileFingerprint(file);
+  fs.writeFileSync(file, 'neu\n', 'utf8');
+  const after = fileFingerprint(file);
+  assert.notEqual(before, after);
+  assert.equal(fileFingerprint(path.join(tmp, 'fehlt.tex')), '');
+  fs.rmSync(tmp, { recursive: true, force: true });
 });
 
 test('github sync: große Dateien ohne Inhalt gelten als unvollständig', () => {

@@ -2051,7 +2051,7 @@ export function installShell(ctx){
   async function ensureInitialPdf(){
     const pane=ensurePdfPaneStructure();
     syncColumnsUi();
-    if(initialPdfLoaded||livePreviewMode)return;
+    if(initialPdfLoaded||livePreviewMode||!healthKnown)return;
     initialPdfLoaded=true;
     try{
       const st=await get('/status');
@@ -2076,14 +2076,18 @@ export function installShell(ctx){
     }
   }
 
+  let healthKnown=false;
   get('/health').then(h=>{
     hasLocalLatex=Boolean(h?.native_tex ?? (h?.compiler&&h.compiler!=='prebuilt'&&h.compiler!=='built-in-pdf'));
+    healthKnown=true;
     ensureInitialPdf();
   }).catch(()=>{
+    healthKnown=true;
     ensureInitialPdf();
   });
 
   function scheduleLivePreview(){
+    if(!healthKnown)return;
     if(!initialPdfLoaded&&editor.value&&!livePreviewMode){
       ensureInitialPdf();
       return;
@@ -8358,9 +8362,10 @@ export function installShell(ctx){
       }
       if(!pulled.token||ctx.isDirty?.())return;
       const confirmed=await post('/github/pull/confirm'+githubQuery,{token:pulled.token});
-      if(!confirmed?.ok||ctx.isDirty?.())return;
+      if(!confirmed?.ok)return;
+      if(confirmed.deferred)return;
       sessionStorage.setItem('manuscript-github-sha',confirmed.sha||pulled.sha||head.sha);
-      location.reload();
+      if(!ctx.isDirty?.())location.reload();
     }catch{}
     finally{githubWatching=false;}
   };

@@ -2,7 +2,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { getSecret, saveSecret } from './services.js';
 import { ensureFreshCloudToken } from './oauth.js';
-import { findBibPath, projectDir, readSourceText, ROOT } from './projects.js';
+import { validateServiceUrl } from './security.js';
+import { findBibPath, projectDir, readSourceText, ROOT, uploadProjectBundle } from './projects.js';
 
 // ---------------- Real-time Server-Sent Events (SSE) for Review / Team Sync ----------------
 
@@ -338,8 +339,11 @@ export async function previewGitHubBranch(sourcePath, branch) {
 export async function pushGitHubBranch(sourcePath, { branch, message }) {
   const repository = configuredRepo(sourcePath);
   if (!repository) throw new Error('Kein GitHub-Repository konfiguriert.');
-  const targetBranch = String(branch || '').trim();
-  if (!targetBranch) throw new Error('Kein Zielbranch angegeben.');
+  let targetBranch = String(branch || '').trim();
+  if (!targetBranch) {
+    const info = await githubFetch(`/repos/${repository}`);
+    targetBranch = info.default_branch || 'main';
+  }
   const commitMsg = String(message || 'Update manuscript').trim().slice(0, 140) || 'Update manuscript';
 
   const candidates = localFilesForRepo(sourcePath);
@@ -627,5 +631,273 @@ export async function pushToCloudProvider(sourcePath, provider, { text, folder =
   }
 
   throw new Error(`Unbekannter Cloud-Anbieter: ${provider}`);
+}
+
+const CLOUD_DOC_EXTS = new Set(['.tex', '.docx', '.bib', '.zip', '.pdf', '.md', '.txt']);
+
+export function assertSafeCloudPath(input) {
+  const raw = String(input || '').replace(/\\/g, '/').trim();
+  if (raw.includes('\0') || raw.includes('..')) throw new Error('Ungültiger Cloud-Pfad.');
+  const parts = raw.split('/').filter(Boolean).map((part) => {
+    let decoded = part;
+    try { decoded = decodeURIComponent(part); } catch { decoded = part; }
+    if (!decoded || decoded === '.' || decoded === '..' || decoded.includes('/') || decoded.includes('\\')) {
+      throw new Error('Ungültiger Cloud-Pfad.');
+    }
+    return decoded;
+  });
+  return parts.join('/');
+}
+
+export function parseWebDavListing(xml) {
+  const chunks = String(xml || '').split(/<(?:[a-z0-9]+:)?response[\s>]/i).slice(1);
+  return chunks.map((chunk) => {
+    const href = (chunk.match(/<(?:[a-z0-9]+:)?href>([^<]+)<\/(?:[a-z0-9]+:)?href>/i) || [])[1] || '';
+    const folder = /<(?:[a-z0-9]+:)?collection\s*\/>/i.test(chunk);
+    const modified = (chunk.match(/<(?:[a-z0-9]+:)?getlastmodified>([^<]+)/i) || [])[1] || '';
+    const size = Number((chunk.match(/<(?:[a-z0-9]+:)?getcontentlength>([^<]+)/i) || [])[1] || 0);
+    let name = '';
+    try {
+      name = decodeURIComponent(href.replace(/\/+$/, '').split('/').pop() || '');
+    } catch {
+      name = href.split('/').filter(Boolean).pop() || '';
+    }
+    return { href, name, folder, size, modified };
+  }).filter((row) => row.href);
+}
+
+function cloudDocKind(name, folder) {
+  if (folder) return 'ordner';
+  const ext = path.extname(String(name || '')).toLowerCase();
+  return CLOUD_DOC_EXTS.has(ext) ? ext.slice(1) : '';
+}
+
+function nextcloudCreds() {
+  const baseUrl = String(getSecret('nextcloud_url') || '').replace(/\/+$/, '');
+  const user = getSecret('nextcloud_user');
+  const pass = getSecret('nextcloud_password');
+  if (!baseUrl || !user || !pass) {
+    throw new Error('Nextcloud ist noch nicht verbunden. Unter Verbindungen die WebDAV-URL, den Namen und ein App-Passwort speichern.');
+  }
+  const safe = validateServiceUrl(baseUrl, { httpsOnly: true, allowLoopback: true });
+  const auth = Buffer.from(`${user}:${pass}`).toString('base64');
+  return { baseUrl: String(safe).replace(/\/+$/, ''), auth };
+}
+
+async function withProviderToken(provider, run) {
+  let token = await ensureFreshCloudToken(provider);
+  if (!token) {
+    const label = provider === 'onedrive' ? 'OneDrive' : 'Dropbox';
+    throw new Error(`${label} ist noch nicht verbunden.`);
+  }
+  let res = await run(token);
+  const refreshKey = provider === 'onedrive' ? 'onedrive_refresh_token' : 'dropbox_refresh_token';
+  if (res.status === 401 && getSecret(refreshKey)) {
+    token = await ensureFreshCloudToken(provider, { forceRefresh: true });
+    if (!token) throw new Error(`${provider} Token konnte nicht erneuert werden.`);
+    res = await run(token);
+  }
+  return res;
+}
+
+export async function listCloudFiles(provider, folder = '') {
+  const id = String(provider || '').toLowerCase().trim();
+  const rel = assertSafeCloudPath(folder);
+
+  if (id === 'nextcloud') {
+    const { baseUrl, auth } = nextcloudCreds();
+    const url = rel ? `${baseUrl}/${rel.split('/').map(encodeURIComponent).join('/')}` : baseUrl;
+    const res = await fetch(url, {
+      method: 'PROPFIND',
+      headers: {
+        Authorization: `Basic ${auth}`,
+        Depth: '1',
+        'Content-Type': 'application/xml; charset=utf-8',
+      },
+      body: '<?xml version="1.0"?><d:propfind xmlns:d="DAV:"><d:prop><d:displayname/><d:getcontentlength/><d:getlastmodified/><d:resourcetype/></d:prop></d:propfind>',
+    });
+    if (res.status !== 207 && !res.ok) {
+      throw new Error(`Nextcloud-Ordner nicht lesbar (HTTP ${res.status}).`);
+    }
+    const xml = await res.text();
+    const basePath = new URL(baseUrl.endsWith('/') ? baseUrl : `${baseUrl}/`).pathname.replace(/\/+$/, '');
+    const entries = parseWebDavListing(xml).map((row) => {
+      let hrefPath = row.href;
+      try { hrefPath = new URL(row.href, baseUrl).pathname; } catch { hrefPath = row.href; }
+      const decoded = decodeURIComponent(hrefPath);
+      const under = decoded.replace(/\/+$/, '');
+      if (!under.startsWith(basePath)) return null;
+      const child = under.slice(basePath.length).replace(/^\/+/, '');
+      if (child === rel) return null;
+      return {
+        id: child,
+        name: row.name || path.basename(child),
+        path: child,
+        folder: row.folder,
+        size: row.size,
+        modified: row.modified,
+        kind: cloudDocKind(row.name, row.folder),
+      };
+    }).filter((row) => row && (row.folder || row.kind));
+    return { ok: true, provider: id, folder: rel, entries };
+  }
+
+  if (id === 'dropbox') {
+    const remote = rel ? `/${rel}` : '';
+    const res = await withProviderToken('dropbox', (token) => fetch('https://api.dropboxapi.com/2/files/list_folder', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ path: remote, recursive: false, limit: 80 }),
+    }));
+    if (!res.ok) {
+      const errText = await res.text().catch(() => '');
+      throw new Error(`Dropbox-Ordner nicht lesbar (HTTP ${res.status}): ${errText.slice(0, 140)}`);
+    }
+    const data = await res.json();
+    const entries = (data.entries || []).map((row) => {
+      const folder = row['.tag'] === 'folder';
+      const display = String(row.path_display || row.name || '').replace(/^\/+/, '');
+      return {
+        id: row.id || display,
+        name: row.name,
+        path: display,
+        folder,
+        size: Number(row.size) || 0,
+        modified: row.server_modified || row.client_modified || '',
+        kind: cloudDocKind(row.name, folder),
+      };
+    }).filter((row) => row.folder || row.kind);
+    return { ok: true, provider: id, folder: rel, entries };
+  }
+
+  if (id === 'onedrive') {
+    const item = rel || 'root';
+    const graphPath = item === 'root'
+      ? 'https://graph.microsoft.com/v1.0/me/drive/root/children?$top=80'
+      : `https://graph.microsoft.com/v1.0/me/drive/items/${encodeURIComponent(item)}/children?$top=80`;
+    const res = await withProviderToken('onedrive', (token) => fetch(graphPath, {
+      headers: { Authorization: `Bearer ${token}` },
+    }));
+    if (!res.ok) {
+      const errText = await res.text().catch(() => '');
+      throw new Error(`OneDrive-Ordner nicht lesbar (HTTP ${res.status}): ${errText.slice(0, 140)}`);
+    }
+    const data = await res.json();
+    const entries = (data.value || []).map((row) => {
+      const folder = Boolean(row.folder);
+      return {
+        id: row.id,
+        name: row.name,
+        path: row.id,
+        folder,
+        size: Number(row.size) || 0,
+        modified: row.lastModifiedDateTime || '',
+        kind: cloudDocKind(row.name, folder),
+      };
+    }).filter((row) => row.folder || row.kind);
+    return { ok: true, provider: id, folder: item === 'root' ? '' : item, entries };
+  }
+
+  throw new Error('Dateien holen geht für Nextcloud, Dropbox und OneDrive. Google Drive steht im Bereich darüber.');
+}
+
+async function downloadCloudBuffer(provider, { filePath = '', fileId = '' } = {}) {
+  const id = String(provider || '').toLowerCase().trim();
+  if (id === 'nextcloud') {
+    const rel = assertSafeCloudPath(filePath);
+    if (!rel) throw new Error('Keine Datei gewählt.');
+    const { baseUrl, auth } = nextcloudCreds();
+    const url = `${baseUrl}/${rel.split('/').map(encodeURIComponent).join('/')}`;
+    const res = await fetch(url, { headers: { Authorization: `Basic ${auth}` } });
+    if (!res.ok) throw new Error(`Nextcloud-Download fehlgeschlagen (HTTP ${res.status}).`);
+    const buffer = Buffer.from(await res.arrayBuffer());
+    return { name: path.basename(rel), buffer };
+  }
+  if (id === 'dropbox') {
+    const rel = assertSafeCloudPath(filePath);
+    if (!rel) throw new Error('Keine Datei gewählt.');
+    const res = await withProviderToken('dropbox', (token) => fetch('https://content.dropboxapi.com/2/files/download', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Dropbox-API-Arg': JSON.stringify({ path: `/${rel}` }),
+      },
+    }));
+    if (!res.ok) throw new Error(`Dropbox-Download fehlgeschlagen (HTTP ${res.status}).`);
+    const arg = res.headers.get('dropbox-api-result');
+    let name = path.basename(rel);
+    try { name = JSON.parse(arg || '{}').name || name; } catch {}
+    return { name, buffer: Buffer.from(await res.arrayBuffer()) };
+  }
+  if (id === 'onedrive') {
+    const itemId = String(fileId || filePath || '').trim();
+    if (!/^[A-Za-z0-9!._~=-]{4,400}$/.test(itemId)) throw new Error('Ungültige OneDrive-Datei.');
+    const res = await withProviderToken('onedrive', (token) => fetch(`https://graph.microsoft.com/v1.0/me/drive/items/${encodeURIComponent(itemId)}/content`, {
+      headers: { Authorization: `Bearer ${token}` },
+      redirect: 'follow',
+    }));
+    if (!res.ok) throw new Error(`OneDrive-Download fehlgeschlagen (HTTP ${res.status}).`);
+    const buffer = Buffer.from(await res.arrayBuffer());
+    const hint = decodeURIComponent(String(res.url || '').split('/').pop() || '') || 'dokument';
+    return { name: hint.includes('.') ? hint : `${itemId}.bin`, buffer };
+  }
+  throw new Error(`Unbekannter Cloud-Anbieter: ${provider}`);
+}
+
+function filesForImport(name, buffer) {
+  if (buffer.length > 25 * 1024 * 1024) throw new Error('Die Datei ist größer als 25 MB.');
+  const ext = path.extname(name).toLowerCase();
+  const base64 = buffer.toString('base64');
+  if (ext === '.pdf') {
+    const pdfName = path.basename(name).replace(/[^\w.\-äöüÄÖÜß ]+/g, '_') || 'original.pdf';
+    const tex = [
+      '\\documentclass[a4paper]{article}',
+      '\\usepackage{pdfpages}',
+      '\\begin{document}',
+      `\\includepdf[pages=-]{${pdfName}}`,
+      '\\end{document}',
+      '',
+    ].join('\n');
+    return { title: path.basename(name, ext), files: [{ name: 'main.tex', text: tex }, { name: pdfName, base64 }] };
+  }
+  if (ext === '.md' || ext === '.txt') {
+    const body = buffer.toString('utf8').replace(/\\/g, '\\textbackslash{}').replace(/([%&#_$])/g, '\\$1');
+    const tex = ['\\documentclass[a4paper]{article}', '\\begin{document}', body, '\\end{document}', ''].join('\n');
+    return { title: path.basename(name, ext), files: [{ name: 'main.tex', text: tex }] };
+  }
+  if (!CLOUD_DOC_EXTS.has(ext)) throw new Error(`„${name}“ kann nicht als Manuskript geöffnet werden.`);
+  return { title: path.basename(name, ext), files: [{ name: path.basename(name), base64 }] };
+}
+
+export async function importCloudDocument(provider, { filePath = '', fileId = '', name = '', syncGithub = false, branch = '', message = '' } = {}) {
+  const downloaded = await downloadCloudBuffer(provider, { filePath, fileId });
+  const displayName = path.basename(name || downloaded.name);
+  const bundle = filesForImport(displayName.includes('.') ? displayName : downloaded.name, downloaded.buffer);
+  const uploaded = await uploadProjectBundle({ name: bundle.title, files: bundle.files });
+  const result = {
+    ok: true,
+    provider,
+    project: uploaded.project,
+    name: uploaded.name,
+    path: uploaded.path,
+    github: { synced: false },
+  };
+  if (!syncGithub) {
+    result.message = `„${uploaded.name}“ aus ${provider} geöffnet.`;
+    return result;
+  }
+  const sourcePath = path.resolve(ROOT, uploaded.path);
+  const repository = configuredRepo(sourcePath);
+  if (!repository || !getSecret('github')) {
+    result.message = `„${uploaded.name}“ geöffnet. GitHub ist noch nicht verbunden oder es ist kein Repository gewählt.`;
+    return result;
+  }
+  const pushed = await pushGitHubBranch(sourcePath, {
+    branch: String(branch || '').trim(),
+    message: String(message || `Import aus ${provider}: ${uploaded.name}`).slice(0, 140),
+  });
+  result.github = { synced: true, ...pushed };
+  result.message = `„${uploaded.name}“ geöffnet und nach GitHub (${pushed.repository}@${pushed.branch}) synchronisiert.`;
+  return result;
 }
 

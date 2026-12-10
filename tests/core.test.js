@@ -199,7 +199,7 @@ import {
   buildResponseLetterDocx,
   buildTrackedChangesHtml,
 } from '../server/peer_review.js';
-import { getGitHubStatus } from '../server/integrations.js';
+import { getGitHubStatus, assertSafeCloudPath, parseWebDavListing, listCloudFiles, importCloudDocument } from '../server/integrations.js';
 import { buildZenodoMetadata } from '../server/zenodo.js';
 import {
   OFFICIAL_JOURNAL_PROFILES,
@@ -2855,6 +2855,60 @@ test('services & oauth: OpenAI curated/live models and full reasoning/verbosity/
     assert.ok(res.models.length >= 15);
   } finally {
     if (prevKey !== undefined) process.env.OPENAI_API_KEY = prevKey;
+  }
+});
+
+test('cloud import: Pfade ohne Aufstieg und WebDAV-Liste', () => {
+  assert.equal(assertSafeCloudPath('Manuskripte/kapitel.tex'), 'Manuskripte/kapitel.tex');
+  assert.throws(() => assertSafeCloudPath('../geheim.tex'), /Ungültiger Cloud-Pfad/);
+  assert.throws(() => assertSafeCloudPath('ordner/%2e%2e/geheim.tex'), /Ungültiger Cloud-Pfad/);
+  const rows = parseWebDavListing(`<?xml version="1.0"?>
+<d:multistatus xmlns:d="DAV:">
+  <d:response><d:href>/remote.php/dav/files/ada/</d:href><d:propstat><d:prop><d:resourcetype><d:collection/></d:resourcetype></d:prop></d:propstat></d:response>
+  <d:response><d:href>/remote.php/dav/files/ada/paper.tex</d:href><d:propstat><d:prop><d:getcontentlength>120</d:getcontentlength><d:resourcetype/></d:prop></d:propstat></d:response>
+</d:multistatus>`);
+  assert.equal(rows.length, 2);
+  assert.equal(rows[0].folder, true);
+  assert.equal(rows[1].name, 'paper.tex');
+  assert.equal(rows[1].folder, false);
+  assert.equal(rows[1].size, 120);
+});
+
+test('cloud import: Nextcloud-Liste und Import ohne GitHub', async () => {
+  const origFetch = globalThis.fetch;
+  const tex = '\\documentclass{article}\\begin{document}Hallo Cloud\\end{document}\n';
+  saveSecret('nextcloud_url', 'https://cloud.example.test/remote.php/dav/files/ada');
+  saveSecret('nextcloud_user', 'ada');
+  saveSecret('nextcloud_password', 'app-passwort-test');
+  globalThis.fetch = async (url, opts = {}) => {
+    const target = String(url);
+    if (opts.method === 'PROPFIND') {
+      return new Response(`<?xml version="1.0"?><d:multistatus xmlns:d="DAV:">
+        <d:response><d:href>/remote.php/dav/files/ada/</d:href><d:propstat><d:prop><d:resourcetype><d:collection/></d:resourcetype></d:prop></d:propstat></d:response>
+        <d:response><d:href>/remote.php/dav/files/ada/kapitel.tex</d:href><d:propstat><d:prop><d:getcontentlength>${tex.length}</d:getcontentlength><d:resourcetype/></d:prop></d:propstat></d:response>
+      </d:multistatus>`, { status: 207, headers: { 'Content-Type': 'application/xml' } });
+    }
+    if (target.endsWith('/kapitel.tex')) {
+      return new Response(tex, { status: 200 });
+    }
+    throw new Error('unerwarteter Abruf ' + target);
+  };
+  try {
+    const listed = await listCloudFiles('nextcloud', '');
+    assert.equal(listed.entries.length, 1);
+    assert.equal(listed.entries[0].path, 'kapitel.tex');
+    const imported = await importCloudDocument('nextcloud', { filePath: 'kapitel.tex', name: 'kapitel.tex', syncGithub: true });
+    assert.equal(imported.ok, true);
+    assert.ok(imported.project);
+    assert.equal(imported.github.synced, false);
+    assert.match(imported.message, /GitHub/);
+    const created = path.resolve(process.cwd(), imported.path);
+    fs.rmSync(path.resolve(created, '..', '..'), { recursive: true, force: true });
+  } finally {
+    globalThis.fetch = origFetch;
+    saveSecret('nextcloud_url', '');
+    saveSecret('nextcloud_user', '');
+    saveSecret('nextcloud_password', '');
   }
 });
 

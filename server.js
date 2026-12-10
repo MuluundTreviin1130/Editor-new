@@ -246,6 +246,8 @@ import {
   listGitHubRepoTemplates,
   fetchGitHubTemplateFile,
   pushToCloudProvider,
+  listCloudFiles,
+  importCloudDocument,
 } from './server/integrations.js';
 import {
   getUserDictionary,
@@ -2160,6 +2162,31 @@ app.post('/github/import-templates', requireAuthIfEnabled, async (req, res) => {
     });
   } catch (error) {
     res.status(400).json({ ok: false, message: error.message });
+  }
+});
+
+app.get('/cloud/files', requireAuthIfEnabled, async (req, res) => {
+  try {
+    const data = await listCloudFiles(req.query.provider, req.query.folder || '');
+    res.json(data);
+  } catch (error) {
+    res.status(400).json({ ok: false, error: error.message, message: error.message });
+  }
+});
+
+app.post('/cloud/import', requireAuthIfEnabled, async (req, res) => {
+  try {
+    const data = await importCloudDocument(req.body?.provider, {
+      filePath: req.body?.path || '',
+      fileId: req.body?.id || '',
+      name: req.body?.name || '',
+      syncGithub: Boolean(req.body?.syncGithub),
+      branch: req.body?.branch || '',
+      message: req.body?.message || '',
+    });
+    res.json(data);
+  } catch (error) {
+    res.status(400).json({ ok: false, error: error.message, message: error.message });
   }
 });
 

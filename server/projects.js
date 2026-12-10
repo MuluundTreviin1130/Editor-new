@@ -14,7 +14,7 @@ export const DEFAULT_PROJECT_ID = 'bf2d932438bc2f3d669482ff';
 export const FALLBACK_ASSET_PROJECT_ID = 'a6d0af4a85e13920fe506dcd';
 
 const IMAGE_EXTS = new Set(['.png', '.jpg', '.jpeg', '.pdf']);
-const UPLOAD_ALLOWED_EXTS = new Set(['.tex', '.bib', '.png', '.jpg', '.jpeg', '.docx', '.cls', '.sty']);
+const UPLOAD_ALLOWED_EXTS = new Set(['.tex', '.bib', '.png', '.jpg', '.jpeg', '.pdf', '.docx', '.cls', '.sty']);
 
 // In-memory state for active source selection and transient build logs
 let activeSourcePath = fs.existsSync(DEFAULT_SOURCE) ? DEFAULT_SOURCE : '';

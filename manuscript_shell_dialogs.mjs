@@ -493,11 +493,29 @@ export function installDialogs(api){
               gdriveStatus.textContent=error.message;
             }
           });
+          const syncBtn=button('Öffnen + GitHub',async()=>{
+            syncBtn.disabled=true;
+            gdriveStatus.textContent='Lade „'+file.name+'“ und synchronisiere nach GitHub …';
+            try{
+              if(api.isDirty())await api.saveAll();
+              const downloaded=await gdriveMod.downloadDriveFile(file);
+              const dataUrl=await readBlobAsDataUrl(downloaded.blob);
+              const baseName=downloaded.name.replace(/\.[^.]+$/,'');
+              const uploaded=await post('/project/upload',{name:baseName,files:[{name:downloaded.name,base64:dataUrl}]},'upload-project');
+              const pushed=await post('/github/push',{message:'Import aus Google Drive: '+baseName},'github-push');
+              view.close();
+              location.assign('/?ansicht=manuskript&doc='+encodeURIComponent(uploaded.project)+(wordMode()?'&mode=word':''));
+              gdriveStatus.textContent=pushed.repository?'Nach GitHub synchronisiert.':'Geöffnet.';
+            }catch(error){
+              syncBtn.disabled=false;
+              gdriveStatus.textContent=error.message;
+            }
+          });
           return el('div',{class:'drive-row'},
             el('div',{class:'drive-meta'},
               el('strong',{text:file.name}),
               el('span',{class:'muted',text:[ext,when].filter(Boolean).join(' · ')})),
-            openBtn);
+            openBtn,syncBtn);
         }));
       }catch(error){
         gdriveList.replaceChildren();
@@ -651,10 +669,83 @@ export function installDialogs(api){
       directPushGrid.replaceChildren(el('p',{class:'muted',text:who}));
     });
 
+    const pullHeading=el('h3',{text:'Dokumente aus der Cloud holen'});
+    const pullIntro=el('p',{class:'muted',text:'Nextcloud, Dropbox und OneDrive. „Öffnen + GitHub“ legt das Dokument als Manuskript an und schiebt es ins verbundene Repository.'});
+    const pullProviders=el('div',{style:'display:flex;gap:6px;flex-wrap:wrap;margin:8px 0'});
+    const pullList=el('div',{class:'drive-list'},el('p',{class:'muted',text:'Wähle einen verbundenen Dienst.'}));
+    const pullStatus=el('p',{class:'muted'});
+    let pullProvider='';
+    let pullFolder='';
+    let pullStack=[];
+    const paintCloudFiles=async()=>{
+      if(!pullProvider)return;
+      pullList.replaceChildren(el('p',{class:'muted',text:'Ordner wird geladen …'}));
+      try{
+        const data=await get('/cloud/files?provider='+encodeURIComponent(pullProvider)+'&folder='+encodeURIComponent(pullFolder));
+        const entries=data.entries||[];
+        const rows=[];
+        if(pullStack.length){
+          rows.push(el('div',{class:'drive-row'},button('Übergeordneten Ordner',()=>{
+            pullFolder=pullStack.pop()||'';
+            paintCloudFiles();
+          })));
+        }
+        if(!entries.length)rows.push(el('p',{class:'muted',text:'Keine Manuskripte in diesem Ordner.'}));
+        for(const entry of entries){
+          if(entry.folder){
+            rows.push(el('div',{class:'drive-row'},
+              el('strong',{text:entry.name}),
+              button('Öffnen',()=>{pullStack.push(pullFolder);pullFolder=entry.path||entry.id;paintCloudFiles();})));
+            continue;
+          }
+          const openFile=async(sync)=>{
+            pullStatus.textContent=(sync?'Öffne und synchronisiere ':'Öffne ')+entry.name+' …';
+            const done=await post('/cloud/import',{provider:pullProvider,path:entry.path,id:entry.id,name:entry.name,syncGithub:Boolean(sync)},'cloud-import');
+            view.close();
+            if(done.project)location.assign('/?ansicht=manuskript&doc='+encodeURIComponent(done.project)+(wordMode()?'&mode=word':''));
+          };
+          rows.push(el('div',{class:'drive-row'},
+            el('div',{class:'drive-meta'},
+              el('strong',{text:entry.name}),
+              el('span',{class:'muted',text:entry.kind||''})),
+            button('Öffnen',()=>openFile(false).catch(error=>{pullStatus.textContent=error.message;})),
+            button('Öffnen + GitHub',()=>openFile(true).catch(error=>{pullStatus.textContent=error.message;}),{class:'primary'})));
+        }
+        pullList.replaceChildren(...rows);
+      }catch(error){
+        pullList.replaceChildren(el('p',{class:'muted',text:error.message}));
+      }
+    };
+    const showPullProviders=(conn)=>{
+      const cloud=conn?.cloud||{};
+      const choices=[['nextcloud','Nextcloud'],['dropbox','Dropbox'],['onedrive','OneDrive']].filter(([key])=>cloud[key]?.connected);
+      pullProviders.replaceChildren();
+      if(!choices.length){
+        pullList.replaceChildren(el('p',{class:'muted',text:'Noch kein Cloud-Konto verbunden. Unter Verbindungen Nextcloud, Dropbox oder OneDrive einrichten.'}));
+        return;
+      }
+      for(const [key,label] of choices){
+        pullProviders.append(button(label,()=>{
+          pullProvider=key;
+          pullFolder='';
+          pullStack=[];
+          paintCloudFiles();
+        },{class:pullProvider===key?'primary':''}));
+      }
+    };
+    get('/api/connections?origin='+encodeURIComponent(window.location.origin)).then(showPullProviders).catch(error=>{
+      pullList.replaceChildren(el('p',{class:'muted',text:error.message}));
+    });
+
     view.body.append(
       gdriveSection,
       directPushHeading,
       directPushGrid,
+      pullHeading,
+      pullIntro,
+      pullProviders,
+      pullList,
+      pullStatus,
       el('h3',{text:'Lokaler Cloud-Ordner (iCloud Drive, Desktop-OneDrive, Dropbox)'}),
       el('p',{class:'muted',text:'Optional: Das Manuskript zusätzlich in einen lokalen Ordner kopieren, den dein Desktop-Cloud-Client abgleicht.'}),
       folderRow(folder),quick,el('label',{},auto,' Bei jedem Speichern abgleichen'));

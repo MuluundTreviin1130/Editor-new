@@ -88,6 +88,7 @@ import { lookupThesaurus } from './server/thesaurus.js';
 import {
   listTemplates,
   findTemplateById,
+  officialPublisherPdfPath,
   applyTemplate,
   resetTemplate,
   setDocumentColumns,
@@ -1166,10 +1167,38 @@ app.get('/project/template-status', requireAuthIfEnabled, (req, res) => {
   });
 });
 
+app.get('/project/publisher-sample.pdf', requireAuthIfEnabled, (req, res) => {
+  const sourcePath = getProjectForRequest(req);
+  const templateId = String(req.query?.template || '').trim();
+  const tpl = findTemplateById(sourcePath, templateId);
+  const sample = tpl ? officialPublisherPdfPath(tpl) : '';
+  if (!sample) {
+    return res.status(404).json({
+      ok: false,
+      message: 'Für diese Vorlage liegt auf GitHub keine offizielle Verlags-PDF neben der .tex.',
+    });
+  }
+  res.setHeader('Content-Type', 'application/pdf');
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('X-Publisher-Sample', '1');
+  return res.sendFile(sample);
+});
+
 app.get('/project/template.pdf', requireAuthIfEnabled, (req, res) => {
   const token = String(req.query?.v || '').trim();
-  const entry = getTemplatePreview(token);
   const sourcePath = getProjectForRequest(req);
+  if (token.startsWith('sample:')) {
+    const tpl = findTemplateById(sourcePath, token.slice('sample:'.length));
+    const sample = tpl ? officialPublisherPdfPath(tpl) : '';
+    if (!sample) {
+      return res.status(404).json({ ok: false, message: 'Keine offizielle Verlags-PDF für diese Vorlage.' });
+    }
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('X-Publisher-Sample', '1');
+    return res.sendFile(sample);
+  }
+  const entry = getTemplatePreview(token);
   if (!token || !entry) {
     return res.status(404).json({ ok: false, message: 'Keine gültige Layoutvorschau für dieses Token gefunden.' });
   }

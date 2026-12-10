@@ -2055,7 +2055,7 @@ export function installShell(ctx){
     initialPdfLoaded=true;
     try{
       const st=await get('/status');
-      if(st?.pdf_ready){
+      if(st?.pdf_ready && !hasLocalLatex){
         const rev=String(st.revision||Date.now());
         await ctx.showPdf(rev,ctx.scoped('/preview.pdf?v='+encodeURIComponent(rev)),true);
         return;

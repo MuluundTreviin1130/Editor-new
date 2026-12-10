@@ -6,7 +6,9 @@ import JSZip from 'jszip';
 import { closeBrace } from './projection.js';
 import { ROOT, PROJECTS_ROOT, projectKey, projectMetaDir, setActiveProject } from './projects.js';
 import { assertPathWithin, sanitizeSlug } from './security.js';
-import { adaptManuscriptForTemplate, findPublisherAssetsForTemplate } from './native_latex.js';
+import { adaptManuscriptForTemplate, findPublisherAssetsForTemplate, officialPublisherPdfPath } from './native_latex.js';
+
+export { officialPublisherPdfPath };
 
 // Verified catalog of scientific publisher LaTeX templates based on official uploaded bundles (38 variants + Standard LaTeX)
 export const TEMPLATES = [

@@ -30,3 +30,9 @@ test('official sample PDF matches the checksum stored with the GitHub package', 
   assert.equal(officialSiblingPdfName(['fig1.pdf', 'llncsdoc.pdf', 'samplepaper.tex', 'samplepaper.pdf']), 'samplepaper.pdf');
   assert.equal(officialSiblingPdfName(['figure.pdf', 'readme.pdf']), '');
 });
+
+test('publisher sample PDF is the official GitHub file', () => {
+  const sample = officialPublisherPdfPath({ sourceFile: 'Springer-LNCS/samplepaper.tex' });
+  assert.ok(fs.existsSync(sample));
+  assert.equal(path.basename(sample), 'samplepaper.pdf');
+});

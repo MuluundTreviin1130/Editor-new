@@ -502,10 +502,16 @@ export function installDialogs(api){
               const dataUrl=await readBlobAsDataUrl(downloaded.blob);
               const baseName=downloaded.name.replace(/\.[^.]+$/,'');
               const uploaded=await post('/project/upload',{name:baseName,files:[{name:downloaded.name,base64:dataUrl}]},'upload-project');
-              const pushed=await post('/github/push',{message:'Import aus Google Drive: '+baseName},'github-push');
+              let notice='Geöffnet.';
+              try{
+                const pushed=await post('/github/push',{message:'Import aus Google Drive: '+baseName},'github-push');
+                notice=pushed.repository?'Nach GitHub synchronisiert.':'Geöffnet.';
+              }catch(error){
+                notice=error.message||'Geöffnet. GitHub-Sync steht noch nicht.';
+              }
+              try{sessionStorage.setItem('manuscript-cloud-notice',notice);}catch{}
               view.close();
               location.assign('/?ansicht=manuskript&doc='+encodeURIComponent(uploaded.project)+(wordMode()?'&mode=word':''));
-              gdriveStatus.textContent=pushed.repository?'Nach GitHub synchronisiert.':'Geöffnet.';
             }catch(error){
               syncBtn.disabled=false;
               gdriveStatus.textContent=error.message;
@@ -691,6 +697,7 @@ export function installDialogs(api){
           })));
         }
         if(!entries.length)rows.push(el('p',{class:'muted',text:'Keine Manuskripte in diesem Ordner.'}));
+        if(data.truncated)rows.push(el('p',{class:'muted',text:'Die Liste ist gekürzt. Öffne einen Unterordner, um den Rest zu sehen.'}));
         for(const entry of entries){
           if(entry.folder){
             rows.push(el('div',{class:'drive-row'},
@@ -701,6 +708,7 @@ export function installDialogs(api){
           const openFile=async(sync)=>{
             pullStatus.textContent=(sync?'Öffne und synchronisiere ':'Öffne ')+entry.name+' …';
             const done=await post('/cloud/import',{provider:pullProvider,path:entry.path,id:entry.id,name:entry.name,syncGithub:Boolean(sync)},'cloud-import');
+            if(done.message){try{sessionStorage.setItem('manuscript-cloud-notice',done.message);}catch{}}
             view.close();
             if(done.project)location.assign('/?ansicht=manuskript&doc='+encodeURIComponent(done.project)+(wordMode()?'&mode=word':''));
           };

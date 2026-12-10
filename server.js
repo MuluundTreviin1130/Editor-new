@@ -239,6 +239,8 @@ import {
   listGitHubBranches,
   previewGitHubBranch,
   pushGitHubBranch,
+  githubHead,
+  pullGitHubBranch,
   listGitHubImages,
   fetchGitHubImage,
   listGitHubRepos,
@@ -2254,6 +2256,22 @@ app.post('/github/connect', requireAuthIfEnabled, handleGithubConnect);
 app.post('/github/disconnect', requireAuthIfEnabled, (req, res) => {
   const sourcePath = getProjectForRequest(req);
   res.json(disconnectGitHub(sourcePath));
+});
+
+app.get('/github/head', requireAuthIfEnabled, async (req, res) => {
+  try {
+    res.json(await githubHead(getProjectForRequest(req)));
+  } catch (error) {
+    res.status(503).json({ message: error.message, connected: false });
+  }
+});
+
+app.post('/github/pull', requireAuthIfEnabled, async (req, res) => {
+  try {
+    res.json(await pullGitHubBranch(getProjectForRequest(req)));
+  } catch (error) {
+    res.status(503).json({ message: error.message });
+  }
 });
 
 app.post('/github/push', requireAuthIfEnabled, async (req, res) => {

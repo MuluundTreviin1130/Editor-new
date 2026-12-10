@@ -199,7 +199,7 @@ import {
   buildResponseLetterDocx,
   buildTrackedChangesHtml,
 } from '../server/peer_review.js';
-import { getGitHubStatus, assertSafeCloudPath, parseWebDavListing, listCloudFiles, importCloudDocument } from '../server/integrations.js';
+import { getGitHubStatus, assertSafeCloudPath, parseWebDavListing, listCloudFiles, importCloudDocument, dropboxApiArg, safeCloudFileName } from '../server/integrations.js';
 import { buildZenodoMetadata } from '../server/zenodo.js';
 import {
   OFFICIAL_JOURNAL_PROFILES,
@@ -2904,6 +2904,44 @@ test('cloud import: Nextcloud-Liste und Import ohne GitHub', async () => {
     assert.match(imported.message, /GitHub/);
     const created = path.resolve(process.cwd(), imported.path);
     fs.rmSync(path.resolve(created, '..', '..'), { recursive: true, force: true });
+  } finally {
+    globalThis.fetch = origFetch;
+    saveSecret('nextcloud_url', '');
+    saveSecret('nextcloud_user', '');
+    saveSecret('nextcloud_password', '');
+  }
+});
+
+test('cloud import: Leerzeichen, Bibliographie und Dropbox-Umlaute', async () => {
+  assert.equal(safeCloudFileName('Mein Paper 2026.pdf', 'original.pdf'), 'Mein_Paper_2026.pdf');
+  assert.equal(dropboxApiArg({ path: '/Ordner/Übersicht.tex' }).includes('\\u00dc'), true);
+  assert.equal(/[^\u0000-\u007f]/.test(dropboxApiArg({ path: '/Ordner/Übersicht.tex' })), false);
+
+  const origFetch = globalThis.fetch;
+  saveSecret('nextcloud_url', 'https://cloud.example.test/remote.php/dav/files/ada/Meine%20Dateien');
+  saveSecret('nextcloud_user', 'ada');
+  saveSecret('nextcloud_password', 'app-passwort-test');
+  const bib = '@article{ada, title={Cloud}}\n';
+  globalThis.fetch = async (url, opts = {}) => {
+    const target = String(url);
+    if (opts.method === 'PROPFIND') {
+      return new Response(`<?xml version="1.0"?><d:multistatus xmlns:d="DAV:">
+        <d:response><d:href>/remote.php/dav/files/ada/Meine%20Dateien/</d:href><d:propstat><d:prop><d:resourcetype><d:collection/></d:resourcetype></d:prop></d:propstat></d:response>
+        <d:response><d:href>/remote.php/dav/files/ada/Meine%20Dateien/literatur.bib</d:href><d:propstat><d:prop><d:getcontentlength>${bib.length}</d:getcontentlength><d:resourcetype/></d:prop></d:propstat></d:response>
+      </d:multistatus>`, { status: 207 });
+    }
+    if (target.endsWith('/literatur.bib')) return new Response(bib, { status: 200 });
+    throw new Error('unerwarteter Abruf ' + target);
+  };
+  try {
+    const listed = await listCloudFiles('nextcloud', '');
+    assert.equal(listed.entries.length, 1);
+    assert.equal(listed.entries[0].path, 'literatur.bib');
+    const imported = await importCloudDocument('nextcloud', { filePath: 'literatur.bib', name: 'literatur.bib' });
+    assert.equal(imported.ok, true);
+    const tex = fs.readFileSync(path.resolve(process.cwd(), imported.path), 'utf8');
+    assert.match(tex, /\\addbibresource\{literatur\.bib\}/);
+    fs.rmSync(path.resolve(process.cwd(), imported.path, '..', '..'), { recursive: true, force: true });
   } finally {
     globalThis.fetch = origFetch;
     saveSecret('nextcloud_url', '');

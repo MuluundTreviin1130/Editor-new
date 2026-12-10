@@ -8324,6 +8324,31 @@ export function installShell(ctx){
     },320);
   }
 
+  try{
+    const note=sessionStorage.getItem('manuscript-cloud-notice');
+    if(note){
+      sessionStorage.removeItem('manuscript-cloud-notice');
+      hint(note);
+    }
+  }catch{}
+  const docQuery=new URLSearchParams(location.search).get('doc');
+  const githubQuery=docQuery?'?doc='+encodeURIComponent(docQuery):'';
+  const watchGithub=async()=>{
+    if(ctx.isDirty?.())return;
+    try{
+      const head=await get('/github/head'+githubQuery);
+      if(!head?.connected||!head.sha)return;
+      const seen=sessionStorage.getItem('manuscript-github-sha');
+      sessionStorage.setItem('manuscript-github-sha',head.sha);
+      if(seen&&seen!==head.sha){
+        const pulled=await post('/github/pull'+githubQuery,{});
+        if(pulled?.changed)location.reload();
+      }
+    }catch{}
+  };
+  setInterval(watchGithub,20000);
+  watchGithub();
+
   window.manuscriptOpenLiteratureWithQuery=(q)=>openLiterature(q);
   window.manuscriptEditorial=editorial;
   window.manuscriptWorkspace=workspace;

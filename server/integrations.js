@@ -296,6 +296,19 @@ function localFilesForRepo(sourcePath) {
       content: fs.readFileSync(bibPath, 'utf8'),
     });
   }
+  for (const name of fs.readdirSync(baseDir)) {
+    if (!name.toLowerCase().endsWith('.pdf')) continue;
+    const full = path.join(baseDir, name);
+    let stat;
+    try { stat = fs.statSync(full); } catch { continue; }
+    if (!stat.isFile() || stat.size > 25 * 1024 * 1024) continue;
+    files.push({
+      repoPath: name,
+      localPath: full,
+      binary: true,
+      content: fs.readFileSync(full).toString('base64'),
+    });
+  }
   return files;
 }
 
@@ -304,8 +317,9 @@ async function getRemoteFileContent(repository, filePath, branch) {
     const data = await githubFetch(
       `/repos/${repository}/contents/${filePath.split('/').map(encodeURIComponent).join('/')}?ref=${encodeURIComponent(branch)}`
     );
-    const decoded = data.content ? Buffer.from(data.content, 'base64').toString('utf8') : '';
-    return { exists: true, sha: data.sha, content: decoded };
+    const base64 = String(data.content || '').replace(/\s+/g, '');
+    const decoded = base64 ? Buffer.from(base64, 'base64').toString('utf8') : '';
+    return { exists: true, sha: data.sha, content: decoded, base64 };
   } catch {
     return { exists: false, sha: null, content: '' };
   }
@@ -321,7 +335,8 @@ export async function previewGitHubBranch(sourcePath, branch) {
   const changedFiles = [];
   for (const f of candidates) {
     const remote = await getRemoteFileContent(repository, f.repoPath, targetBranch);
-    if (!remote.exists || remote.content !== f.content) {
+    const same = f.binary ? remote.base64 === f.content : remote.content === f.content;
+    if (!remote.exists || !same) {
       changedFiles.push(f.repoPath);
     }
   }
@@ -350,28 +365,92 @@ export async function pushGitHubBranch(sourcePath, { branch, message }) {
   let lastCommitSha = '';
   for (const f of candidates) {
     const remote = await getRemoteFileContent(repository, f.repoPath, targetBranch);
-    if (remote.exists && remote.content === f.content) continue;
+    const same = f.binary ? remote.base64 === f.content : remote.content === f.content;
+    if (remote.exists && same) continue;
     const res = await githubFetch(
       `/repos/${repository}/contents/${f.repoPath.split('/').map(encodeURIComponent).join('/')}`,
       {
         method: 'PUT',
         body: {
           message: commitMsg,
-          content: Buffer.from(f.content, 'utf8').toString('base64'),
+          content: f.binary ? f.content : Buffer.from(f.content, 'utf8').toString('base64'),
           branch: targetBranch,
           ...(remote.sha ? { sha: remote.sha } : {}),
         },
       }
     );
-    lastCommitSha = res.commit?.sha?.slice(0, 7) || lastCommitSha;
+    lastCommitSha = res.commit?.sha || lastCommitSha;
+  }
+  if (lastCommitSha) {
+    writeGithubMeta(sourcePath, { ...readGithubMeta(sourcePath), headSha: lastCommitSha, branch: targetBranch });
   }
 
   return {
     ok: true,
     repository,
     branch: targetBranch,
-    commit: lastCommitSha || 'aktuell',
+    commit: lastCommitSha ? lastCommitSha.slice(0, 7) : 'aktuell',
   };
+}
+
+const githubHeadCache = new Map();
+
+export async function githubHead(sourcePath) {
+  const repository = configuredRepo(sourcePath);
+  if (!repository || !getSecret('github')) {
+    return { ok: true, connected: false, repository: repository || '', branch: '', sha: '' };
+  }
+  const cached = githubHeadCache.get(repository);
+  if (cached && Date.now() - cached.at < 15000) return cached.value;
+  const info = await githubFetch(`/repos/${repository}`);
+  const branch = info.default_branch || 'main';
+  const commit = await githubFetch(`/repos/${repository}/commits/${encodeURIComponent(branch)}`);
+  const value = { ok: true, connected: true, repository, branch, sha: commit.sha || '' };
+  githubHeadCache.set(repository, { at: Date.now(), value });
+  return value;
+}
+
+export async function pullGitHubBranch(sourcePath) {
+  const head = await githubHead(sourcePath);
+  if (!head.connected) {
+    return { ok: true, connected: false, changed: false, message: 'GitHub ist noch nicht verbunden oder es ist kein Repository gewählt.' };
+  }
+  const meta = readGithubMeta(sourcePath);
+  if (head.sha && meta.headSha === head.sha) {
+    return { ok: true, connected: true, changed: false, ...head };
+  }
+  const files = localFilesForRepo(sourcePath);
+  let changed = false;
+  for (const f of files) {
+    const remote = await getRemoteFileContent(head.repository, f.repoPath, head.branch);
+    if (!remote.exists) continue;
+    if (f.binary) {
+      if (remote.base64 && remote.base64 !== f.content) {
+        fs.writeFileSync(f.localPath, Buffer.from(remote.base64, 'base64'));
+        changed = true;
+      }
+    } else if (remote.content !== f.content) {
+      fs.writeFileSync(f.localPath, remote.content, 'utf8');
+      changed = true;
+    }
+  }
+  const tex = readSourceText(sourcePath);
+  const baseDir = path.dirname(sourcePath);
+  for (const match of tex.matchAll(/\\includepdf(?:\[[^\]]*\])?\{([^{}]+)\}/g)) {
+    const pdfName = path.basename(String(match[1] || '').trim());
+    if (!pdfName || pdfName.includes('..') || !pdfName.toLowerCase().endsWith('.pdf')) continue;
+    const remote = await getRemoteFileContent(head.repository, pdfName, head.branch);
+    if (!remote.exists || !remote.base64) continue;
+    const dest = path.join(baseDir, pdfName);
+    const local = fs.existsSync(dest) ? fs.readFileSync(dest).toString('base64') : '';
+    if (local !== remote.base64) {
+      fs.writeFileSync(dest, Buffer.from(remote.base64, 'base64'));
+      changed = true;
+    }
+  }
+  writeGithubMeta(sourcePath, { ...readGithubMeta(sourcePath), headSha: head.sha, branch: head.branch });
+  githubHeadCache.delete(head.repository);
+  return { ok: true, connected: true, changed, ...head };
 }
 
 export async function listGitHubImages(sourcePath) {
@@ -649,6 +728,20 @@ export function assertSafeCloudPath(input) {
   return parts.join('/');
 }
 
+export function dropboxApiArg(value) {
+  return JSON.stringify(value).replace(/[\u007f-\uffff]/g, (ch) => `\\u${ch.charCodeAt(0).toString(16).padStart(4, '0')}`);
+}
+
+function decodeUrlPath(value) {
+  try { return decodeURIComponent(String(value || '')); } catch { return String(value || ''); }
+}
+
+export function safeCloudFileName(name, fallback) {
+  const base = path.basename(String(name || fallback || 'datei'));
+  const cleaned = base.replace(/\s+/g, '_').replace(/[^A-Za-z0-9._-]+/g, '_').replace(/_+/g, '_').replace(/^[._]+/, '');
+  return cleaned || fallback || 'datei';
+}
+
 export function parseWebDavListing(xml) {
   const chunks = String(xml || '').split(/<(?:[a-z0-9]+:)?response[\s>]/i).slice(1);
   return chunks.map((chunk) => {
@@ -720,11 +813,11 @@ export async function listCloudFiles(provider, folder = '') {
       throw new Error(`Nextcloud-Ordner nicht lesbar (HTTP ${res.status}).`);
     }
     const xml = await res.text();
-    const basePath = new URL(baseUrl.endsWith('/') ? baseUrl : `${baseUrl}/`).pathname.replace(/\/+$/, '');
+    const basePath = decodeUrlPath(new URL(baseUrl.endsWith('/') ? baseUrl : `${baseUrl}/`).pathname).replace(/\/+$/, '');
     const entries = parseWebDavListing(xml).map((row) => {
       let hrefPath = row.href;
       try { hrefPath = new URL(row.href, baseUrl).pathname; } catch { hrefPath = row.href; }
-      const decoded = decodeURIComponent(hrefPath);
+      const decoded = decodeUrlPath(hrefPath);
       const under = decoded.replace(/\/+$/, '');
       if (!under.startsWith(basePath)) return null;
       const child = under.slice(basePath.length).replace(/^\/+/, '');
@@ -744,17 +837,30 @@ export async function listCloudFiles(provider, folder = '') {
 
   if (id === 'dropbox') {
     const remote = rel ? `/${rel}` : '';
-    const res = await withProviderToken('dropbox', (token) => fetch('https://api.dropboxapi.com/2/files/list_folder', {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ path: remote, recursive: false, limit: 80 }),
-    }));
-    if (!res.ok) {
-      const errText = await res.text().catch(() => '');
-      throw new Error(`Dropbox-Ordner nicht lesbar (HTTP ${res.status}): ${errText.slice(0, 140)}`);
+    const rows = [];
+    let cursor = '';
+    let truncated = false;
+    for (let page = 0; page < 8 && rows.length < 400; page += 1) {
+      const res = await withProviderToken('dropbox', (token) => fetch(
+        cursor ? 'https://api.dropboxapi.com/2/files/list_folder/continue' : 'https://api.dropboxapi.com/2/files/list_folder',
+        {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify(cursor ? { cursor } : { path: remote, recursive: false, limit: 200 }),
+        },
+      ));
+      if (!res.ok) {
+        const errText = await res.text().catch(() => '');
+        throw new Error(`Dropbox-Ordner nicht lesbar (HTTP ${res.status}): ${errText.slice(0, 140)}`);
+      }
+      const data = await res.json();
+      rows.push(...(data.entries || []));
+      if (!data.has_more) { truncated = false; break; }
+      cursor = data.cursor || '';
+      truncated = true;
+      if (!cursor) break;
     }
-    const data = await res.json();
-    const entries = (data.entries || []).map((row) => {
+    const entries = rows.map((row) => {
       const folder = row['.tag'] === 'folder';
       const display = String(row.path_display || row.name || '').replace(/^\/+/, '');
       return {
@@ -767,23 +873,31 @@ export async function listCloudFiles(provider, folder = '') {
         kind: cloudDocKind(row.name, folder),
       };
     }).filter((row) => row.folder || row.kind);
-    return { ok: true, provider: id, folder: rel, entries };
+    return { ok: true, provider: id, folder: rel, entries, truncated };
   }
 
   if (id === 'onedrive') {
     const item = rel || 'root';
-    const graphPath = item === 'root'
-      ? 'https://graph.microsoft.com/v1.0/me/drive/root/children?$top=80'
-      : `https://graph.microsoft.com/v1.0/me/drive/items/${encodeURIComponent(item)}/children?$top=80`;
-    const res = await withProviderToken('onedrive', (token) => fetch(graphPath, {
-      headers: { Authorization: `Bearer ${token}` },
-    }));
-    if (!res.ok) {
-      const errText = await res.text().catch(() => '');
-      throw new Error(`OneDrive-Ordner nicht lesbar (HTTP ${res.status}): ${errText.slice(0, 140)}`);
+    let graphPath = item === 'root'
+      ? 'https://graph.microsoft.com/v1.0/me/drive/root/children?$top=200'
+      : `https://graph.microsoft.com/v1.0/me/drive/items/${encodeURIComponent(item)}/children?$top=200`;
+    const rows = [];
+    let truncated = false;
+    for (let page = 0; page < 8 && rows.length < 400; page += 1) {
+      const res = await withProviderToken('onedrive', (token) => fetch(graphPath, {
+        headers: { Authorization: `Bearer ${token}` },
+      }));
+      if (!res.ok) {
+        const errText = await res.text().catch(() => '');
+        throw new Error(`OneDrive-Ordner nicht lesbar (HTTP ${res.status}): ${errText.slice(0, 140)}`);
+      }
+      const data = await res.json();
+      rows.push(...(data.value || []));
+      if (!data['@odata.nextLink']) { truncated = false; break; }
+      graphPath = data['@odata.nextLink'];
+      truncated = true;
     }
-    const data = await res.json();
-    const entries = (data.value || []).map((row) => {
+    const entries = rows.map((row) => {
       const folder = Boolean(row.folder);
       return {
         id: row.id,
@@ -795,7 +909,7 @@ export async function listCloudFiles(provider, folder = '') {
         kind: cloudDocKind(row.name, folder),
       };
     }).filter((row) => row.folder || row.kind);
-    return { ok: true, provider: id, folder: item === 'root' ? '' : item, entries };
+    return { ok: true, provider: id, folder: item === 'root' ? '' : item, entries, truncated };
   }
 
   throw new Error('Dateien holen geht für Nextcloud, Dropbox und OneDrive. Google Drive steht im Bereich darüber.');
@@ -820,7 +934,7 @@ async function downloadCloudBuffer(provider, { filePath = '', fileId = '' } = {}
       method: 'POST',
       headers: {
         Authorization: `Bearer ${token}`,
-        'Dropbox-API-Arg': JSON.stringify({ path: `/${rel}` }),
+        'Dropbox-API-Arg': dropboxApiArg({ path: `/${rel}` }),
       },
     }));
     if (!res.ok) throw new Error(`Dropbox-Download fehlgeschlagen (HTTP ${res.status}).`);
@@ -849,7 +963,8 @@ function filesForImport(name, buffer) {
   const ext = path.extname(name).toLowerCase();
   const base64 = buffer.toString('base64');
   if (ext === '.pdf') {
-    const pdfName = path.basename(name).replace(/[^\w.\-äöüÄÖÜß ]+/g, '_') || 'original.pdf';
+    let pdfName = safeCloudFileName(name, 'original.pdf');
+    if (!pdfName.toLowerCase().endsWith('.pdf')) pdfName += '.pdf';
     const tex = [
       '\\documentclass[a4paper]{article}',
       '\\usepackage{pdfpages}',
@@ -859,6 +974,21 @@ function filesForImport(name, buffer) {
       '',
     ].join('\n');
     return { title: path.basename(name, ext), files: [{ name: 'main.tex', text: tex }, { name: pdfName, base64 }] };
+  }
+  if (ext === '.bib') {
+    let bibName = safeCloudFileName(name, 'references.bib');
+    if (!bibName.toLowerCase().endsWith('.bib')) bibName += '.bib';
+    const tex = [
+      '\\documentclass[a4paper]{article}',
+      '\\usepackage{biblatex}',
+      `\\addbibresource{${bibName}}`,
+      '\\begin{document}',
+      '\\nocite{*}',
+      '\\printbibliography',
+      '\\end{document}',
+      '',
+    ].join('\n');
+    return { title: path.basename(bibName, '.bib'), files: [{ name: 'main.tex', text: tex }, { name: bibName, base64 }] };
   }
   if (ext === '.md' || ext === '.txt') {
     const body = buffer.toString('utf8').replace(/\\/g, '\\textbackslash{}').replace(/([%&#_$])/g, '\\$1');

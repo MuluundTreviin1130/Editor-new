@@ -332,12 +332,13 @@ export function initReviewMode({
     const diffExportBtn = el('button', { type: 'button', class: 'quiet', text: t('review_export_diff', 'Änderungsvergleich'), disabled: !round });
     diffExportBtn.addEventListener('click', () => exportRound('tracked-html'));
 
-    const exitBtn = el('button', { type: 'button', class: 'quiet', text: '← Zurück zum Schreiben' });
+    const exitBtn = el('button', { type: 'button', class: 'primary review-back-btn', text: '← Zurück zum Manuskript' });
     exitBtn.addEventListener('click', () => setReviewModeActive(false));
 
     const topBar = el('div', { class: 'review-studio-bar' },
       el('div', { class: 'review-bar-left' },
-        el('strong', { text: t('review_studio_title', 'Peer-Review & Revision Studio') }),
+        exitBtn,
+        el('strong', { text: t('review_studio_title', 'Peer-Review Studio') }),
         (store.rounds || []).length ? roundSelect : null,
         newRoundBtn,
         freezeBtn
@@ -345,11 +346,37 @@ export function initReviewMode({
       el('div', { class: 'review-bar-right' },
         docxBtn,
         texBtn,
-        diffExportBtn,
-        exitBtn
+        diffExportBtn
       )
     );
-    studioRoot.append(topBar);
+
+    const hasRound = Boolean(round && !showNewRoundForm);
+    const allItems = Array.isArray(round?.items) ? round.items : [];
+    const doneItems = allItems.filter((i) => i.status === 'answered' || i.status === 'verified').length;
+    const currentStep = !hasRound ? 1 : (allItems.length > 0 && doneItems === allItems.length ? 3 : 2);
+    const stepBar = el('div', { class: 'review-stepper', 'aria-label': 'Ablauf im Peer-Review Studio' },
+      el('button', {
+        type: 'button',
+        class: `review-step${currentStep === 1 ? ' is-current' : ' is-done'}`,
+        onclick: () => { showNewRoundForm = true; renderStudio(); },
+      }, el('span', { class: 'review-step-num', text: '1' }), 'Rückmeldungen erfassen'),
+      el('span', { class: 'review-step-arrow', text: '→' }),
+      el('button', {
+        type: 'button',
+        class: `review-step${currentStep === 2 ? ' is-current' : currentStep > 2 ? ' is-done' : ''}`,
+        disabled: !round,
+        onclick: () => { showNewRoundForm = false; renderStudio(); },
+      }, el('span', { class: 'review-step-num', text: '2' }), `Punkte im Text abarbeiten (${doneItems}/${allItems.length})`),
+      el('span', { class: 'review-step-arrow', text: '→' }),
+      el('button', {
+        type: 'button',
+        class: `review-step${currentStep === 3 ? ' is-current' : ''}`,
+        disabled: !round,
+        onclick: () => exportRound('docx'),
+      }, el('span', { class: 'review-step-num', text: '3' }), 'Antwortdokument erstellen (.docx / .tex)')
+    );
+
+    studioRoot.append(topBar, stepBar);
 
     if (!round || showNewRoundForm) {
       studioRoot.append(renderImportCard());

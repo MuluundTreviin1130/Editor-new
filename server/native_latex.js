@@ -1850,13 +1850,22 @@ export function buildTexChildEnv(searchPaths) {
   return env;
 }
 
-function runExec(cmd, args, cwd, env, timeoutMs = 60000) {
+function runExec(cmd, args, cwd, env, timeoutMs = 90000, signal = null) {
   return new Promise((resolve) => {
-    execFile(cmd, args, { cwd, env, timeout: timeoutMs, maxBuffer: 8 * 1024 * 1024 }, (err, stdout, stderr) => {
+    if (signal?.aborted) {
+      return resolve({ ok: false, code: 'ABORT_ERR', killed: true, aborted: true, timedOut: false, stdout: '', stderr: '', output: '' });
+    }
+    const execOpts = { cwd, env, timeout: timeoutMs, maxBuffer: 12 * 1024 * 1024 };
+    if (signal) execOpts.signal = signal;
+    execFile(cmd, args, execOpts, (err, stdout, stderr) => {
+      const aborted = Boolean(signal?.aborted || err?.name === 'AbortError' || err?.code === 'ABORT_ERR');
+      const timedOut = Boolean(!aborted && err?.killed);
       resolve({
         ok: !err,
         code: err?.code ?? 0,
         killed: Boolean(err?.killed),
+        aborted,
+        timedOut,
         stdout: String(stdout || ''),
         stderr: String(stderr || ''),
         output: `${stdout || ''}\n${stderr || ''}`.trim(),
@@ -1907,6 +1916,8 @@ export async function compileNativeTemplatePdf({
   columns,
   journalOption = '',
   skipAdaptation = false,
+  signal = null,
+  onPhase = null,
   _retriedAdapted = false,
   _retriedDocumentMetadata = false,
 }) {
@@ -1915,6 +1926,22 @@ export async function compileNativeTemplatePdf({
   const jobName = path.basename(outPdfPath, path.extname(outPdfPath)) || 'preview';
   const texPath = path.join(buildDir, `${jobName}.tex`);
   const logPath = path.join(buildDir, 'compile.log');
+
+  if (signal?.aborted) {
+    return {
+      ok: false,
+      cancelled: true,
+      engine: '',
+      texPath,
+      logPath,
+      pdfPath: '',
+      errorSummary: 'Kompilierung durch eine neuere Anfrage abgelöst.',
+      log: '',
+      loadedClassPath: '',
+      loadedBstPath: '',
+      journalOption: '',
+    };
+  }
 
   // Always remove any pre-existing PDF at outPdfPath so a failed build can NEVER serve a stale PDF!
   if (fs.existsSync(outPdfPath)) {
@@ -2031,6 +2058,7 @@ export async function compileNativeTemplatePdf({
   }
 
   // Stage isolated build directory with project assets + publisher package files
+  onPhase?.('Vorbereitung');
   stageBuildDirectory(buildDir, sourcePath, assetInfo);
   stageBibliographyCompatibility(buildDir, effectiveTemplateId, assetInfo);
 
@@ -2069,14 +2097,22 @@ export async function compileNativeTemplatePdf({
   const searchPaths = [buildDir, ...importedSearch, ...preferredPackageDirs, ...(assetInfo?.packageDirs || []), path.dirname(sourcePath), ''].join(path.delimiter);
   const env = buildTexChildEnv(searchPaths);
 
-  const engineArgs = [
+  const baseEngineFlags = [
     '-interaction=nonstopmode',
     '-halt-on-error',
     '-file-line-error',
     '-no-shell-escape',
     `-jobname=${jobName}`,
-    `${jobName}.tex`,
   ];
+  const engineArgs = [...baseEngineFlags, `${jobName}.tex`];
+  // Lossless fast zlib compression (level 1 vs 9) cuts Pass 3 PDF emission ~2x without altering a single glyph or metric
+  const hasDocMetadata = /\\DocumentMetadata\s*\{/.test(finalTex);
+  let finalEngineArgs = engineArgs;
+  if (engine === 'pdflatex' && !hasDocMetadata) {
+    finalEngineArgs = [...baseEngineFlags, `\\pdfcompresslevel=1\\input{${jobName}.tex}`];
+  } else if (engine === 'xelatex') {
+    finalEngineArgs = ['-output-driver=xdvipdfmx -z 1', ...engineArgs];
+  }
   // Intermediate passes only need .aux/.toc/.out (skipping throwaway PDF image compression cuts compile time ~3-4x)
   const draftFlag = engine === 'xelatex' ? '-no-pdf' : '-draftmode';
   const draftArgs = [draftFlag, ...engineArgs];
@@ -2084,8 +2120,17 @@ export async function compileNativeTemplatePdf({
   const logs = [];
   let blgText = '';
   const bibliographyWarnings = [];
+  let timedOutStep = '';
+  let cancelledBuild = false;
   function recordBibRun(name,run) {
     logs.push('=== '+name+' (exit='+run.code+') ===\n'+run.output);
+    if (run.aborted) {
+      cancelledBuild = true;
+      return;
+    }
+    if (run.timedOut) {
+      timedOutStep = name;
+    }
     if(!run.ok){
       const detail=run.output.split(/\r?\n/).find(line=>/error|couldn.t|not found|missing|illegal|I found no/i.test(line));
       bibliographyWarnings.push(name+' (Exit '+run.code+')'+(detail?' · '+detail.trim():''));
@@ -2093,10 +2138,14 @@ export async function compileNativeTemplatePdf({
   }
 
   // Pass 1 (fast draft pass to generate .aux/.bcf)
-  const pass1 = await runExec(engine, draftArgs, buildDir, env, 90000);
+  onPhase?.('Pass 1 (Struktur)');
+  const pass1 = await runExec(engine, draftArgs, buildDir, env, 120000, signal);
   logs.push(`=== ${engine} (Pass 1, exit=${pass1.code}) ===\n${pass1.output}`);
+  if (pass1.aborted) cancelledBuild = true;
+  if (pass1.timedOut) timedOutStep = `${engine} Pass 1`;
 
-  let finalOk = pass1.ok;
+  let finalOk = pass1.ok && !cancelledBuild;
+  let bibRan = false;
 
   // Bibliography pass (BibTeX or Biber)
   if (finalOk) {
@@ -2106,17 +2155,21 @@ export async function compileNativeTemplatePdf({
     if (fs.existsSync(bcfPath)) {
       if(!tools.biber) bibliographyWarnings.push('Biber fehlt. Das Literaturverzeichnis ist unvollständig.');
       else {
-      const bibRun = await runExec('biber', [jobName], buildDir, env, 45000);
-      recordBibRun('Biber',bibRun);
+        onPhase?.('Literaturverzeichnis (Biber)');
+        const bibRun = await runExec('biber', [jobName], buildDir, env, 60000, signal);
+        recordBibRun('Biber',bibRun);
+        bibRan = true;
       }
     } else if (/\\bibdata\{/.test(auxContent) && /\\citation\{/.test(auxContent) && tools.bibtex) {
+      onPhase?.('Literaturverzeichnis (BibTeX)');
       // Some classes write spaces after commas in citation lists that BibTeX rejects.
       const bibtexAux = auxContent.replace(/^\\citation\{([^{}\r\n]*)\}/gm, (_line, keys) => {
         return `\\citation{${keys.split(',').map((key) => key.trim()).join(',')}}`;
       });
       if (bibtexAux !== auxContent) fs.writeFileSync(auxPath, bibtexAux, 'utf8');
-      const bibRun = await runExec('bibtex', [jobName], buildDir, env, 45000);
+      const bibRun = await runExec('bibtex', [jobName], buildDir, env, 60000, signal);
       recordBibRun('BibTeX',bibRun);
+      bibRan = true;
       const blgPath = path.join(buildDir, `${jobName}.blg`);
       if (fs.existsSync(blgPath)) blgText = fs.readFileSync(blgPath, 'utf8');
       const bblPath = path.join(buildDir, `${jobName}.bbl`);
@@ -2130,17 +2183,50 @@ export async function compileNativeTemplatePdf({
       bibliographyWarnings.push('BibTeX fehlt. Das Literaturverzeichnis ist unvollständig.');
     }
 
-    // Pass 2 (fast draft pass to resolve bibliography citations & cross-refs in .aux)
-    const pass2 = await runExec(engine, draftArgs, buildDir, env, 90000);
-    logs.push(`=== ${engine} (Pass 2, exit=${pass2.code}) ===\n${pass2.output}`);
-    finalOk = pass2.ok;
+    if (cancelledBuild) {
+      finalOk = false;
+    } else {
+      const p1LogPath = path.join(buildDir, `${jobName}.log`);
+      const p1Log = fs.existsSync(p1LogPath) ? fs.readFileSync(p1LogPath, 'utf8') : pass1.output;
+      const needsPass2 = bibRan || /Rerun|Label\(s\) may have changed|undefined references|undefined citations|Table widths have changed|LastPage|Bookmark/i.test(p1Log);
 
-    // Pass 3 (full final PDF emission with all figures, citations, LastPage, cross-refs)
-    if (finalOk) {
-      const pass3 = await runExec(engine, engineArgs, buildDir, env, 90000);
-      logs.push(`=== ${engine} (Pass 3, exit=${pass3.code}) ===\n${pass3.output}`);
-      finalOk = pass3.ok;
+      // Pass 2 (fast draft pass to resolve bibliography citations & cross-refs in .aux)
+      if (needsPass2) {
+        onPhase?.('Pass 2 (Querverweise)');
+        const pass2 = await runExec(engine, draftArgs, buildDir, env, 120000, signal);
+        logs.push(`=== ${engine} (Pass 2, exit=${pass2.code}) ===\n${pass2.output}`);
+        if (pass2.aborted) cancelledBuild = true;
+        if (pass2.timedOut) timedOutStep = `${engine} Pass 2`;
+        finalOk = pass2.ok && !cancelledBuild;
+      }
+
+      // Pass 3 (full final PDF emission with all figures, citations, LastPage, cross-refs)
+      if (finalOk) {
+        onPhase?.('Pass 3 (PDF-Ausgabe)');
+        const pass3 = await runExec(engine, finalEngineArgs, buildDir, env, 120000, signal);
+        logs.push(`=== ${engine} (Pass 3, exit=${pass3.code}) ===\n${pass3.output}`);
+        if (pass3.aborted) cancelledBuild = true;
+        if (pass3.timedOut) timedOutStep = `${engine} Pass 3`;
+        finalOk = pass3.ok && !cancelledBuild;
+      }
     }
+  }
+
+  if (cancelledBuild || signal?.aborted) {
+    return {
+      ok: false,
+      cancelled: true,
+      engine,
+      texPath,
+      logPath,
+      pdfPath: '',
+      loadedClassPath: '',
+      loadedBstPath: '',
+      journalOption: adaptMeta.journalOption || '',
+      columns: adaptMeta.columns,
+      errorSummary: 'Kompilierung durch eine neuere Anfrage abgelöst.',
+      log: '',
+    };
   }
 
   const texLogPath = path.join(buildDir, `${jobName}.log`);
@@ -2163,6 +2249,23 @@ export async function compileNativeTemplatePdf({
         // ignore
       }
     }
+    if (timedOutStep) {
+      return {
+        ok: false,
+        timedOut: true,
+        engine,
+        texPath,
+        logPath,
+        pdfPath: '',
+        loadedClassPath: parsedDiag.loadedClassPath,
+        loadedBstPath: parsedDiag.loadedBstPath,
+        journalOption: adaptMeta.journalOption || '',
+        columns: adaptMeta.columns,
+        errorSummary: `Kompilier-Timeout (${timedOutStep}): Der native LaTeX-Lauf hat das Zeitlimit überschritten.`,
+        errorLines: parsedDiag.errorLines,
+        log: combinedLog.slice(-60000),
+      };
+    }
     const diagText = `${parsedDiag.errorSummary || ''}\n${combinedLog}`;
     const diagUnwrapped = diagText.replace(/\r?\n/g, '');
     const isTemplateSwitchClash = /Option clash for package|Environment frontmatter undefined|Environment keyword undefined|File `lettersp\.sty' not found|Command \\.+ already defined/i.test(diagUnwrapped);
@@ -2181,6 +2284,8 @@ export async function compileNativeTemplatePdf({
         columns,
         journalOption,
         skipAdaptation: false,
+        signal,
+        onPhase,
         _retriedAdapted: true,
         _retriedDocumentMetadata,
       });
@@ -2199,6 +2304,8 @@ export async function compileNativeTemplatePdf({
         columns,
         journalOption,
         skipAdaptation,
+        signal,
+        onPhase,
         _retriedAdapted,
         _retriedDocumentMetadata: true,
       });

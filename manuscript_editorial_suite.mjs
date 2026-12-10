@@ -7,9 +7,9 @@
 // - Reviewer #2 Multi-Persona Simulator
 // - Journal Word Budget Tracker in #status-bar
 
-const PROFILE_STORAGE_KEY = 'manuscript.active.journal.profile.v1';
-const MANUAL_CHECK_KEY = 'manuscript.guidelines.manual.v1';
-const BUDGET_STORAGE_KEY = 'manuscript.word.budget.v1';
+const PROFILE_STORAGE_KEY = 'manuscript.active.journal.profile.v2';
+const MANUAL_CHECK_KEY = 'manuscript.guidelines.manual.v2';
+const BUDGET_STORAGE_KEY = 'manuscript.word.budget.v2';
 
 export function installEditorialSuite(ctx) {
   const { el, button, get, post, editor, setSource, hint, wordMode, shared, openConnectionsHub } = ctx;
@@ -18,28 +18,34 @@ export function installEditorialSuite(ctx) {
     parent.append(...kids.flat().filter((k) => k != null && k !== false && k !== ''));
     return parent;
   };
+  const projectScopeKey = () => {
+    const docParam = new URLSearchParams(window.location.search).get('doc') || '';
+    const fp = (document.querySelector('#filepath')?.textContent || '').trim();
+    return (docParam || fp || 'default').slice(0, 120);
+  };
+  const scopedKey = (base) => `${base}:${projectScopeKey()}`;
   let catalogCache = null;
-  let activeProfileId = localStorage.getItem(PROFILE_STORAGE_KEY) || 'elsevier-cas';
+  let activeProfileId = localStorage.getItem(scopedKey(PROFILE_STORAGE_KEY)) || '';
 
   function loadManualChecks() {
-    try { return JSON.parse(localStorage.getItem(MANUAL_CHECK_KEY) || '{}'); } catch { return {}; }
+    try { return JSON.parse(localStorage.getItem(scopedKey(MANUAL_CHECK_KEY)) || '{}'); } catch { return {}; }
   }
   function saveManualCheck(profileId, ruleId, val) {
     const map = loadManualChecks();
     if (!map[profileId]) map[profileId] = {};
     map[profileId][ruleId] = Boolean(val);
-    try { localStorage.setItem(MANUAL_CHECK_KEY, JSON.stringify(map)); } catch {}
+    try { localStorage.setItem(scopedKey(MANUAL_CHECK_KEY), JSON.stringify(map)); } catch {}
   }
 
   function loadBudget() {
     try {
-      const saved = JSON.parse(localStorage.getItem(BUDGET_STORAGE_KEY) || 'null');
+      const saved = JSON.parse(localStorage.getItem(scopedKey(BUDGET_STORAGE_KEY)) || 'null');
       if (saved && typeof saved === 'object') return saved;
     } catch {}
     return { totalMax: null, abstractMax: null };
   }
   function saveBudget(b) {
-    try { localStorage.setItem(BUDGET_STORAGE_KEY, JSON.stringify(b)); } catch {}
+    try { localStorage.setItem(scopedKey(BUDGET_STORAGE_KEY), JSON.stringify(b)); } catch {}
     updateStatusChips();
   }
 
@@ -140,7 +146,7 @@ export function installEditorialSuite(ctx) {
   async function applyJournalFullSync(profile, { silent = false } = {}) {
     if (!profile) return;
     activeProfileId = profile.id;
-    try { localStorage.setItem(PROFILE_STORAGE_KEY, profile.id); } catch {}
+    try { localStorage.setItem(scopedKey(PROFILE_STORAGE_KEY), profile.id); } catch {}
     if (profile.wordBudget) {
       saveBudget({
         totalMax: profile.wordBudget.totalMax || null,
@@ -284,6 +290,121 @@ export function installEditorialSuite(ctx) {
         rulesList.append(row);
       }
 
+      // Live verification box for official publisher website (zero hallucination!)
+      let verifiedGuidelineText = '';
+      let verifiedGuidelineUrl = '';
+      const liveBox = el('div', { class: 'ws-gl-live-box' });
+      const liveStatus = el('div', { class: 'muted', text: 'Richtlinien können direkt live von der offiziellen Verlags-Website abgerufen und geprüft werden.' });
+      const aiCheckResults = el('div', { class: 'ws-gl-ai-results' });
+      const manualPasteWrap = el('details', { class: 'ws-gl-manual-paste' },
+        el('summary', { text: 'Oder Richtlinientext / PDF manuell einfügen (falls Verlag automatischen Abruf blockiert)' })
+      );
+      const manualTextArea = el('textarea', {
+        rows: 4,
+        placeholder: 'Offiziellen Richtlinientext von der Verlagsseite hier einfügen …',
+      });
+      const manualUseBtn = button('Eingefügten Text als verifiziert übernehmen', () => {
+        const txt = manualTextArea.value.trim();
+        if (txt.length < 80) {
+          liveStatus.textContent = 'Bitte mindestens einen Absatz der offiziellen Autorenrichtlinien einfügen.';
+          return;
+        }
+        verifiedGuidelineText = txt;
+        verifiedGuidelineUrl = prof.sources?.[0]?.url || 'Manuell hochgeladen';
+        aiAuditBtn.disabled = false;
+        liveStatus.innerHTML = '';
+        liveStatus.append(el('span', { class: 'ws-gl-verified-badge', text: '✓ Manuell verifizierte Richtlinien geladen' }), ` (${txt.length} Zeichen)`);
+      });
+      manualPasteWrap.append(manualTextArea, el('div', { class: 'tools', style: 'margin-top:6px' }, manualUseBtn));
+
+      const aiAuditBtn = button('KI-Abgleich gegen verifizierte Richtlinien', async () => {
+        if (!verifiedGuidelineText) {
+          liveStatus.textContent = 'Bitte zuerst die offizielle Website live abrufen oder den Richtlinientext einfügen.';
+          return;
+        }
+        aiAuditBtn.disabled = true;
+        aiAuditBtn.textContent = 'KI prüft streng nach Richtlinie …';
+        aiCheckResults.replaceChildren(el('p', { class: 'muted', text: 'Manuskript wird streng anhand des abgerufenen Richtlinientexts geprüft …' }));
+        try {
+          const chosenModel = window.manuscriptAiModel?.get?.() || document.getElementById('ai-model')?.value || '';
+          const audit = await post('/api/guidelines/ai-verify-check', {
+            text: editor.value,
+            verifiedText: verifiedGuidelineText,
+            sourceUrl: verifiedGuidelineUrl,
+            journalName: prof.name,
+            model: chosenModel,
+          }, 'guidelines-ai-verify');
+          const rows = (audit.checks || []).map((c) => {
+            const cls = c.status === 'pass' ? 'is-pass' : c.status === 'fail' ? 'is-fail' : 'is-warn';
+            const tag = c.status === 'pass' ? 'Erfüllt ✓' : c.status === 'fail' ? 'Abweichung ✕' : 'Prüfen';
+            return el('div', { class: `ws-gl-rule ${cls}` },
+              el('div', { class: 'ws-gl-rule-main' },
+                el('div', { class: 'ws-gl-rule-head' }, el('strong', { text: c.rule }), el('span', { class: 'ws-gl-badge', text: tag })),
+                c.quote ? el('div', { class: 'muted', text: `Beleg aus Richtlinie: „${c.quote}“` }) : null,
+                el('div', { text: c.finding }),
+                c.action ? el('div', { class: 'muted', text: `Empfehlung: ${c.action}` }) : null
+              )
+            );
+          });
+          aiCheckResults.replaceChildren(
+            el('p', { style: 'margin:6px 0;font-weight:500', text: audit.summary || 'Abgleich abgeschlossen.' }),
+            ...rows
+          );
+        } catch (err) {
+          aiCheckResults.replaceChildren(el('p', { class: 'ws-state-err', text: err.message }));
+        } finally {
+          aiAuditBtn.disabled = false;
+          aiAuditBtn.textContent = 'KI-Abgleich gegen verifizierte Richtlinien';
+        }
+      }, { class: 'primary ws-btn-sm', disabled: true });
+
+      const primaryUrl = prof.sources?.[0]?.url || '';
+      const verifyBtn = button('Offizielle Richtlinien live abrufen', async () => {
+        if (!primaryUrl) {
+          liveStatus.textContent = 'Für dieses Profil ist keine offizielle URL hinterlegt.';
+          return;
+        }
+        verifyBtn.disabled = true;
+        verifyBtn.textContent = 'Rufe Verlags-Website ab …';
+        liveStatus.textContent = `Verbinde mit ${primaryUrl} …`;
+        try {
+          const res = await post('/api/guidelines/verify-live', { url: primaryUrl, journalName: prof.name }, 'guidelines-verify-live');
+          liveStatus.replaceChildren();
+          if (res.verified && res.fullText) {
+            verifiedGuidelineText = res.fullText;
+            verifiedGuidelineUrl = res.finalUrl || res.url;
+            aiAuditBtn.disabled = false;
+            const stamp = new Date(res.fetchedAt).toLocaleString('de-DE');
+            liveStatus.append(
+              el('span', { class: 'ws-gl-verified-badge', text: '✓ Live verifiziert' }),
+              ` · ${res.pageTitle || prof.name} (${res.charCount} Zeichen, Stand ${stamp}) · `,
+              el('a', { href: verifiedGuidelineUrl, target: '_blank', rel: 'noopener noreferrer', text: 'Quelle öffnen ↗' })
+            );
+          } else {
+            verifiedGuidelineText = '';
+            aiAuditBtn.disabled = true;
+            manualPasteWrap.open = true;
+            liveStatus.append(
+              el('span', { class: 'ws-gl-unverified-badge', text: '⚠ Manueller Abruf erforderlich' }),
+              ' ',
+              res.reason || 'Die Verlagsseite konnte nicht automatisch gelesen werden.'
+            );
+          }
+        } catch (err) {
+          liveStatus.textContent = err.message || 'Live-Abruf fehlgeschlagen.';
+        } finally {
+          verifyBtn.disabled = false;
+          verifyBtn.textContent = 'Offizielle Richtlinien live abrufen';
+        }
+      }, { class: 'ws-btn-sm' });
+
+      liveBox.append(
+        el('div', { class: 'tools' }, verifyBtn, aiAuditBtn),
+        liveStatus,
+        manualPasteWrap,
+        aiCheckResults
+      );
+
       detailEl.replaceChildren(
         el('div', { class: 'ws-gl-detail-head' },
           el('div', {},
@@ -300,8 +421,9 @@ export function installEditorialSuite(ctx) {
         ),
         el('p', { class: 'ws-gl-summary', text: prof.summary }),
         syncMeta,
-        el('div', { class: 'ws-gl-block-label', text: 'Offizielle Originalquellen (direkt anklickbar):' }),
+        el('div', { class: 'ws-gl-block-label', text: 'Offizielle Originalquellen & Live-Verifizierung:' }),
         linksWrap,
+        liveBox,
         el('div', { class: 'ws-gl-block-label', text: `4-Stufen-Prüfung (${evalRes.summary.autoPassed}/${evalRes.summary.autoTotal} auto bestanden · ${evalRes.summary.manualPending} manuell · ${evalRes.summary.openCount} offen):` }),
         rulesList
       );
@@ -502,8 +624,72 @@ export function installEditorialSuite(ctx) {
 
     area.addEventListener('input', refreshPreviewAndLabels);
 
+    const siAuditBox = el('div', { class: 'si-audit-box', hidden: true });
+
+    const runSiConsistencyCheck = async () => {
+      siAuditBox.hidden = false;
+      siAuditBox.replaceChildren(el('p', { class: 'muted', text: 'Prüfe SI-Konsistenz gegen das Hauptmanuskript (Duplikate, S-Verweise, Klarheit) …' }));
+      const mainTex = String(editor?.value || '');
+      const siTex = String(area.value || '');
+      const siLabels = extractSiLabelsLocal(siTex);
+      const findings = [];
+      for (const lbl of siLabels) {
+        const refPat = new RegExp(`\\\\(?:eq|auto|page|[cC])?ref\\*?\\{${lbl.id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\}`);
+        if (!refPat.test(mainTex) && !mainTex.includes(lbl.display)) {
+          findings.push({ kind: 'warn', text: `${lbl.display} (${lbl.id}) ist im SI angelegt, wird aber im Hauptmanuskript noch nicht zitiert.` });
+        }
+      }
+      const mainSRefs = [...mainTex.matchAll(/(?:Figure|Fig\.|Table|Tab\.|Section|Eq\.)\s*S(\d+)/gi)].map((m) => m[0]);
+      for (const refTxt of new Set(mainSRefs)) {
+        const num = refTxt.match(/S(\d+)/i)?.[1];
+        if (num && !siLabels.some((l) => l.display.endsWith(`S${num}`))) {
+          findings.push({ kind: 'err', text: `Das Hauptmanuskript verweist auf „${refTxt}“, im SI wurde dafür aber kein passendes Element gefunden.` });
+        }
+      }
+      const mainParas = mainTex.split(/\n\s*\n+/).map((p) => p.replace(/\\[a-zA-Z]+\*?\{[^}]*\}/g, '').replace(/\s+/g, ' ').trim()).filter((p) => p.length > 90);
+      const siParas = siTex.split(/\n\s*\n+/).map((p) => p.replace(/\\[a-zA-Z]+\*?\{[^}]*\}/g, '').replace(/\s+/g, ' ').trim()).filter((p) => p.length > 90);
+      for (const sp of siParas) {
+        if (mainParas.some((mp) => mp.includes(sp.slice(0, 80)) || sp.includes(mp.slice(0, 80)))) {
+          findings.push({ kind: 'warn', text: `Mögliches Text-Duplikat zum Hauptmanuskript entdeckt: „${sp.slice(0, 90)} …“` });
+        }
+      }
+
+      const nodes = [];
+      if (!findings.length) {
+        nodes.push(el('p', { class: 'ws-state-ok', text: 'Lokale SI-Prüfung: Alle S-Verweise sind konsistent und es wurden keine Text-Duplikate zum Hauptmanuskript gefunden.' }));
+      } else {
+        for (const f of findings) {
+          nodes.push(el('div', { class: f.kind === 'err' ? 'ws-state-err' : 'ws-state-warn', style: 'margin:4px 0;font-size:12.5px', text: f.text }));
+        }
+      }
+      if (window.manuscriptAiModel?.hasReady?.()) {
+        try {
+          const aiRes = await post('/authoring/ask', {
+            question: `Prüfe das folgende Supplementary Information Dokument im Kontext des Hauptmanuskripts auf (1) doppelte Inhalte, (2) fehlende oder unklare Querverweise (Fig. S / Tab. S / Eq. S) und (3) Klarheit & Vollständigkeit. Antworte kompakt als Aufzählung auf Deutsch.\n\n=== SUPPLEMENTARY INFORMATION ===\n${siTex.slice(0, 6000)}`,
+            sourceText: mainTex.slice(0, 8000),
+            model: window.manuscriptAiModel?.get?.() || '',
+          }, 'si-ai-check');
+          const txt = String(aiRes?.answer || aiRes?.text || '').trim();
+          if (txt) {
+            nodes.push(el('div', { class: 'ws-qa-card', style: 'margin-top:8px' },
+              el('strong', { text: 'KI-Prüfung (mit Kontext des Hauptmanuskripts)' }),
+              el('p', { style: 'white-space:pre-wrap;margin-top:4px', text: txt })
+            ));
+          }
+        } catch {}
+      }
+      siAuditBox.replaceChildren(
+        el('div', { class: 'ws-snap-diff-head', style: 'margin-bottom:4px' },
+          el('strong', { text: 'SI-Konsistenzprüfung' }),
+          button('Ausblenden', () => { siAuditBox.hidden = true; }, { class: 'quiet ws-btn-sm' })
+        ),
+        ...nodes
+      );
+    };
+
     const head = el('header', { class: 'si-ws-header' },
       el('div', { class: 'si-ws-title-group' },
+        button('← Zurück zum Hauptmanuskript', () => setSiMode(false), { class: 'ws-btn-sm primary' }),
         el('h2', { text: 'Supplementary Information (SI) · supplementary.tex' }),
         journalNote
       ),
@@ -512,8 +698,8 @@ export function installEditorialSuite(ctx) {
         button('+ Fig. S', () => insertSnippet('\\begin{figure}[h]\n\\centering\n% \\includegraphics[width=0.85\\linewidth]{fig_s1.pdf}\n\\caption{Supplementary sensitivity comparison.}\n\\label{fig:s-extra}\n\\end{figure}'), { class: 'ws-btn-sm' }),
         button('+ Tab. S', () => insertSnippet('\\begin{table}[h]\n\\centering\n\\caption{Supplementary dataset parameters.}\n\\label{tab:s-params}\n\\begin{tabular}{ll}\n\\toprule\nParameter & Value \\\\\n\\midrule\nSample size & 120 \\\\\n\\bottomrule\n\\end{tabular}\n\\end{table}'), { class: 'ws-btn-sm' }),
         button('+ Gl. S', () => insertSnippet('\\begin{equation}\n\\label{eq:s-model}\n\\eta_{\\mathrm{sys}} = \\frac{E_{\\mathrm{out}}}{E_{\\mathrm{in}}}\n\\end{equation}'), { class: 'ws-btn-sm' }),
-        button('SI speichern', saveSi, { class: 'primary ws-btn-sm' }),
-        button('← Zurück zum Manuskript', () => setSiMode(false), { class: 'ws-btn-sm quiet' })
+        button('SI prüfen', runSiConsistencyCheck, { class: 'ws-btn-sm', title: 'Prüft Duplikate, S-Verweise und Klarheit im Kontext des Hauptmanuskripts' }),
+        button('SI speichern', saveSi, { class: 'primary ws-btn-sm' })
       )
     );
 
@@ -524,6 +710,7 @@ export function installEditorialSuite(ctx) {
       ),
       el('div', { class: 'si-ws-col si-ws-preview-col' },
         el('div', { class: 'si-col-bar' }, el('strong', { text: 'Live-Vorschau (automatische S1-Nummerierung)' })),
+        siAuditBox,
         previewPane,
         labelsWrap
       )
@@ -532,12 +719,15 @@ export function installEditorialSuite(ctx) {
     siShell.append(head, split);
     main.append(siShell);
 
+    let lastLoadedProject = '';
     siShell._load = async () => {
       try {
+        const curProj = projectScopeKey();
         const data = await get('/api/project/si');
-        if (!siLoaded || !area.value.trim()) {
+        if (!siLoaded || lastLoadedProject !== curProj || !area.value.trim()) {
           area.value = data.text || '';
           siLoaded = true;
+          lastLoadedProject = curProj;
         }
         status.textContent = data.exists
           ? `supplementary.tex geladen (${(data.labels || []).length} Labels).`
@@ -551,6 +741,8 @@ export function installEditorialSuite(ctx) {
               : prof.siMode === 'separate_zip'
                 ? `${prof.name}: SI als separates Supplement-ZIP`
                 : `${prof.name}: SI als separates SI-PDF`;
+        } else {
+          journalNote.textContent = 'S1-Nummerierung aktiv · Neutral';
         }
         refreshPreviewAndLabels();
       } catch (err) {
@@ -564,6 +756,7 @@ export function installEditorialSuite(ctx) {
     const on = Boolean(active);
     const shell = on ? await ensureSiWorkspaceShell() : siShell;
     document.body.classList.toggle('si-mode', on);
+    document.body.classList.toggle('mode-si', on);
     if (shell) shell.hidden = !on;
     const siTab = document.getElementById('switch-to-si');
     const latexTab = document.getElementById('switch-to-latex');
@@ -785,8 +978,8 @@ export function installEditorialSuite(ctx) {
     dlg.append(
       el('div', { class: 'ws-modal-head' },
         el('div', {},
-          el('h2', { text: 'IdeaLens + ProseLens · Dual-Lens KI-Detektor' }),
-          el('p', { class: 'muted', text: 'Trennt faire KI-Sprachglättung (ProseLens) von KI-generierter Ideenstruktur (IdeaLens) – inklusive Diskurs-Gliederung & optionalem LoRA-GPU-Endpunkt.' })
+          el('h2', { text: 'KI-Herkunftsprüfung' }),
+          el('p', { class: 'muted', text: 'Trennt sprachliche Glättung von KI-generierter Argumentationsstruktur — mit Diskurs-Gliederung und absatzgenauer Hervorhebung.' })
         ),
         button('Schließen', () => dlg.close(), { class: 'quiet' })
       ),
@@ -795,7 +988,7 @@ export function installEditorialSuite(ctx) {
         fprSel,
         el('label', { class: 'wfr-inline-chk' }, privacyChk, ' Text nicht speichern'),
         button('Neu analysieren', runScan, { class: 'primary ws-btn-sm' }),
-        button('IdeaLens LoRA-Endpunkt', () => { dlg.close(); openConnectionsHub?.('ai'); }, { class: 'ws-btn-sm' })
+        button('KI-Endpunkt verwalten', () => { dlg.close(); openConnectionsHub?.('ai'); }, { class: 'ws-btn-sm' })
       ),
       body
     );
@@ -1381,116 +1574,113 @@ export function installEditorialSuite(ctx) {
     loadKit();
   }
 
-  // ---- 7. Reviewer #2 Multi-Persona Simulator (Persistent per Project + Reliable Text Jump) ----
-  async function openReviewer2SimulatorModal() {
-    document.getElementById('ws-rev2-modal')?.remove();
-    const dlg = el('dialog', { id: 'ws-rev2-modal', class: 'ws-modal ws-qa-modal' });
-    const activeModelLabel = () => window.manuscriptAiModel?.getLabel?.() || 'Zentrales KI-Modell';
-    const body = el('div', { class: 'ws-qa-body' });
-    const projectKeyStr = (document.querySelector('#filepath')?.textContent || 'default').trim();
-    const storageKey = `manuscript.reviewer2.v1:${projectKeyStr}`;
-    const cleanVal = (v) => String(v || '').replace(/\bnullnull\b/gi, '').replace(/^(?:null|undefined)$/i, '').trim();
+  // ---- 7. Bundled Abgabe- & Export-Hub (generalized for Papers, Theses, Scripts, Books) ----
+  async function openDeliveryExportHub(initialTab = 'export') {
+    document.getElementById('ws-delivery-hub')?.remove();
+    const dlg = el('dialog', { id: 'ws-delivery-hub', class: 'ws-modal ws-qa-modal', tabindex: '-1' });
+    const tabs = [
+      { id: 'export', label: 'Exportieren' },
+      { id: 'guidelines', label: 'Journal-Richtlinien' },
+      { id: 'declaration', label: 'KI-Erklärung' },
+      { id: 'package', label: 'Abgabepaket' },
+      { id: 'cloud', label: 'Cloud & Archivierung' },
+    ];
+    let activeTab = initialTab;
+    const body = el('div', { class: 'ws-qa-body', style: 'min-height:260px' });
+    const tabBar = el('div', { class: 'ws-qa-tabs', role: 'tablist' });
 
-    const renderResult = (res, cachedAt = '') => {
-      body.innerHTML = '';
-      if (cachedAt) {
-        const when = new Date(cachedAt).toLocaleString('de-AT', { dateStyle: 'short', timeStyle: 'short' });
-        body.append(
-          el('p', { class: 'muted', style: 'font-size:12px;margin-bottom:8px', text: `Gespeichertes Gutachten vom ${when}${res.model ? ` · Modell: ${res.model}` : ''} — bleibt beim erneuten Öffnen erhalten.` })
-        );
-      }
-      const aiPerspective = cleanVal(res.aiPerspective);
-      if (aiPerspective) {
-        body.append(
+    const renderTab = () => {
+      tabBar.replaceChildren(...tabs.map((t) =>
+        button(t.label, () => { activeTab = t.id; renderTab(); }, {
+          class: activeTab === t.id ? 'primary ws-btn-sm' : 'quiet ws-btn-sm',
+          role: 'tab',
+          'aria-selected': String(activeTab === t.id),
+        })
+      ));
+      if (activeTab === 'export') {
+        body.replaceChildren(
           el('div', { class: 'ws-qa-card' },
-            el('strong', { text: `KI-Gutachter-Synthese (${res.model || activeModelLabel()})` }),
-            el('p', { style: 'white-space:pre-wrap;margin-top:6px', text: aiPerspective })
-          )
-        );
-      }
-      for (const persona of res.personas || []) {
-        const block = el('div', { class: 'ws-qa-section' },
-          el('div', { class: 'ws-snap-diff-head' },
-            el('h4', { text: cleanVal(persona.persona) }),
-            el('span', { class: persona.verdict === 'Major Revision' ? 'ws-state-warn' : 'ws-state-ok', text: `Tendenz: ${cleanVal(persona.verdict)}` })
-          )
-        );
-        for (const c of persona.comments || []) {
-          const cTitle = cleanVal(c.title);
-          const cDetail = cleanVal(c.detail);
-          const cQuote = cleanVal(c.quote);
-          if (!cTitle && !cDetail) continue;
-          block.append(el('div', { class: 'ws-qa-card' },
-            el('strong', { text: `[${c.severity === 'major' ? 'Major' : 'Minor'}] ${cTitle}` }),
-            cQuote ? el('div', { class: 'ws-qa-excerpt', style: 'margin:6px 0;font-size:12px', text: `„${cQuote}“` }) : '',
-            el('p', { text: cDetail }),
-            el('div', { class: 'tools' },
-              button('Im Text zeigen', () => {
-                dlg.close();
-                const start = Number(c.start) || 0;
-                const end = Number(c.end) || (start + 40);
-                if (typeof window.manuscriptJumpToRange === 'function') {
-                  window.manuscriptJumpToRange(start, end, 'clarity', cQuote || cTitle || '');
-                } else {
-                  jumpToOffset(start, end, 'clarity');
-                }
-              }, { class: 'ws-btn-sm' }),
-              button('Als Aufgabe anlegen', () => {
-                document.dispatchEvent(new CustomEvent('manuscript-add-task', { detail: { title: `[Reviewer #2] ${cTitle}`, note: cDetail } }));
-                hint(`Aufgabe „${cTitle}“ angelegt.`);
-              }, { class: 'primary ws-btn-sm' })
+            el('strong', { text: 'Dokument exportieren (PDF, LaTeX, Word, ZIP)' }),
+            el('p', { class: 'muted', text: 'Erstelle eine saubere Abgabe- oder Druckversion deines aktuellen Dokuments — neutral oder in deiner gewählten Verlagsvorlage.' }),
+            el('div', { class: 'tools', style: 'margin-top:10px;flex-wrap:wrap;gap:8px' },
+              button('Export-Dialog öffnen (PDF / LaTeX / Word / ZIP)', () => { dlg.close(); ctx.openExportFiles?.(); }, { class: 'primary' }),
+              button('Direkt als Word (.docx) herunterladen', () => { dlg.close(); document.getElementById('open-native')?.click(); }),
+              button('Supplementary Information (SI) öffnen', () => { dlg.close(); setSiMode(true); })
             )
-          ));
-        }
-        body.append(block);
-      }
-    };
-
-    const runSimulation = async () => {
-      body.replaceChildren(el('p', { class: 'muted', text: `Simuliere 3 kritische Gutachter-Perspektiven mit „${activeModelLabel()}“ (Methodik, Daten & Statistik, Neuheit & Journal-Fit) …` }));
-      try {
-        const res = await post('/api/review/simulate-reviewer2', {
-          text: editor.value,
-          profileId: activeProfileId,
-          useAi: true,
-          model: window.manuscriptAiModel?.get?.() || '',
-        }, 'reviewer2-sim');
-        const savedAt = new Date().toISOString();
-        try {
-          localStorage.setItem(storageKey, JSON.stringify({ savedAt, result: res }));
-        } catch {}
-        renderResult(res, savedAt);
-      } catch (err) {
-        body.replaceChildren(el('p', { class: 'ws-state-err', text: err.message }));
+          )
+        );
+      } else if (activeTab === 'guidelines') {
+        body.replaceChildren(
+          el('div', { class: 'ws-qa-card' },
+            el('strong', { text: 'Offizielle Journal- & Verlagsrichtlinien (quellenverifiziert)' }),
+            el('p', { class: 'muted', text: 'Wähle ein Journal, rufe die offizielle Verlags-Website live ab und lasse dein Manuskript ausschließlich gegen verifizierte Richtlinien prüfen.' }),
+            el('div', { class: 'tools', style: 'margin-top:10px' },
+              button('Journal-Richtlinien & KI-Abgleich öffnen', () => { dlg.close(); openJournalGuidelinesModal(); }, { class: 'primary' })
+            )
+          )
+        );
+      } else if (activeTab === 'declaration') {
+        body.replaceChildren(
+          el('div', { class: 'ws-qa-card' },
+            el('strong', { text: 'Offizielle KI-Nutzungserklärung (AI Declaration Statement)' }),
+            el('p', { class: 'muted', text: 'Erstelle mit einem Klick eine transparente Erklärung zur KI-Nutzung nach Vorgaben von Elsevier, Springer, IEEE, Nature, Wiley, Hochschulen u. a.' }),
+            el('div', { class: 'tools', style: 'margin-top:10px' },
+              button('KI-Erklärung erstellen & einfügen', () => { dlg.close(); openAiDeclarationModal(); }, { class: 'primary' })
+            )
+          )
+        );
+      } else if (activeTab === 'package') {
+        body.replaceChildren(
+          el('div', { class: 'ws-qa-card' },
+            el('strong', { text: 'Vollständiges Abgabe- & Einreichungspaket' }),
+            el('p', { class: 'muted', text: 'Bündelt Titel, Zusammenfassung, Highlights, Anschreiben/Begleitbrief, Erklärungen, optional SI und fertige Dateien in einem Paket.' }),
+            el('div', { class: 'tools', style: 'margin-top:10px;gap:8px;flex-wrap:wrap' },
+              button('Abgabepaket zusammenstellen', () => { dlg.close(); openSubmissionKitModal(); }, { class: 'primary' }),
+              button('Abschluss-Prüfung in Seitenleiste starten', () => { dlg.close(); window.manuscriptOpenDockedReview?.('manuscript'); })
+            )
+          )
+        );
+      } else if (activeTab === 'cloud') {
+        body.replaceChildren(
+          el('div', { class: 'ws-qa-card' },
+            el('strong', { text: 'Cloud-Synchronisation, GitHub & Zenodo (DOI)' }),
+            el('p', { class: 'muted', text: 'Sichere dein Projekt in Google Drive, OneDrive, Dropbox oder GitHub — oder archiviere eine zitierfähige Version mit DOI auf Zenodo.' }),
+            el('div', { class: 'tools', style: 'margin-top:10px;gap:8px;flex-wrap:wrap' },
+              button('Cloud & Google Drive', () => { dlg.close(); ctx.openCloudDialog?.(); }, { class: 'primary' }),
+              button('Auf GitHub synchronisieren', () => { dlg.close(); document.getElementById('open-github')?.click(); }),
+              button('Auf Zenodo veröffentlichen (DOI)', () => { dlg.close(); ctx.openZenodoDialog?.(); }),
+              button('Obsidian Markdown exportieren', () => { dlg.close(); window.manuscriptExportObsidian?.(); })
+            )
+          )
+        );
       }
     };
 
     dlg.append(
       el('div', { class: 'ws-modal-head' },
         el('div', {},
-          el('h2', { text: 'Reviewer-#2-Simulator (KI-Vorab-Gutachten)' }),
-          el('p', { class: 'muted', text: `Nutzt dein zentral gewähltes KI-Modell (${activeModelLabel()}) – Ergebnisse bleiben pro Projekt gespeichert und lassen sich jederzeit neu analysieren.` })
+          el('h2', { text: 'Abgabe & Export' }),
+          el('p', { class: 'muted', text: 'Alle Werkzeuge für Export, Journal-Richtlinien, KI-Erklärung, Abgabepaket und Cloud-Archivierung an einem Ort.' })
         ),
-        el('div', { class: 'tools' },
-          button('Neu analysieren', runSimulation, { class: 'primary ws-btn-sm' }),
-          button('Schließen', () => dlg.close(), { class: 'quiet' })
-        )
+        button('Schließen', () => dlg.close(), { class: 'quiet' })
       ),
+      tabBar,
       body
     );
     dlg.addEventListener('close', () => dlg.remove());
     document.body.append(dlg);
+    try { window.getSelection?.()?.removeAllRanges?.(); } catch {}
     dlg.showModal();
+    renderTab();
+  }
 
-    let restored = false;
-    try {
-      const cached = JSON.parse(localStorage.getItem(storageKey) || 'null');
-      if (cached?.result && Array.isArray(cached.result.personas) && cached.result.personas.length) {
-        renderResult(cached.result, cached.savedAt || '');
-        restored = true;
-      }
-    } catch {}
-    if (!restored) runSimulation();
+  // ---- 8. Docked Manuscript Review trigger (replaces old modal Reviewer #2 simulator) ----
+  async function openReviewer2SimulatorModal() {
+    if (typeof window.manuscriptOpenDockedReview === 'function') {
+      window.manuscriptOpenDockedReview('manuscript');
+      return;
+    }
+    hint('Manuskript-Prüfung wird in der rechten Seitenleiste geöffnet.');
   }
 
   return {
@@ -1499,6 +1689,7 @@ export function installEditorialSuite(ctx) {
     openAiDeclarationModal,
     openIdeaLensModal,
     openSubmissionKitModal,
+    openDeliveryExportHub,
     openReviewer2SimulatorModal,
     openWordBudgetModal,
     getActiveProfileId: () => activeProfileId,

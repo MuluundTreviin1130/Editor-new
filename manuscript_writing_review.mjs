@@ -152,8 +152,28 @@ export function installWritingReview({editor,toggle,canvas,popup,project=()=>'',
     }
     checkedSource=editor.value;
     const hidden=dismissed();
-    issues=data.issues.filter(issue=>appearance[issue.type] && !hidden.has(signature(checkedSource,issue)) && !isInDictionary(checkedSource,issue) && issue.start>=0 &&
-      issue.end<=checkedSource.length && issue.start<issue.end);
+    const aiConnected=Boolean(window.manuscriptAiModel?.hasReady?.()||window.__manuscriptHasAi);
+    const normalizeCmp=s=>String(s||'').replace(/\s+/g,' ').trim();
+    issues=data.issues
+      .map(issue=>{
+        if(!issue)return null;
+        const orig=checkedSource.slice(issue.start,issue.end);
+        const origNorm=normalizeCmp(orig);
+        const filteredReps=Array.isArray(issue.replacements)
+          ? issue.replacements.filter(r=>{
+              const val=typeof r==='string'?r:String(r?.value||r?.text||'');
+              return val && normalizeCmp(val)!==origNorm;
+            })
+          : [];
+        return {...issue,replacements:filteredReps};
+      })
+      .filter(issue=>{
+        if(!issue||!appearance[issue.type])return false;
+        if((issue.type==='style'||issue.type==='clarity')&&!aiConnected)return false;
+        if((issue.type==='style'||issue.type==='clarity')&&Array.isArray(issue.replacements)&&issue.replacements.length===0&&/ersetzen|umformulieren|statt|besser:/i.test(String(issue.message||'')))return false;
+        return !hidden.has(signature(checkedSource,issue)) && !isInDictionary(checkedSource,issue) && issue.start>=0 &&
+          issue.end<=checkedSource.length && issue.start<issue.end;
+      });
     const totals={spelling:0,grammar:0,style:0,clarity:0,consistency:0};
     let dialectCount=0;
     for(const issue of issues){
@@ -162,10 +182,11 @@ export function installWritingReview({editor,toggle,canvas,popup,project=()=>'',
     }
     if(activeFilter && activeFilter!=='dialect' && !totals[activeFilter])activeFilter='';
     toggle.textContent='Schreibprüfung';
-    toggle.title='Rot: '+totals.spelling+' Rechtschreibung · Blau: '+totals.grammar+
-      ' Grammatik · Ocker: '+totals.style+' Stil · Violett: '+totals.clarity+
-      ' Klarheit · Petrol: '+totals.consistency+' Konsistenz. Markierung anklicken.';
-    const catButtons=Object.entries(appearance).map(([type,scheme])=>{
+    toggle.title=aiConnected
+      ? ('Rot: '+totals.spelling+' Rechtschreibung · Blau: '+totals.grammar+' Grammatik · Ocker: '+totals.style+' Stil · Violett: '+totals.clarity+' Klarheit · Petrol: '+totals.consistency+' Konsistenz. Markierung anklicken.')
+      : ('Rot: '+totals.spelling+' Rechtschreibung · Blau: '+totals.grammar+' Grammatik · Petrol: '+totals.consistency+' Konsistenz (Stil & Klarheit aktivieren sich, sobald ein KI-Modell verbunden ist).');
+    const visibleEntries=Object.entries(appearance).filter(([type])=>aiConnected||(type!=='style'&&type!=='clarity'));
+    const catButtons=visibleEntries.map(([type,scheme])=>{
       const button=document.createElement('button');
       button.type='button';button.dataset.reviewType=type;
       button.style.color=scheme.color;
@@ -190,7 +211,7 @@ export function installWritingReview({editor,toggle,canvas,popup,project=()=>'',
     counters.replaceChildren(...catButtons);
     counters.hidden=false;
     requestRedraw();
-    document.dispatchEvent(new CustomEvent('manuscript-review',{detail:{issues:issues.map(issue=>({...issue})),source:checkedSource,filter:activeFilter}}));
+    document.dispatchEvent(new CustomEvent('manuscript-review',{detail:{issues:issues.map(issue=>({...issue})),source:checkedSource,filter:activeFilter,aiConnected}}));
   }
   function reveal(issue){
     if(!issue)return;

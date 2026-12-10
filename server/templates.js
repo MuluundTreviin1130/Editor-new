@@ -1915,6 +1915,50 @@ export function createProjectFromTemplate(sourcePath, templateId, title = '') {
   };
 }
 
+const activeProjectCompiles = new Map();
+
+export function cancelActiveProjectCompile(sourcePath) {
+  const key = projectKey(sourcePath);
+  const prev = activeProjectCompiles.get(key);
+  if (!prev) return;
+  activeProjectCompiles.delete(key);
+  try {
+    prev.controller.abort();
+  } catch {
+    // ignore
+  }
+  const prevEntry = templatePreviewState.get(prev.token);
+  if (prevEntry && prevEntry.status === 'pending') {
+    prevEntry.status = 'cancelled';
+    prevEntry.ok = false;
+    prevEntry.finishedAt = Date.now();
+    prevEntry.errorSummary = 'Kompilierung durch eine neuere Anfrage abgelöst.';
+  }
+}
+
+export function registerActiveProjectCompile(sourcePath, token) {
+  cancelActiveProjectCompile(sourcePath);
+  const key = projectKey(sourcePath);
+  const controller = new AbortController();
+  activeProjectCompiles.set(key, { token, controller });
+  return controller;
+}
+
+export function clearActiveProjectCompile(sourcePath, token) {
+  const key = projectKey(sourcePath);
+  const cur = activeProjectCompiles.get(key);
+  if (cur && cur.token === token) {
+    activeProjectCompiles.delete(key);
+  }
+}
+
+export function updateTemplatePreviewPhase(token, phase) {
+  const entry = templatePreviewState.get(String(token || ''));
+  if (!entry || entry.status !== 'pending') return null;
+  entry.phase = String(phase || '');
+  return entry;
+}
+
 export function createTemplatePreview(sourcePath, text, templateId, columnsOverride, journalOption = '') {
   const tpl = findTemplateById(sourcePath, templateId) || listTemplates(sourcePath).templates[0] || { id: 'current', label: 'Aktuelle Vorlage', columns: 1, current: true };
   const cols = Number(columnsOverride) === 2
@@ -1928,6 +1972,7 @@ export function createTemplatePreview(sourcePath, text, templateId, columnsOverr
   const entry = {
     token,
     status: 'pending',
+    phase: 'Vorbereitung',
     template: tpl.id,
     templateObj: tpl,
     title: tpl.label,
@@ -1944,6 +1989,8 @@ export function createTemplatePreview(sourcePath, text, templateId, columnsOverr
     logPath: '',
     log: '',
     errorSummary: '',
+    message: '',
+    revision: '',
     missingFiles: [],
     startedAt: Date.now(),
     finishedAt: 0,
@@ -1968,8 +2015,17 @@ export function createTemplatePreview(sourcePath, text, templateId, columnsOverr
 export function updateTemplatePreviewResult(token, result = {}) {
   const entry = templatePreviewState.get(String(token || ''));
   if (!entry) return null;
+  if (result.cancelled || entry.status === 'cancelled') {
+    entry.ok = false;
+    entry.status = 'cancelled';
+    entry.finishedAt = Date.now();
+    entry.errorSummary = result.errorSummary || 'Kompilierung durch eine neuere Anfrage abgelöst.';
+    entry.pdfPath = '';
+    return entry;
+  }
   entry.ok = Boolean(result.ok);
   entry.status = entry.ok ? 'ready' : 'error';
+  entry.phase = entry.ok ? 'Fertig' : 'Fehler';
   entry.finishedAt = Date.now();
   entry.engine = result.engine || entry.engine;
   entry.loadedClassPath = result.loadedClassPath || '';
@@ -1979,6 +2035,8 @@ export function updateTemplatePreviewResult(token, result = {}) {
   entry.logPath = result.logPath || '';
   entry.log = result.log || '';
   entry.errorSummary = result.errorSummary || result.message || '';
+  entry.message = result.message || entry.errorSummary || '';
+  if (result.revision) entry.revision = String(result.revision);
   entry.missingFiles = Array.isArray(result.missingFiles) ? result.missingFiles : [];
   if (result.journalOption) entry.journalOption = result.journalOption;
   if (result.columns) entry.columns = result.columns;
@@ -1992,5 +2050,6 @@ export function getTemplatePreview(token) {
   if (!token) return null;
   return templatePreviewState.get(String(token)) || null;
 }
+
 
 

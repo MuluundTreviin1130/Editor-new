@@ -1,143 +1,593 @@
 import { projectStore, workDialog, escapeProse } from './planning.mjs';
-const ns='http://www.w3.org/2000/svg';
-export function svgNode(name,attrs={},text=''){
-  const node=document.createElementNS(ns,name);
-  for(const [key,value] of Object.entries(attrs))node.setAttribute(key,value);
-  if(text)node.textContent=text;
+
+const ns = 'http://www.w3.org/2000/svg';
+
+export function svgNode(name, attrs = {}, text = '') {
+  const node = document.createElementNS(ns, name);
+  for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, value);
+  if (text) node.textContent = text;
   return node;
 }
-export function chart(width,height,title){
-  const node=svgNode('svg',{xmlns:ns,width,height,viewBox:'0 0 '+width+' '+height,role:'img','aria-label':title,style:'background:white;max-width:100%;height:auto;font-family:Arial,sans-serif'});
-  node.append(svgNode('title',{},title),svgNode('rect',{width,height,fill:'white'}));
+
+export function chart(width, height, title) {
+  const node = svgNode('svg', {
+    xmlns: ns,
+    width,
+    height,
+    viewBox: '0 0 ' + width + ' ' + height,
+    role: 'img',
+    'aria-label': title,
+    style: 'background:white;max-width:100%;height:auto;font-family:Arial,sans-serif',
+  });
+  node.append(svgNode('title', {}, title), svgNode('rect', { width, height, fill: 'white' }));
   return node;
 }
-export function download(blob,name){
-  const url=URL.createObjectURL(blob),a=document.createElement('a');
-  a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);
+
+export function download(blob, name) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
 }
-export function csv(rows){
-  const quote=v=>'"'+String(v??'').replace(/"/g,'""')+'"';
-  return new Blob(['\uFEFF',rows.map(row=>row.map(quote).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'});
+
+export function csv(rows) {
+  const quote = (v) => '"' + String(v ?? '').replace(/"/g, '""') + '"';
+  return new Blob(['\uFEFF', rows.map((row) => row.map(quote).join(',')).join('\r\n')], {
+    type: 'text/csv;charset=utf-8',
+  });
 }
-export async function exportChart(svg,format,name,physicalWidth){
-  const clone=svg.cloneNode(true);clone.removeAttribute('style');clone.setAttribute('font-family','Arial, sans-serif');
-  const xml=new XMLSerializer().serializeToString(clone),blob=new Blob([xml],{type:'image/svg+xml;charset=utf-8'});
-  if(format==='svg'){download(blob,name+'.svg');return;}
-  const width=Number(svg.getAttribute('width')),height=Number(svg.getAttribute('height'));
-  const url=URL.createObjectURL(blob),img=new Image();
-  try{img.src=url;await img.decode();}finally{URL.revokeObjectURL(url);}
-  const canvas=document.createElement('canvas');canvas.width=width*3;canvas.height=height*3;
-  canvas.getContext('2d').drawImage(img,0,0,canvas.width,canvas.height);
-  if(format==='data')return canvas.toDataURL('image/png');
-  const png=await new Promise((ok,fail)=>canvas.toBlob(b=>b?ok(b):fail(Error('PNG konnte nicht erstellt werden.')),'image/png'));
-  if(format==='png'){download(png,name+'.png');return;}
-  const res=await fetch('/graphics/pdf?width='+encodeURIComponent(physicalWidth||180),{method:'POST',headers:{'Content-Type':'image/png','X-Editor-Action':'export-graphic'},body:png});
-  if(!res.ok)throw Error('PDF-Export fehlgeschlagen.');
-  download(await res.blob(),name+'.pdf');
-}
-const layouts={Forschungsbeitrag:['Forschungsfrage','Methode','Hauptergebnis'],Studienablauf:['Rekrutierung','Erhebung','Auswertung'],Versuchsaufbau:['Eingang','Experiment','Messung'],Systemgrenze:['Umgebung','System','Ergebnis']};
-function template(kind){
-  return {title:kind,width:180,legend:'',nodes:layouts[kind].map((label,i)=>({id:crypto.randomUUID(),label,detail:'',anchor:'',group:'',image:'',x:22+i*248,y:60})),edges:[[0,1],[1,2]]};
-}
-function lines(text,max){
-  const out=[];let line='';
-  for(const word of String(text).split(/\s+/)){
-    if(line && (line+' '+word).length>max){out.push(line);line='';}
-    line+=(line?' ':'')+word;
+
+export async function exportChart(svg, format, name, physicalWidth) {
+  const clone = svg.cloneNode(true);
+  clone.removeAttribute('style');
+  clone.setAttribute('font-family', 'Arial, sans-serif');
+  const xml = new XMLSerializer().serializeToString(clone);
+  const blob = new Blob([xml], { type: 'image/svg+xml;charset=utf-8' });
+  if (format === 'svg') {
+    download(blob, name + '.svg');
+    return;
   }
-  if(line)out.push(line);return out;
+  const width = Number(svg.getAttribute('width')) || 1280;
+  const height = Number(svg.getAttribute('height')) || 720;
+  const url = URL.createObjectURL(blob);
+  const img = new Image();
+  try {
+    img.src = url;
+    await img.decode();
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.min(3840, width * 2);
+  canvas.height = Math.min(2160, height * 2);
+  canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+  if (format === 'data') return canvas.toDataURL('image/png');
+  const png = await new Promise((ok, fail) =>
+    canvas.toBlob((b) => (b ? ok(b) : fail(Error('PNG konnte nicht erstellt werden.'))), 'image/png')
+  );
+  if (format === 'png') {
+    download(png, name + '.png');
+    return;
+  }
+  const res = await fetch('/graphics/pdf?width=' + encodeURIComponent(physicalWidth || 180), {
+    method: 'POST',
+    headers: { 'Content-Type': 'image/png', 'X-Editor-Action': 'export-graphic' },
+    body: png,
+  });
+  if (!res.ok) throw Error('PDF-Export fehlgeschlagen.');
+  download(await res.blob(), name + '.pdf');
 }
-export function installGraphics({el,button,projectId,editor,setSource,post}){
-  return async function openGraphic(){
-    const {body,status,action}=workDialog(el,button,'Graphical Abstract und Schema');
-    try{
-      const store=await projectStore(projectId,'graphics');let model=store.value||template('Forschungsbeitrag'),index=0;
-      const stage=el('div',{class:'graphic-stage'}),controls=el('div',{class:'work-grid'}),fields=el('div',{class:'work-grid'}),links=el('div',{class:'tools'});
-      const label=(title,input)=>el('label',{class:'work-field'},title,input);
-      const kind=el('select',{'aria-label':'Layoutvorlage'},...Object.keys(layouts).map(x=>new Option(x)));
-      const width=el('input',{type:'number',min:50,max:220,value:model.width||180});
-      const desc=el('textarea',{rows:3,'aria-label':'Beschreibung',placeholder:'Ein Schritt pro Zeile'});
-      const select=el('select',{'aria-label':'Element auswählen'});let graphic;
-      function draw(){
-        graphic=chart(760,Math.max(300,...model.nodes.map(n=>n.y+185)),model.title);
-        const defs=svgNode('defs');const arrow=svgNode('marker',{id:'arrowhead',viewBox:'0 0 10 10',refX:9,refY:5,markerWidth:6,markerHeight:6,orient:'auto-start-reverse'});
-        arrow.append(svgNode('path',{d:'M0 0L10 5L0 10Z',fill:'#456b67'}));defs.append(arrow);graphic.append(defs);
-        graphic.append(svgNode('text',{x:18,y:28,'font-size':21,fill:'#183936'},model.title));
-        for(const [from,to] of model.edges){
-          const a=model.nodes[from],b=model.nodes[to];if(!a||!b)continue;
-          const right=a.x<=b.x;
-          graphic.append(svgNode('line',{x1:a.x+(right?213:0),y1:a.y+53,x2:b.x+(right?-2:215),y2:b.y+53,stroke:'#456b67','stroke-width':2,'marker-end':'url(#arrowhead)'}));
+
+async function svgStringToPngDataUrl(svgText, width = 1920, height = 1080) {
+  const blob = new Blob([svgText], { type: 'image/svg+xml;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const img = new Image();
+  try {
+    img.src = url;
+    await img.decode();
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, width, height);
+  ctx.drawImage(img, 0, 0, width, height);
+  return canvas.toDataURL('image/png');
+}
+
+function dataUrlToBlob(dataUrl) {
+  const [header, b64] = String(dataUrl || '').split(',');
+  const mime = /data:([^;]+)/.exec(header || '')?.[1] || 'image/png';
+  const bin = atob(b64 || '');
+  const arr = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+  return new Blob([arr], { type: mime });
+}
+
+function extractTitleFromSource(src = '') {
+  const m = /\\title(?:\[[^\]]*\])?\{([\s\S]*?)\}/.exec(src);
+  if (!m) return 'Graphical Abstract';
+  return m[1].replace(/\\[a-zA-Z]+\*?\{([^{}]*)\}/g, '$1').replace(/[{}]/g, '').replace(/\s+/g, ' ').trim() || 'Graphical Abstract';
+}
+
+const STYLE_PRESETS = [
+  { id: 'process', title: 'Prozessfluss', sub: 'Links → Rechts in 3–4 klaren Schritten' },
+  { id: 'architecture', title: 'Systemarchitektur', sub: 'Eingang · Kernmodell · Kennzahlen' },
+  { id: 'comparison', title: 'Vorher–Nachher', sub: 'Referenz vs. neuer Ansatz & Gewinn' },
+  { id: 'study', title: 'Studie & Labor', sub: 'Design · Methode · Kernaussage' },
+];
+
+export function installGraphics({ el, button, projectId, editor, setSource, post }) {
+  return async function openGraphic() {
+    const { body, status, action } = workDialog(el, button, 'Graphical Abstract Studio');
+    try {
+      const store = await projectStore(projectId, 'graphics_studio_v2');
+      const saved = store.value || {};
+      let activeTab = 'ai';
+      let selectedStyle = saved.style || 'process';
+      let figureMode = saved.figureMode || 'integrate';
+      let selectedFigures = new Set(Array.isArray(saved.selectedFigures) ? saved.selectedFigures.slice(0, 2) : []);
+      let currentImageDataUrl = saved.imageDataUrl || '';
+      let currentSvg = saved.svg || '';
+      let currentChecklist = saved.checklist || '';
+
+      const tabsBar = el('div', { class: 'ga-tabs', role: 'tablist' });
+      const aiPanel = el('div', { class: 'ga-panel' });
+      const handoffPanel = el('div', { class: 'ga-panel', hidden: true });
+      const uploadPanel = el('div', { class: 'ga-panel', hidden: true });
+
+      const tabDefs = [
+        ['ai', 'KI-Generator'],
+        ['handoff', 'BioRender, Inkscape & PowerPoint'],
+        ['upload', 'Eigene Grafik hochladen'],
+      ];
+      const tabButtons = {};
+      function setTab(id) {
+        activeTab = id;
+        for (const [k, btn] of Object.entries(tabButtons)) {
+          btn.classList.toggle('is-active', k === id);
+          btn.setAttribute('aria-selected', String(k === id));
         }
-        model.nodes.forEach((n,i)=>{
-          const g=svgNode('g',{transform:'translate('+n.x+' '+n.y+')',cursor:'move'});
-          g.append(svgNode('rect',{width:212,height:116,rx:9,fill:'#eff5f3',stroke:'#50796f'}));
-          if(n.group)g.append(svgNode('text',{x:9,y:14,'font-size':10,fill:'#43685d'},n.group));
-          lines(n.label,25).slice(0,2).forEach((l,j)=>g.append(svgNode('text',{x:10,y:32+j*16,'font-size':15,'font-weight':600,fill:'#182c29'},l)));
-          if(n.image)g.append(svgNode('image',{href:n.image,x:10,y:54,width:70,height:50,preserveAspectRatio:'xMidYMid meet'}));
-          lines(n.detail,n.image?19:31).slice(0,3).forEach((l,j)=>g.append(svgNode('text',{x:n.image?85:10,y:65+j*14,'font-size':12,fill:'#203b36'},l)));
-          if(n.anchor)g.append(svgNode('title',{},n.anchor));
-          g.onpointerdown=e=>{
-            const root=graphic;const point=ev=>new DOMPoint(ev.clientX,ev.clientY).matrixTransform(root.getScreenCTM().inverse());
-            const start=point(e),x=n.x,y=n.y;index=i;select.value=String(i);editFields();
-            root.setPointerCapture(e.pointerId);
-            root.onpointermove=ev=>{const p=point(ev);n.x=Math.min(546,Math.max(0,x+p.x-start.x));n.y=Math.min(1800,Math.max(38,y+p.y-start.y));g.setAttribute('transform','translate('+n.x+' '+n.y+')');};
-            root.onpointerup=root.onpointercancel=()=>{root.onpointermove=null;root.onpointerup=root.onpointercancel=null;draw();};
-          };graphic.append(g);
-        });
-        if(model.legend)graphic.append(svgNode('text',{x:18,y:Number(graphic.getAttribute('height'))-16,'font-size':13,fill:'#243c39'},model.legend));
-        stage.replaceChildren(graphic);stage.style.width=model.width+'mm';stage.style.maxWidth='100%';
+        aiPanel.hidden = id !== 'ai';
+        handoffPanel.hidden = id !== 'handoff';
+        uploadPanel.hidden = id !== 'upload';
+        if (id === 'handoff' && !currentChecklist) {
+          loadBriefing().catch(() => {});
+        }
       }
-      function control(text,key,multi=false){
-        const node=model.nodes[index],input=el(multi?'textarea':'input',{'aria-label':text});input.value=node[key]||'';
-        input.oninput=()=>{node[key]=input.value;if(key==='label')select.options[index].text=input.value;draw();};
-        return label(text,input);
+      for (const [id, labelText] of tabDefs) {
+        const b = button(labelText, () => setTab(id));
+        b.className = 'ga-tab-btn' + (id === activeTab ? ' is-active' : '');
+        b.setAttribute('role', 'tab');
+        tabButtons[id] = b;
+        tabsBar.append(b);
       }
-      function editFields(){
-        const n=model.nodes[index],file=el('input',{type:'file',accept:'image/png,image/jpeg','aria-label':'Eigene Abbildung'});
-        file.onchange=async()=>{const f=file.files[0];if(!f)return;if(f.size>2e6){status.textContent='Bitte ein Bild unter 2 MB auswählen.';return;}
-          try{const bitmap=await createImageBitmap(f),c=document.createElement('canvas');const ratio=Math.min(1,800/Math.max(bitmap.width,bitmap.height));c.width=Math.round(bitmap.width*ratio);c.height=Math.round(bitmap.height*ratio);c.getContext('2d').drawImage(bitmap,0,0,c.width,c.height);bitmap.close();n.image=c.toDataURL();draw();}catch(e){status.textContent=e.message;}};
-        fields.replaceChildren(control('Beschriftung','label'),control('Inhalt','detail',true),control('Gruppe','group'),control('Fundstelle oder Zitierschlüssel','anchor'),label('Eigene Abbildung',file));
-      }
-      function refresh(){
-        index=Math.min(index,model.nodes.length-1);select.replaceChildren(...model.nodes.map((n,i)=>new Option(n.label,i)));select.value=String(index);editFields();draw();
-        const from=el('select',{'aria-label':'Pfeil von'}),to=el('select',{'aria-label':'Pfeil nach'});
-        for(const c of [from,to])model.nodes.forEach((n,i)=>c.add(new Option(n.label,i)));
-        to.selectedIndex=Math.min(1,to.options.length-1);
-        links.replaceChildren(from,to,button('Pfeil setzen',()=>{const a=from.selectedIndex,b=to.selectedIndex;if(a!==b&&!model.edges.some(([x,y])=>a===x&&b===y))model.edges.push([a,b]);draw();}),button('Pfeil entfernen',()=>{model.edges=model.edges.filter(([x,y])=>x!==from.selectedIndex||y!==to.selectedIndex);draw();}));
-      }
-      select.onchange=()=>{index=select.selectedIndex;editFields();};
-      const title=el('input',{value:model.title}),legend=el('input',{value:model.legend});
-      title.oninput=()=>{model.title=title.value;draw();};legend.oninput=()=>{model.legend=legend.value;draw();};
-      width.onchange=()=>{model.width=Math.min(220,Math.max(50,Number(width.value)||180));width.value=model.width;draw();};
-      function layoutFrom(labels){
-        if(!labels.length)return;
-        model.nodes=labels.slice(0,18).map((text,i)=>({id:crypto.randomUUID(),label:text,detail:'',anchor:'',group:'',image:'',x:22+(i%3)*248,y:60+Math.floor(i/3)*153}));
-        model.edges=model.nodes.slice(1).map((_,i)=>[i,i+1]);index=0;refresh();
-      }
-      const evidence=el('div',{class:'work-grid'});
-      const paras=editor.value.slice(Math.max(0,editor.value.indexOf('\\begin{document}')+16)).split(/\n\s*\n|(?=\\(?:sub)?section\*?\{)/).map(p=>p.trim()).filter(p=>p.length>30);
-      const roles=['Forschungsfrage','Methode','Hauptergebnis'];
-      const sourceFields=roles.map(role=>{
-        const select=el('select',{'aria-label':role+' im Manuskript wählen'},new Option('Manuskriptstelle auswählen',''),...paras.map((p,i)=>new Option(p.replace(/\s+/g,' ').slice(0,110),i)));
-        evidence.append(label(role,select));return select;
+
+      // ---- Shared inputs ----
+      const titleInput = el('input', {
+        type: 'text',
+        value: saved.title || extractTitleFromSource(editor.value),
+        placeholder: 'Titel / Kernaussage des Graphical Abstracts',
       });
-      evidence.append(action('Aus gewählten Fundstellen zeichnen',()=>{
-        if(sourceFields.some(f=>f.value===''))throw Error('Für jede Aussage eine Manuskriptstelle auswählen.');
-        layoutFrom(roles);sourceFields.forEach((f,i)=>{const quote=paras[Number(f.value)];model.nodes[i].anchor=quote;
-          model.nodes[i].detail=quote.replace(/\\(?:sub)?section\*?\{[^}]*\}/g,'').trim().split(/(?<=[.!?])\s/)[0];});refresh();
-      }));
-      controls.append(label('Titel',title),label('Legende',legend),label('Zielbreite in mm',width));
-      body.append(controls,el('details',{},el('summary',{text:'Entwurf aus Vorlage oder Beschreibung'}),kind,button('Vorlage laden',()=>{model=template(kind.value);title.value=model.title;legend.value='';width.value=model.width;index=0;refresh();}),desc,button('Schritte zeichnen',()=>layoutFrom(desc.value.split('\n').map(s=>s.trim()).filter(Boolean)))),el('details',{},el('summary',{text:'Aus Manuskriptstellen erstellen'}),evidence),
-        stage,select,fields,el('div',{class:'tools'},button('Element hinzufügen',()=>{if(model.nodes.length>=18)return;model.nodes.push({id:crypto.randomUUID(),label:'Neues Element',detail:'',x:22+(model.nodes.length%3)*248,y:60+Math.floor(model.nodes.length/3)*153});index=model.nodes.length-1;refresh();}),button('Element entfernen',()=>{if(model.nodes.length<2)return;model.nodes.splice(index,1);model.edges=model.edges.filter(e=>!e.includes(index)).map(e=>e.map(n=>n>index?n-1:n));refresh();})),
-        links,el('div',{class:'tools'},action('Entwurf speichern',async()=>{await store.save(model);status.textContent='Grafik im Projekt gespeichert.';},{class:'primary'}),...['svg','pdf','png'].map(fmt=>action(fmt.toUpperCase(),()=>exportChart(graphic,fmt,'manuskript-grafik',model.width))),
-          action('Ins Manuskript einfügen',async()=>{const src=editor.value,pos=src.lastIndexOf('\\end{document}');if(pos<0)throw Error('Dokumentende fehlt.');
-            const file=await post('/project/figure'+location.search,{data:await exportChart(graphic,'data')});
-            if(src!==editor.value)throw Error('Der Text hat sich geändert. Bitte erneut einfügen.');
-            const block='\n\\begin{figure}[htbp]\n\\centering\n\\includegraphics[width=\\linewidth]{'+file.figure+'}\n\\caption{'+escapeProse(model.title)+'}\n\\label{fig:graphic-'+crypto.randomUUID().slice(0,8)+'}\n\\end{figure}\n';
-            let next=src.slice(0,pos)+block+src.slice(pos);
-            if(!/\\(?:usepackage|RequirePackage)(?:\[[^\]]*\])?\{[^}]*graphicx/.test(src))next=next.replace('\\begin{document}','\\usepackage{graphicx}\n\\begin{document}');
-            await setSource(next,next.indexOf(block)+block.length);status.textContent='Abbildung eingefügt.';})));
-      refresh();
-    }catch(e){status.textContent=e.message;}
+      const keyPointsInput = el('textarea', {
+        rows: 3,
+        placeholder:
+          'Optional: 3 kurze Schritte (eine Zeile pro Panel), z. B.\nAusgangslage: Bisherige Verfahren verlieren 28 % Abwärme\nMethode: Gekoppelte Prozessoptimierung mit Speicher\nErgebnis: +19 % Gesamtwirkungsgrad bei −14 % Emissionen',
+      });
+      keyPointsInput.value = saved.keyPoints || '';
+
+      // Style preset grid
+      const styleGrid = el('div', { class: 'ga-style-grid' });
+      const styleCards = [];
+      for (const preset of STYLE_PRESETS) {
+        const card = el(
+          'button',
+          {
+            type: 'button',
+            class: 'ga-style-card' + (preset.id === selectedStyle ? ' is-active' : ''),
+          },
+          el('strong', { text: preset.title }),
+          el('span', { text: preset.sub })
+        );
+        card.onclick = () => {
+          selectedStyle = preset.id;
+          styleCards.forEach((c) => c.classList.toggle('is-active', c === card));
+        };
+        styleCards.push(card);
+        styleGrid.append(card);
+      }
+
+      // Existing manuscript figure picker (optional include / restyle)
+      const figSection = el('div', { class: 'ga-fig-picker' });
+      const figModeSelect = el(
+        'select',
+        { 'aria-label': 'Verwendung der Manuskript-Grafiken' },
+        new Option('Gewählte Grafiken einbeziehen', 'integrate'),
+        new Option('Design der gewählten Grafik sanft vereinheitlichen', 'restyle')
+      );
+      figModeSelect.value = figureMode;
+      figModeSelect.onchange = () => {
+        figureMode = figModeSelect.value;
+      };
+      const figGallery = el('div', { class: 'ga-fig-gallery' }, el('span', { class: 'muted', text: 'Projekt-Abbildungen werden geladen …' }));
+      figSection.append(
+        el(
+          'div',
+          { class: 'ga-fig-head' },
+          el('strong', { text: 'Vorhandene Manuskript-Grafiken einbeziehen (optional, max. 2)' }),
+          figModeSelect
+        ),
+        figGallery
+      );
+
+      fetch('/project/figures' + location.search)
+        .then((r) => r.json())
+        .then((payload) => {
+          const items = (Array.isArray(payload) ? payload : payload.images || []).filter((f) =>
+            /\.(?:png|jpe?g|webp)$/i.test(f.name || '')
+          );
+          if (!items.length) {
+            figGallery.replaceChildren(
+              el('span', {
+                class: 'muted',
+                text: 'In diesem Projekt liegen noch keine Raster-Abbildungen (PNG/JPG) vor — die KI gestaltet das Graphical Abstract komplett neu.',
+              })
+            );
+            return;
+          }
+          figGallery.replaceChildren(
+            ...items.slice(0, 12).map((item) => {
+              const btn = el(
+                'button',
+                {
+                  type: 'button',
+                  class: 'ga-fig-thumb' + (selectedFigures.has(item.name) ? ' is-selected' : ''),
+                  title: item.caption || item.name,
+                },
+                el('img', {
+                  src: '/project/image?name=' + encodeURIComponent(item.name) + (location.search ? '&' + location.search.slice(1) : ''),
+                  alt: item.name,
+                }),
+                el('span', { text: item.name })
+              );
+              btn.onclick = () => {
+                if (selectedFigures.has(item.name)) {
+                  selectedFigures.delete(item.name);
+                  btn.classList.remove('is-selected');
+                } else {
+                  if (selectedFigures.size >= 2) {
+                    const first = [...selectedFigures][0];
+                    selectedFigures.delete(first);
+                    figGallery.querySelectorAll('.ga-fig-thumb').forEach((n) => {
+                      if (n.querySelector('span')?.textContent === first) n.classList.remove('is-selected');
+                    });
+                  }
+                  selectedFigures.add(item.name);
+                  btn.classList.add('is-selected');
+                }
+              };
+              return btn;
+            })
+          );
+        })
+        .catch(() => {
+          figGallery.replaceChildren(el('span', { class: 'muted', text: 'Projekt-Abbildungen konnten nicht geladen werden.' }));
+        });
+
+      // Stage preview
+      const previewWrap = el('div', { class: 'ga-preview-stage' });
+      const refineInput = el('input', {
+        type: 'text',
+        placeholder: 'Feinschliff anfordern (z. B. „Pfeile deutlicher, weniger Text, wärmere Akzentfarbe“)',
+      });
+      const refineRow = el('div', { class: 'ga-refine-row', hidden: true });
+      const exportRow = el('div', { class: 'tools ga-export-row', hidden: true });
+
+      function renderPreview() {
+        previewWrap.replaceChildren();
+        if (currentImageDataUrl) {
+          const img = el('img', {
+            src: currentImageDataUrl,
+            alt: titleInput.value || 'Graphical Abstract Vorschau',
+            class: 'ga-preview-img',
+          });
+          previewWrap.append(img);
+          refineRow.hidden = false;
+          exportRow.hidden = false;
+        } else if (currentSvg) {
+          const holder = el('div', { class: 'ga-preview-svg' });
+          holder.innerHTML = currentSvg;
+          previewWrap.append(holder);
+          refineRow.hidden = false;
+          exportRow.hidden = false;
+        } else {
+          previewWrap.append(
+            el(
+              'div',
+              { class: 'ga-preview-empty' },
+              el('strong', { text: 'Wissenschaftliches Graphical Abstract (16:9)' }),
+              el('p', {
+                text: 'Wähle einen Stil und klicke auf „Graphical Abstract generieren“. Die KI folgt automatisch Journal-Regeln (weißer Hintergrund, klare Leserichtung links → rechts, hohe Lesbarkeit).',
+              })
+            )
+          );
+          refineRow.hidden = true;
+          exportRow.hidden = true;
+        }
+      }
+
+      async function getCurrentPngDataUrl() {
+        if (currentImageDataUrl && currentImageDataUrl.startsWith('data:image/')) return currentImageDataUrl;
+        if (currentSvg) return await svgStringToPngDataUrl(currentSvg, 1920, 1080);
+        throw Error('Bitte zuerst ein Graphical Abstract erzeugen oder hochladen.');
+      }
+
+      async function insertIntoManuscript() {
+        const src = editor.value;
+        const pos = src.lastIndexOf('\\end{document}');
+        if (pos < 0) throw Error('Dokumentende (\\end{document}) fehlt.');
+        const dataUrl = await getCurrentPngDataUrl();
+        const file = await post('/project/figure' + location.search, { data: dataUrl });
+        if (src !== editor.value) throw Error('Der Text hat sich geändert. Bitte erneut einfügen.');
+        const caption = escapeProse(titleInput.value.trim() || 'Graphical Abstract');
+        const block =
+          '\n\\begin{figure}[htbp]\n\\centering\n\\includegraphics[width=\\linewidth]{' +
+          file.figure +
+          '}\n\\caption{' +
+          caption +
+          '}\n\\label{fig:graphical-abstract-' +
+          crypto.randomUUID().slice(0, 6) +
+          '}\n\\end{figure}\n';
+        let next = src.slice(0, pos) + block + src.slice(pos);
+        if (!/\\(?:usepackage|RequirePackage)(?:\[[^\]]*\])?\{[^}]*graphicx/.test(src)) {
+          next = next.replace('\\begin{document}', '\\usepackage{graphicx}\n\\begin{document}');
+        }
+        await setSource(next, next.indexOf(block) + block.length);
+        status.textContent = 'Graphical Abstract als Abbildung im Manuskript eingefügt.';
+      }
+
+      async function runGenerate(refinement = '') {
+        status.textContent = refinement
+          ? 'Überarbeite Graphical Abstract nach deinen Angaben …'
+          : 'Erzeuge wissenschaftliches Graphical Abstract …';
+        const data = await post('/api/graphics/generate-abstract' + location.search, {
+          style: selectedStyle,
+          title: titleInput.value.trim(),
+          keyPoints: keyPointsInput.value.trim(),
+          manuscriptText: editor.value.slice(0, 24000),
+          referenceFigures: [...selectedFigures],
+          figureMode,
+          refinement,
+        });
+        currentImageDataUrl = data.imageDataUrl || '';
+        currentSvg = data.svg || '';
+        currentChecklist = data.checklist || '';
+        updateHandoffView();
+        renderPreview();
+        await store
+          .save({
+            style: selectedStyle,
+            figureMode,
+            selectedFigures: [...selectedFigures],
+            title: titleInput.value.trim(),
+            keyPoints: keyPointsInput.value.trim(),
+            imageDataUrl: currentImageDataUrl.length < 1_800_000 ? currentImageDataUrl : '',
+            svg: currentSvg,
+            checklist: currentChecklist,
+          })
+          .catch(() => {});
+        if (data.mode === 'ai-image') {
+          status.textContent =
+            'Graphical Abstract per KI erzeugt' +
+            (data.usedFigures?.length ? ` (inkl. ${data.usedFigures.join(', ')})` : '') +
+            '.';
+        } else {
+          status.textContent = data.notice || 'Wissenschaftliche 16:9-Vektorgrafik erstellt.';
+        }
+      }
+
+      const generateBtn = action('Graphical Abstract generieren', () => runGenerate(''), { class: 'primary' });
+      const refineBtn = action('Nach Wunsch überarbeiten', async () => {
+        const note = refineInput.value.trim();
+        if (!note) throw Error('Bitte kurz beschreiben, was angepasst werden soll.');
+        await runGenerate(note);
+        refineInput.value = '';
+      });
+      refineRow.append(refineInput, refineBtn);
+
+      exportRow.append(
+        action('Ins Manuskript einfügen', insertIntoManuscript, { class: 'primary' }),
+        action('PNG (16:9) laden', async () => {
+          const dataUrl = await getCurrentPngDataUrl();
+          download(dataUrlToBlob(dataUrl), 'graphical-abstract.png');
+          status.textContent = 'PNG heruntergeladen.';
+        }),
+        action('PDF laden', async () => {
+          const dataUrl = await getCurrentPngDataUrl();
+          const pngBlob = dataUrlToBlob(dataUrl);
+          const res = await fetch('/graphics/pdf?width=180', {
+            method: 'POST',
+            headers: { 'Content-Type': 'image/png', 'X-Editor-Action': 'export-graphic' },
+            body: pngBlob,
+          });
+          if (!res.ok) throw Error('PDF-Export fehlgeschlagen.');
+          download(await res.blob(), 'graphical-abstract.pdf');
+          status.textContent = 'PDF heruntergeladen.';
+        }),
+        action('Editierbare SVG laden', async () => {
+          if (!currentSvg) await loadBriefing();
+          download(new Blob([currentSvg], { type: 'image/svg+xml;charset=utf-8' }), 'graphical-abstract-vorlage.svg');
+          status.textContent = 'SVG-Vorlage für Inkscape / PowerPoint geladen.';
+        })
+      );
+
+      aiPanel.append(
+        el('div', { class: 'work-grid' }, el('label', { class: 'work-field' }, 'Titel / Kernbotschaft', titleInput)),
+        el('div', { class: 'ga-label-head', text: 'Wissenschaftlicher Stil (Best-Practice-Regeln aktiv)' }),
+        styleGrid,
+        el('label', { class: 'work-field' }, 'Wichtigste Stationen / Punkte (optional, wird sonst automatisch aus dem Manuskript gelesen)', keyPointsInput),
+        figSection,
+        el('div', { class: 'tools' }, generateBtn),
+        previewWrap,
+        refineRow,
+        exportRow
+      );
+
+      // ---- Tab 2: BioRender, Inkscape & PowerPoint Handoff ----
+      const briefBox = el('textarea', {
+        rows: 10,
+        readonly: true,
+        class: 'ga-brief-box',
+        placeholder: 'Strukturiertes Layout- & Icon-Briefing wird aus deinem Manuskript erstellt …',
+      });
+      function updateHandoffView() {
+        briefBox.value = currentChecklist || '';
+      }
+      async function loadBriefing() {
+        status.textContent = 'Erstelle strukturiertes Grafik-Briefing aus dem Manuskript …';
+        const data = await post('/api/graphics/biorender-brief' + location.search, {
+          style: selectedStyle,
+          title: titleInput.value.trim(),
+          keyPoints: keyPointsInput.value.trim(),
+          manuscriptText: editor.value.slice(0, 24000),
+          referenceFigures: [...selectedFigures],
+        });
+        currentSvg = data.svg || currentSvg;
+        currentChecklist = data.checklist || '';
+        updateHandoffView();
+        status.textContent = 'Briefing und 16:9-Vorlage aktualisiert.';
+      }
+
+      const handoffCards = el(
+        'div',
+        { class: 'ga-handoff-grid' },
+        el(
+          'div',
+          { class: 'ga-handoff-card' },
+          el('strong', { text: 'BioRender' }),
+          el('p', { text: 'Ideal für biomedizinische, chemische und verfahrenstechnische Grafiken mit geprüften Fach-Icons.' }),
+          el(
+            'div',
+            { class: 'tools' },
+            action('Briefing kopieren', async () => {
+              if (!currentChecklist) await loadBriefing();
+              await navigator.clipboard.writeText(currentChecklist);
+              status.textContent = 'BioRender-Briefing in die Zwischenablage kopiert.';
+            }),
+            el('a', {
+              href: 'https://app.biorender.com/',
+              target: '_blank',
+              rel: 'noopener noreferrer',
+              class: 'button primary',
+              text: 'BioRender öffnen ↗',
+            })
+          )
+        ),
+        el(
+          'div',
+          { class: 'ga-handoff-card' },
+          el('strong', { text: 'Inkscape (Vektorgrafik)' }),
+          el('p', { text: 'Lade eine sauber gruppierte 16:9-SVG-Vorlage mit deinem Titel, 3 Panels und Pfeilen zur freien Bearbeitung.' }),
+          el(
+            'div',
+            { class: 'tools' },
+            action('Editierbare SVG-Vorlage laden', async () => {
+              if (!currentSvg) await loadBriefing();
+              download(new Blob([currentSvg], { type: 'image/svg+xml;charset=utf-8' }), '4writing-graphical-abstract.svg');
+              status.textContent = 'SVG-Vorlage für Inkscape heruntergeladen.';
+            })
+          )
+        ),
+        el(
+          'div',
+          { class: 'ga-handoff-card' },
+          el('strong', { text: 'PowerPoint / Keynote (16:9)' }),
+          el('p', { text: 'Exportiert eine hochauflösende 1920×1080-Foliengrafik (PNG) oder SVG direkt zum Einfügen in PowerPoint.' }),
+          el(
+            'div',
+            { class: 'tools' },
+            action('16:9 Folien-PNG laden', async () => {
+              if (!currentSvg && !currentImageDataUrl) await loadBriefing();
+              const dataUrl = await getCurrentPngDataUrl();
+              download(dataUrlToBlob(dataUrl), '4writing-graphical-abstract-16x9.png');
+              status.textContent = '16:9 PowerPoint-PNG heruntergeladen.';
+            })
+          )
+        )
+      );
+
+      handoffPanel.append(
+        handoffCards,
+        el(
+          'div',
+          { class: 'ga-fig-head', style: 'margin-top:12px' },
+          el('strong', { text: 'Strukturiertes Layout- & Icon-Briefing aus deinem Manuskript' }),
+          action('Aus Manuskript aktualisieren', loadBriefing)
+        ),
+        briefBox
+      );
+
+      // ---- Tab 3: Direct Upload ----
+      const uploadInput = el('input', {
+        type: 'file',
+        accept: 'image/png,image/jpeg,image/webp,image/svg+xml',
+        'aria-label': 'Fertiges Graphical Abstract hochladen',
+      });
+      const uploadPreview = el('div', { class: 'ga-preview-stage' });
+      let uploadedDataUrl = '';
+      uploadInput.onchange = async () => {
+        const f = uploadInput.files?.[0];
+        if (!f) return;
+        if (f.size > 14_000_000) {
+          status.textContent = 'Bitte eine Datei unter 14 MB wählen.';
+          return;
+        }
+        const reader = new FileReader();
+        reader.onload = async () => {
+          const raw = String(reader.result || '');
+          if (f.type === 'image/svg+xml') {
+            const txt = await f.text();
+            uploadedDataUrl = await svgStringToPngDataUrl(txt, 1920, 1080);
+          } else {
+            uploadedDataUrl = raw;
+          }
+          uploadPreview.replaceChildren(el('img', { src: uploadedDataUrl, alt: f.name, class: 'ga-preview-img' }));
+          status.textContent = `Grafik „${f.name}“ geladen — bereit zum Einfügen.`;
+        };
+        reader.readAsDataURL(f);
+      };
+      uploadPanel.append(
+        el('p', {
+          class: 'muted',
+          text: 'Hast du dein Graphical Abstract bereits in BioRender, Inkscape oder PowerPoint erstellt? Lade es hier als PNG, JPEG, WebP oder SVG hoch und füge es direkt ins Manuskript ein.',
+        }),
+        el('label', { class: 'work-field' }, 'Grafik-Datei auswählen', uploadInput),
+        uploadPreview,
+        el(
+          'div',
+          { class: 'tools' },
+          action(
+            'Hochgeladene Grafik ins Manuskript einfügen',
+            async () => {
+              if (!uploadedDataUrl) throw Error('Bitte zuerst eine Grafik-Datei auswählen.');
+              currentImageDataUrl = uploadedDataUrl;
+              await insertIntoManuscript();
+            },
+            { class: 'primary' }
+          )
+        )
+      );
+
+      body.append(tabsBar, aiPanel, handoffPanel, uploadPanel);
+      updateHandoffView();
+      renderPreview();
+    } catch (e) {
+      status.textContent = e.message;
+    }
   };
 }

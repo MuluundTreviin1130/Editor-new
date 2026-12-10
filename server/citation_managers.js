@@ -631,3 +631,156 @@ export async function findMatchingCitations({ sentence = '', sourcePath = '', in
     hasDirectMatch: best.length > 0,
   };
 }
+
+export async function listCitationCollections() {
+  const zoteroUser = String(getSecret('zotero_user') || '').trim();
+  const zoteroKey = String(getSecret('zotero_key') || '').trim();
+  const mendeleyToken = String(getSecret('mendeley_token') || '').trim();
+  const collections = [];
+
+  if (zoteroUser && zoteroKey) {
+    try {
+      const res = await fetch(`https://api.zotero.org/users/${encodeURIComponent(zoteroUser)}/collections?limit=100`, {
+        headers: { 'Zotero-API-Key': zoteroKey, 'Zotero-API-Version': '3' },
+      });
+      if (res.ok) {
+        const list = await res.json().catch(() => []);
+        collections.push({ manager: 'zotero', id: '', name: 'Zotero · Hauptbibliothek' });
+        for (const c of Array.isArray(list) ? list : []) {
+          const id = String(c?.key || c?.data?.key || '').trim();
+          const name = String(c?.data?.name || '').trim();
+          if (id && name) collections.push({ manager: 'zotero', id, name: `Zotero · ${name}` });
+        }
+      }
+    } catch {
+      collections.push({ manager: 'zotero', id: '', name: 'Zotero · Hauptbibliothek' });
+    }
+  }
+
+  if (mendeleyToken) {
+    try {
+      const res = await fetch('https://api.mendeley.com/folders?limit=100', {
+        headers: { Authorization: `Bearer ${mendeleyToken}`, Accept: 'application/vnd.mendeley-folder.1+json' },
+      });
+      if (res.ok) {
+        const list = await res.json().catch(() => []);
+        collections.push({ manager: 'mendeley', id: '', name: 'Mendeley · Alle Dokumente' });
+        for (const f of Array.isArray(list) ? list : []) {
+          const id = String(f?.id || '').trim();
+          const name = String(f?.name || '').trim();
+          if (id && name) collections.push({ manager: 'mendeley', id, name: `Mendeley · ${name}` });
+        }
+      }
+    } catch {
+      collections.push({ manager: 'mendeley', id: '', name: 'Mendeley · Alle Dokumente' });
+    }
+  }
+
+  return {
+    ok: true,
+    zoteroConnected: Boolean(zoteroUser && zoteroKey),
+    mendeleyConnected: Boolean(mendeleyToken),
+    collections,
+  };
+}
+
+export async function saveCitationToFolder({ manager = 'zotero', folderId = '', item = {} } = {}) {
+  const title = String(item?.title || '').trim();
+  if (!title) throw new Error('Titel der Quelle fehlt.');
+  const authors = String(item?.authors || '')
+    .split(/,|;|\band\b/i)
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  if (manager === 'zotero') {
+    const userId = String(getSecret('zotero_user') || '').trim();
+    const apiKey = String(getSecret('zotero_key') || '').trim();
+    if (!userId || !apiKey) {
+      throw new Error('Zotero ist noch nicht verbunden. Bitte unter „Verbindungen“ anmelden.');
+    }
+    const creators = authors.map((full) => {
+      const parts = full.split(/\s+/);
+      if (parts.length >= 2) {
+        return { creatorType: 'author', firstName: parts.slice(0, -1).join(' '), lastName: parts[parts.length - 1] };
+      }
+      return { creatorType: 'author', name: full };
+    });
+    const payload = [
+      {
+        itemType: 'journalArticle',
+        title,
+        creators,
+        date: String(item.year || ''),
+        publicationTitle: String(item.journal || ''),
+        DOI: String(item.doi || ''),
+        url: String(item.url || ''),
+        abstractNote: String(item.abstract || '').slice(0, 2000),
+        collections: folderId ? [String(folderId)] : [],
+      },
+    ];
+    const res = await fetch(`https://api.zotero.org/users/${encodeURIComponent(userId)}/items`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Zotero-API-Key': apiKey,
+        'Zotero-API-Version': '3',
+      },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const msg = await res.text().catch(() => '');
+      throw new Error(`Zotero-Speicherung fehlgeschlagen (HTTP ${res.status}): ${msg.slice(0, 160)}`);
+    }
+    return { ok: true, manager: 'zotero', folderId, message: 'Quelle in Zotero gespeichert.' };
+  }
+
+  if (manager === 'mendeley') {
+    const token = String(getSecret('mendeley_token') || '').trim();
+    if (!token) {
+      throw new Error('Mendeley ist noch nicht verbunden. Bitte unter „Verbindungen“ anmelden.');
+    }
+    const mAuthors = authors.map((full) => {
+      const parts = full.split(/\s+/);
+      return parts.length >= 2
+        ? { first_name: parts.slice(0, -1).join(' '), last_name: parts[parts.length - 1] }
+        : { last_name: full };
+    });
+    const docBody = {
+      title,
+      type: 'journal',
+      authors: mAuthors,
+      year: Number(item.year) || undefined,
+      source: String(item.journal || '') || undefined,
+      identifiers: item.doi ? { doi: String(item.doi) } : undefined,
+      websites: item.url ? [String(item.url)] : undefined,
+      abstract: String(item.abstract || '').slice(0, 2000) || undefined,
+    };
+    const createRes = await fetch('https://api.mendeley.com/documents', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/vnd.mendeley-document.1+json',
+        Accept: 'application/vnd.mendeley-document.1+json',
+      },
+      body: JSON.stringify(docBody),
+    });
+    if (!createRes.ok) {
+      throw new Error(`Mendeley-Speicherung fehlgeschlagen (HTTP ${createRes.status}).`);
+    }
+    const created = await createRes.json().catch(() => ({}));
+    if (folderId && created?.id) {
+      await fetch(`https://api.mendeley.com/folders/${encodeURIComponent(folderId)}/documents`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/vnd.mendeley-document.1+json',
+        },
+        body: JSON.stringify({ id: created.id }),
+      }).catch(() => {});
+    }
+    return { ok: true, manager: 'mendeley', folderId, documentId: created?.id || '', message: 'Quelle in Mendeley gespeichert.' };
+  }
+
+  throw new Error('Unbekannter Literaturverwalter. Unterstützt werden Zotero und Mendeley.');
+}
+

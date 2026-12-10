@@ -463,29 +463,26 @@ export function installShell(ctx){
     take('[data-word-insert="contents"]'),take('#abbr-open'),take('#note-selection'));
   document.body.append(fileActionBridge);
 
-  // Clean "Datei ▾" dropdown menu in the top-left header (replaces bulky Datei ribbon tab)
+  // Clean "Datei ▾" dropdown menu in the top-left header (includes SI, Abgabe & Export Hub, and Download)
   const fileMenuBtn=ribbonDropdown('Datei',[
     {heading:'Dokument'},
-    {label:'Öffnen (LaTeX)',action:()=>$('[data-file="open"]')?.click()},
-    {label:'Word-Datei öffnen (.docx)',action:()=>$('[data-file="word-open"]')?.click()},
-    {label:'Neu (LaTeX)',action:()=>$('[data-file="new"]')?.click()},
-    {label:'Neues Word-Dokument',action:()=>$('[data-file="word-new"]')?.click()},
+    {label:'Neues Projekt (Assistent)',sub:'Zweck, Name & optional Datei hochladen',action:()=>dialogs.openOrCreateProject('new')},
+    {label:'Öffnen / Hochladen (.tex, .docx, .pdf)',action:()=>dialogs.openOrCreateProject('open')},
     {label:'Speichern',shortcut:'Strg+S',action:()=>$('#save-source')?.click()},
     {label:'Speichern unter …',action:()=>$('[data-file="save-as"]')?.click()},
+    {label:'Projektprofil & Meilensteine',action:()=>planning.openProfile()},
     {label:'Schließen',action:()=>$('[data-file="close"]')?.click()},
     {sep:true},
-    {heading:'Einreichen & Export'},
-    {label:'Einreichungs-Check',sub:'Journalspezifische Prüfung & Gutachten',action:()=>window.manuscriptWorkspace?.openPreFlightModal?.()},
-    {label:'Einreichungspaket',sub:'Cover Letter, Erklärungen, Highlights & ZIP',action:()=>window.manuscriptEditorial?.openSubmissionKitModal?.()},
-    {label:'Exportieren (PDF, LaTeX, Word, ZIP)',action:()=>dialogs.exportFiles()},
+    {heading:'Anhang, Abgabe & Export'},
+    {label:'Supplementary Information (SI)',sub:'Eigener SI-Arbeitsbereich mit S1-Nummerierung & Konsistenzcheck',action:()=>window.manuscriptSetSiMode?.(true)},
+    {label:'Abgabe & Export …',sub:'Export, Journal-Richtlinien, KI-Erklärung, Abgabepaket & Cloud',action:()=>window.manuscriptEditorial?.openDeliveryExportHub?.('export')},
+    {label:'Direkt exportieren (PDF, LaTeX, Word, ZIP)',action:()=>dialogs.exportFiles()},
     {label:'Als Word (.docx) laden',action:()=>$('#open-native')?.click()},
     {sep:true},
-    {heading:'Cloud & Veröffentlichung'},
-    {label:'Google Drive',action:()=>dialogs.cloud('gdrive')},
-    {label:'Cloud-Abgleich',action:()=>dialogs.cloud()},
-    {label:'GitHub verbinden',action:()=>$('#github-connect')?.click()},
-    {label:'Auf GitHub veröffentlichen',action:()=>$('#open-github')?.click()},
-    {label:'Auf Zenodo veröffentlichen (DOI)',action:()=>openZenodoPushModal()},
+    {heading:'Apps & Cloud'},
+    {label:'Download (Desktop & Mobile)',sub:'Installationspaket für macOS, Windows, Linux, iOS & Android',action:()=>window.manuscriptOpenDownloadDialog?.()},
+    {label:'Cloud & OAuth-Verbindungen',sub:'Google Drive, OneDrive, Dropbox, GitHub, Notion, Zotero …',action:()=>openConnectionsHub('cloud')},
+    {label:'Obsidian Markdown exportieren',action:()=>window.manuscriptExportObsidian?.()},
     {sep:true},
     {heading:'Verlauf'},
     {label:'Snapshots (Zeitreise)',sub:'Stände vergleichen & wiederherstellen',action:()=>window.manuscriptWorkspace?.openSnapshotsModal?.()},
@@ -496,7 +493,7 @@ export function installShell(ctx){
     class:'file-menu-trigger',
     menuClass:'file-dropdown-menu',
     html:'<span>Datei</span><svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4.5l3 3 3-3"/></svg>',
-    title:'Datei, Export, Einreichung, Cloud & Verlauf',
+    title:'Datei, SI, Abgabe & Export, Download, Cloud & Verlauf',
     ariaLabel:'Dateimenü öffnen',
   });
 
@@ -534,11 +531,101 @@ export function installShell(ctx){
     {id:'dictation-btn',pressed:false,label:'Diktat',class:'word-clip-btn'});
   dictationBtn.setAttribute('data-i18n','btn_dictation');
 
-  // 5 calm, logical, zero-clutter ribbon tabs
+  // Inline Word-style Formatvorlagen gallery (permanently visible under "Schreiben")
+  const blockStyleSelect=take('#word-block-style');
+  const styleManagerBtn=take('#word-paragraph-styles','Verwalten');
+  if(blockStyleSelect)blockStyleSelect.hidden=true;
+  const STYLE_PRESETS=[
+    {id:'prose',label:'Fließtext',sample:'Aa',cls:'ws-sg-prose'},
+    {id:'section',label:'Überschrift 1',sample:'H1',cls:'ws-sg-h1'},
+    {id:'subsection',label:'Überschrift 2',sample:'H2',cls:'ws-sg-h2'},
+    {id:'subsubsection',label:'Überschrift 3',sample:'H3',cls:'ws-sg-h3'},
+    {id:'quote',label:'Zitat',sample:'„“',cls:'ws-sg-quote'},
+    {id:'paragraph',label:'Untertitel',sample:'Aa',cls:'ws-sg-sub'},
+  ];
+  const styleGalleryBtns=new Map();
+  const applyInlineStylePreset=(styleId)=>{
+    if(styleId==='quote'){
+      if(wordMode()&&shared.setParagraphIndent){shared.setParagraphIndent(1);}
+      else if(editor){
+        const s=editor.selectionStart??0,e=editor.selectionEnd??s;
+        const sel=editor.value.slice(s,e)||'Zitattext';
+        const wrapped=`\\begin{quote}\n${sel}\n\\end{quote}`;
+        setSource(editor.value.slice(0,s)+wrapped+editor.value.slice(e),s+wrapped.length);
+      }
+      updateActiveStyleHighlight('quote');
+      return;
+    }
+    if(blockStyleSelect){
+      blockStyleSelect.value=styleId;
+      blockStyleSelect.dispatchEvent(new Event('change',{bubbles:true}));
+    }else if(editor&&styleId!=='prose'){
+      const s=editor.selectionStart??0,e=editor.selectionEnd??s;
+      const sel=editor.value.slice(s,e)||'Überschrift';
+      const cmd=`\\${styleId}{${sel}}`;
+      setSource(editor.value.slice(0,s)+cmd+editor.value.slice(e),s+cmd.length);
+    }
+    updateActiveStyleHighlight(styleId);
+  };
+  const updateActiveStyleHighlight=(activeId)=>{
+    const key=String(activeId||'prose').toLowerCase();
+    for(const [id,btn] of styleGalleryBtns.entries()){
+      const isAct=id===key;
+      btn.classList.toggle('is-active',isAct);
+      btn.setAttribute('aria-pressed',String(isAct));
+    }
+  };
+  const detectCurrentStyleFromCursor=()=>{
+    if(blockStyleSelect&&blockStyleSelect.value){
+      updateActiveStyleHighlight(blockStyleSelect.value);
+      return;
+    }
+    const pos=editor?.selectionStart??0;
+    const src=editor?.value||'';
+    const lineStart=src.lastIndexOf('\n',Math.max(0,pos-1))+1;
+    const lineEnd=src.indexOf('\n',pos);
+    const line=src.slice(lineStart,lineEnd<0?src.length:lineEnd).trim();
+    if(/^\\(?:chapter|section)\*?\{/.test(line))updateActiveStyleHighlight('section');
+    else if(/^\\subsection\*?\{/.test(line))updateActiveStyleHighlight('subsection');
+    else if(/^\\subsubsection\*?\{/.test(line))updateActiveStyleHighlight('subsubsection');
+    else if(/^\\paragraph\*?\{/.test(line))updateActiveStyleHighlight('paragraph');
+    else if(/\\begin\{quote\}/.test(src.slice(Math.max(0,pos-160),pos+10)))updateActiveStyleHighlight('quote');
+    else updateActiveStyleHighlight('prose');
+  };
+  const styleGalleryStrip=el('div',{class:'ws-style-gallery',role:'group','aria-label':'Formatvorlagen'},
+    ...STYLE_PRESETS.map(p=>{
+      const b=el('button',{
+        type:'button',
+        class:'ws-style-tile '+p.cls,
+        'aria-pressed':'false',
+        title:`Formatvorlage „${p.label}“ anwenden`,
+      },el('span',{class:'ws-sg-sample',text:p.sample}),el('span',{class:'ws-sg-name',text:p.label}));
+      b.addEventListener('click',()=>applyInlineStylePreset(p.id));
+      styleGalleryBtns.set(p.id,b);
+      return b;
+    }),
+    blockStyleSelect,
+    styleManagerBtn
+  );
+  if(blockStyleSelect){
+    new MutationObserver(()=>updateActiveStyleHighlight(blockStyleSelect.value)).observe(blockStyleSelect,{attributes:true,childList:true});
+    blockStyleSelect.addEventListener('change',()=>updateActiveStyleHighlight(blockStyleSelect.value));
+  }
+  editor?.addEventListener('click',detectCurrentStyleFromCursor);
+  editor?.addEventListener('keyup',detectCurrentStyleFromCursor);
+  document.addEventListener('selectionchange',()=>{
+    if(wordMode()){
+      const selNode=document.getSelection()?.anchorNode;
+      const blk=selNode?.nodeType===1?selNode.closest?.('[data-kind]'):selNode?.parentElement?.closest?.('[data-kind]');
+      const kind=blk?.dataset?.kind;
+      if(kind)updateActiveStyleHighlight(kind==='title'?'section':kind);
+      else if(blockStyleSelect?.value)updateActiveStyleHighlight(blockStyleSelect.value);
+    }
+  });
+  updateActiveStyleHighlight('prose');
+
+  // 7 clean, logical ribbon tabs (no Planen, no Einreichen; SI & Abgabe/Export live in Datei)
   const tabs={
-    Planen:[
-      group('Entwurf',button('Material ordnen',()=>planning.openBoard()),button('Projektprofil & Meilensteine',()=>planning.openProfile())),
-    ],
     Schreiben:[
       twoRowGroup('Ablage',[
         wordIconBtn('<rect x="4" y="3" width="8" height="11" rx="1"/><path d="M6 3V2h4v1M6.5 7.5h3M6.5 10h3"/>','Einfügen (Strg+V)',doClipboardPaste,{id:'word-paste-btn',label:'Einfügen',class:'word-clip-btn'}),
@@ -600,8 +687,6 @@ export function installShell(ctx){
           {label:'Absteigend sortieren (Z → A)',wordOnly:true,action:()=>shared.sortSelection?.(false)},
         ],{id:'word-sort-dd',class:'word-icon-btn',html:'<span style="font-size:11px;font-weight:700;letter-spacing:-.5px">A↓Z</span>',title:'Absätze oder Listeneinträge sortieren',ariaLabel:'Sortieren'})),
         wordOnly(pilcrowBtn),
-        wordOnly(take('#word-block-style')),
-        wordOnly(take('#word-paragraph-styles','Formatvorlagen')),
       ],[
         wordOnly(alignLeftBtn),
         wordOnly(alignCenterBtn),
@@ -629,6 +714,7 @@ export function installShell(ctx){
           {label:'Akzentlinie links',wordOnly:true,action:()=>shared.setParagraphBorder?.('left')},
         ],{id:'word-border-dd',class:'word-icon-btn',html:'<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35"><rect x="2.5" y="2.5" width="11" height="11" stroke-dasharray="2 1.5"/><path d="M2.5 13.5h11"/></svg>',title:'Rahmenlinien',ariaLabel:'Rahmenlinien'})),
       ]),
+      group('Formatvorlagen',styleGalleryStrip),
       group('Text & Sprache',
         button('Text generieren (KI)',()=>openDraftGenerator(),{id:'insert-ai-draft',title:'Neuen Textabschnitt nach Vorgaben, Wortanzahl und Argumentationskette generieren'}),
         dictationBtn,
@@ -639,19 +725,22 @@ export function installShell(ctx){
         ribbonDropdown('Tabelle ▾',[
           {label:'Tabelle einfügen',sub:'Neue Tabelle mit Spalten und Zeilen',wordOnly:true,action:()=>$('[data-word-insert="table"]')?.click()},
           {label:'Tabelle zeichnen',sub:'Interaktives Tabellenraster anlegen',wordOnly:true,action:()=>$('#word-draw-table')?.click()},
-          {label:'Tabelle aus Text',sub:'Markierten Text per KI in Tabelle umwandeln',action:()=>$('#open-table')?.click()},
+          {label:'Tabelle aus Text (KI)',sub:'Markierten Text per KI in Tabelle mit interaktiver Vorschau umwandeln',action:()=>$('#open-table')?.click()},
         ],{id:'insert-table-dd',title:'Tabellen-Werkzeuge öffnen'}),
         ribbonDropdown('Bild & Formel ▾',[
-          {label:'Bild hochladen',sub:'PNG oder JPEG vom Computer, Ordner oder Repository',wordOnly:true,action:()=>$('[data-word-insert="image"]')?.click()},
-          {label:'Formel einfügen',sub:'Abgesetzte oder Inline-Formel (LaTeX-Math)',wordOnly:true,action:()=>$('#word-formula')?.click()},
+          {label:'Bild hochladen',sub:'PNG oder JPEG vom Computer oder Projektordner',wordOnly:true,action:()=>$('[data-word-insert="image"]')?.click()},
+          {label:'Formel-Studio (Palette & KI)',sub:'Vollständige Word-Formelpalette + notationskonsistenter KI-Assistent',action:()=>$('#word-formula')?.click()},
         ],{id:'insert-media-dd',title:'Bilder und Formeln einfügen'}),
-        wordOnly(take('[data-word-insert="footnote"]','Fußnote')),
-        ribbonDropdown('Link & Verweis ▾',[
+        wordOnly(take('[data-word-insert="footnote"]','Fußnote'))),
+      group('Verweise & Nummern',
+        button('Querverweis',()=>dialogs.crossReference(),{title:'Verweis auf Abbildung, Tabelle, Formel oder Abschnitt einfügen'}),
+        wordOnly(take('#eq-numbers','Formelnummern')),
+        ribbonDropdown('Link & Marke ▾',[
           {label:'Hyperlink einfügen',sub:'Externe URL (\\href)',action:openInsertLinkDialog},
           {label:'Textmarke setzen',sub:'Sprungmarke (\\label)',action:openInsertBookmarkDialog},
-          {label:'Querverweis einfügen',sub:'Auf Abbildung, Tabelle, Formel oder Abschnitt',action:()=>dialogs.crossReference()},
-        ],{id:'insert-link-dd',title:'Hyperlink, Textmarke oder Querverweis einfügen'})),
-      group('Abbildungen',button('Graphical Abstract',()=>openGraphic(),{title:'Graphical Abstract oder Methodenschema zeichnen'})),
+        ],{id:'insert-link-dd',title:'Hyperlink oder Textmarke einfügen'})),
+      group('Abbildungen',
+        button('Graphical Abstract Studio',()=>openGraphic(),{title:'KI-Generator (inkl. Manuskript-Grafiken) + Übergabe an BioRender, Inkscape & PowerPoint'})),
       group('Verzeichnisse',
         ribbonDropdown('Verzeichnis ▾',[
           {label:'Inhaltsverzeichnis',sub:'Abschnitte automatisch auflisten',wordOnly:true,action:()=>$('[data-word-insert="contents"]')?.click()},
@@ -664,10 +753,9 @@ export function installShell(ctx){
         ribbonDropdown('Bausteine ▾',[
           {label:'Titelblatt',sub:'Titel, Autoren, Affiliations & Journal bearbeiten',action:()=>$('#front-open')?.click()},
           {label:'Danksagung',sub:'Acknowledgements-Abschnitt einfügen',wordOnly:true,action:()=>$('#word-ack')?.click()},
-          {label:'AI Declaration Statement',sub:'Offizielle Verlags-KI-Erklärung (Elsevier, IEEE, Nature, Springer …)',action:()=>window.manuscriptEditorial?.openAiDeclarationModal?.()},
-          {label:'Supplementary Information (SI)',sub:'Separaten SI-Arbeitsbereich mit S1-Nummerierung öffnen',action:()=>window.manuscriptSetSiMode?.(true)},
+          {label:'KI-Erklärung (AI Declaration)',sub:'Offizielle Verlags- oder Hochschul-KI-Erklärung einfügen',action:()=>window.manuscriptEditorial?.openAiDeclarationModal?.()},
           {label:'Seitenumbruch',sub:'Neuen Seitenumbruch (\\newpage) einfügen',action:()=>insertPageBreak()},
-        ],{id:'insert-doc-dd',title:'Titelblatt, Danksagung, AI Declaration, SI & Seitenumbruch'}),
+        ],{id:'insert-doc-dd',title:'Titelblatt, Danksagung, KI-Erklärung & Seitenumbruch'}),
         ribbonDropdown('Kopf- & Fußzeile ▾',[
           {heading:'Kopfzeile'},
           {label:'Kopfzeile bearbeiten …',action:()=>openHeaderFooterDialog('header')},
@@ -691,28 +779,14 @@ export function installShell(ctx){
           {label:'Alle Kommentare öffnen',action:()=>side.show('notes')},
         ],{id:'insert-comment-dd',title:'Kommentare einfügen oder anzeigen'})),
     ],
-    Recherchieren:[
-      group('Zitieren',take('#open-zotero','Zitat aus Zotero'),citeLabel,take('#open-references','Zitierte Quellen'),take('#refresh-bibliography','Literaturverzeichnis aktualisieren')),
-      group('Verweise',button('Querverweis',()=>dialogs.crossReference(),{title:'Verweis auf Abbildung, Tabelle, Formel oder Abschnitt'}),wordOnly(take('#eq-numbers','Formelnummern'))),
+    'Recherchieren & Zitieren':[
+      group('Zitieren',take('#open-zotero','Zitat'),citeLabel,take('#open-references','Zitierte Quellen'),take('#refresh-bibliography','Literaturverzeichnis aktualisieren')),
       group('Recherche',
         button('Leseliste',()=>readingList.open(),{id:'ribbon-reading-list'}),
-        button('Ähnliche & Belege',()=>openGroundedEvidenceDialog(),{id:'ribbon-grounded-evidence',title:'Belegte Antworten mit Passage und Seitenangabe beim Schreiben nutzen, ähnliche Arbeiten erkunden und Quellenbeziehungen erklären'}),
-        button('Literatur suchen',()=>openLiterature(),{title:'KI-gestützte Literatursuche in OpenAlex, Crossref, Semantic Scholar, DBLP, DOAB eBooks, IEEE Xplore, ScienceDirect, Springer, arXiv, Open Library & Scopus'}),
-        button('Quelle suchen',()=>searchSources(),{title:'Markierten Satz mit aktivem KI-Modell & OpenAlex/Crossref (oder Perplexity) auf Fachquellen prüfen'}),
+        button('Literatur suchen',()=>openLiterature(),{title:'Erweiterte Literatursuche mit Natürlichsprache-zu-Boolean-Übersetzer in OpenAlex, Crossref, Semantic Scholar, arXiv, PubMed u. a.'}),
+        button('Quelle suchen',()=>searchSources(),{title:'Markierten Satz auf passende Fachquellen prüfen'}),
         button('Literaturreview',()=>reviewData.openReview(),{title:'Screening, Evidenztabelle, PRISMA und Bibliometrie'}),
-        button('Web-Recherche',()=>openWebResearch(),{id:'web-research-btn',title:'Internet-Recherche & Google KI-Modus ohne API-Schlüssel (DuckDuckGo, Wikipedia, Google KI-Modus u. a.)'})),
-    ],
-    Prüfen:[
-      group('Sprache & Stil',
-        take('#spelling','Schreibprüfung'),
-        take('#word-thesaurus','Thesaurus','Wort markieren, dann Synonyme zeigen'),
-        take('#wording','Stelle prüfen','Markierte Aussage gegen Quellen, Literaturdatenbanken und KI auf Korrektheit prüfen'),
-        take('#open-style','Stil überarbeiten','Markierte Stelle in mehreren klaren, akademischen Stilvarianten umformulieren')),
-      group('Wissenschaftliche Prüfung',
-        button('Reviewer #2 Stresstest',()=>window.manuscriptEditorial?.openReviewer2SimulatorModal?.(),{id:'ribbon-rev2-btn',title:'Strenger KI-Peer-Review-Stresstest vor Einreichung mit Sprung direkt zur Textstelle'}),
-        button('Qualität & Konsistenz',()=>openScientificQaSuite('overview'),{id:'ribbon-qa-btn',title:'Wissenschaftliche Qualitäts- & Konsistenzprüfung (Methodik, Zitate & SI, Abkürzungen, Beleg-Audit, Zahlen-Konsistenz & Tiefenprüfung)'}),
-        button('IdeaLens KI-Detektor',()=>openAiDetector(),{id:'ai-detect-btn',title:'Dual-Lens IdeaLens (Ideen-Herkunft) + ProseLens (Sprachstil) Analyse mit Diskurs-Gliederung'}),
-        button('Plagiatscheck',()=>window.manuscriptWorkspace?.openPlagiarismModal?.(),{id:'plagiarism-check-btn',title:'Plagiats- & Ähnlichkeitsprüfung (Open-Science & Selbstplagiat kostenlos + optional Turnitin / iThenticate Core API)'})),
+        button('Web-Recherche',()=>openWebResearch(),{id:'web-research-btn',title:'Internet-Recherche (DuckDuckGo, Wikipedia u. a.)'})),
     ],
     Layout:[
       group('Vorlage & Seite',
@@ -745,7 +819,7 @@ export function installShell(ctx){
           ['processes','MDPI: Processes'],
           ['algorithms','MDPI: Algorithms'],
         ].map(([val,txt])=>el('option',{value:val,text:txt}))),
-        button('Verlagsvorlagen',()=>dialogs.applyTemplate(),{title:'Alle wissenschaftlichen Verlagsvorlagen durchsuchen, übernehmen oder als neues Word-Dokument starten'}),
+        button('Verlagsvorlagen',()=>dialogs.applyTemplate(),{title:'Alle 42 offiziellen Verlagsvorlagen durchsuchen und automatisch anwenden'}),
         ribbonDropdown('Eigene Vorlagen ▾',[
           {label:'Vorlage importieren',sub:'LaTeX, Word oder PDF',action:()=>dialogs.importTemplate()},
           {label:'Word- und PDF-Vorlagen öffnen',action:()=>dialogs.savedLayouts()},
@@ -762,40 +836,43 @@ export function installShell(ctx){
         button('Build-Protokoll',()=>dialogs.buildLog(),{title:'Ausgabe des letzten LaTeX-Laufs'}),
         take('#jump')),
     ],
-    'Feedback bearbeiten':[
+    Prüfen:[
+      group('Sprache & Stil',
+        take('#spelling','Schreibprüfung'),
+        take('#word-thesaurus','Thesaurus','Wort markieren, dann Synonyme zeigen'),
+        take('#wording','Stelle prüfen','Markierte Aussage gegen Quellen und KI auf Korrektheit prüfen'),
+        take('#open-style','Stil überarbeiten','Markierte Stelle in mehreren klaren akademischen Varianten umformulieren')),
+      group('Manuskript & Herkunft',
+        button('Manuskript-Prüfung',()=>window.manuscriptOpenDockedReview?.('manuscript'),{id:'ribbon-qa-btn',title:'Vereinheitlichte Manuskript-Prüfung in der rechten Seitenleiste (Qualität, Konsistenz, Argumentation & Formalia für alle Dokumentarten)'}),
+        button('Ideen & Notizen',()=>window.manuscriptOpenDockedReview?.('ideas'),{id:'ribbon-ideas-btn',title:'Ideen-Panel im Prüf-Bereich der rechten Seitenleiste öffnen'}),
+        button('KI-Herkunftsprüfung',()=>openAiDetector(),{id:'ai-detect-btn',title:'KI-Herkunftsprüfung für Argumentationsstruktur und Sprachstil'}),
+        button('Plagiatscheck',()=>window.manuscriptWorkspace?.openPlagiarismModal?.(),{id:'plagiarism-check-btn',title:'Plagiats- & Ähnlichkeitsprüfung'})),
+    ],
+    'Überarbeiten':[
       group('Peer-Review Studio',
-        button('Peer-Review öffnen',()=>window.manuscriptSetReviewMode?.(true),{id:'ribbon-review-studio-btn',title:'Gutachterpunkte, Änderungen und Antwortbrief'})),
+        button('Peer-Review öffnen',()=>window.manuscriptSetReviewMode?.(true),{id:'ribbon-review-studio-btn',title:'Geführtes 3-Schritte-Peer-Review-Studio mit Rückkehr-Button zum Manuskript'})),
       group('Änderungen & Rückmeldungen',
         trackButton,
         button('Änderungen ansehen',()=>side.show('changes')),
         button('Kommentare',()=>side.show('notes')),
         button('Aufgaben',()=>side.show('tasks'))),
     ],
-    Einreichen:[
-      group('Anhang & Richtlinien',
-        button('Supplementary Information (SI)',()=>window.manuscriptSetSiMode?.(true),{id:'ribbon-si-btn',title:'Separaten Supplementary-Information-Arbeitsbereich (supplementary.tex) mit S1-Nummerierung öffnen'}),
-        button('Journal-Richtlinien',()=>$('#status-journal-chip')?.click(),{id:'ribbon-guidelines-btn',title:'Aktives Journal-Profil & offizielle Autorenrichtlinien öffnen'}),
-        button('AI Declaration',()=>window.manuscriptEditorial?.openAiDeclarationModal?.(),{id:'ribbon-aidecl-btn',title:'Offizielle Verlags-KI-Erklärung (Elsevier, IEEE, Nature, Springer …) erstellen'})),
-      group('Einreichung',
-        button('Einreichungs-Check',()=>window.manuscriptWorkspace?.openPreFlightModal?.(),{id:'ribbon-preflight-btn','data-i18n':'btn_preflight',title:'Journalspezifischer Einreichungs-Check mit Richtlinien-Abgleich und konkretem KI-Gutachten'}),
-        button('Einreichungspaket',()=>window.manuscriptEditorial?.openSubmissionKitModal?.(),{id:'ribbon-subkit-btn',title:'Komplettes Einreichungspaket: Titel, Abstract, Highlights, SEO-Keywords, Cover Letter, 4 Verlagserklärungen, Gutachter-Liste & Export'})),
-      group('Veröffentlichen',
-        button('Exportieren …',()=>dialogs.exportFiles(),{id:'ribbon-export-btn',title:'Als PDF, LaTeX, Word (.docx) oder ZIP exportieren'}),
-        button('Zenodo (DOI)',()=>openZenodoPushModal(),{id:'ribbon-zenodo-btn',title:'Manuskript direkt auf Zenodo veröffentlichen (DOI)'}),
-        button('GitHub',()=>$('#open-github')?.click(),{id:'ribbon-github-btn',title:'Auf GitHub veröffentlichen oder synchronisieren'})),
-    ],
   };
 
   const legacyTabMap={
     Start:'Schreiben',
+    Planen:'Prüfen',
     Formatierung:'Schreiben',
     Datei:'Schreiben',
-    Referenzen:'Recherchieren',
+    Referenzen:'Recherchieren & Zitieren',
+    Recherchieren:'Recherchieren & Zitieren',
     'Überprüfen':'Prüfen',
-    Quellen:'Recherchieren',
-    Review:'Feedback bearbeiten',
+    Quellen:'Recherchieren & Zitieren',
+    Review:'Überarbeiten',
+    'Feedback bearbeiten':'Überarbeiten',
+    Einreichen:'Überarbeiten',
     Format:'Schreiben',
-    Begutachtung:'Feedback bearbeiten',
+    Begutachtung:'Überarbeiten',
   };
   const panels={};
   const savedTab=localStorage.getItem('shell-tab')||'Schreiben';
@@ -917,8 +994,8 @@ export function installShell(ctx){
     tabRow.querySelectorAll('[role=tab]').forEach(node=>node.setAttribute('aria-selected',String(node.dataset.tab===resolved)));
     if(reveal&&!ribbonPinned)openRibbonHover();
   };
-  for(const name of ['Planen','Recherchieren','Schreiben','Einfügen','Layout','Ansicht','Prüfen','Feedback bearbeiten','Einreichen']){
-    const groups=tabs[name];
+  for(const name of Object.keys(tabs)){
+    const groups=Array.isArray(tabs[name])?tabs[name]:[];
     const panel=el('div',{style:'display:contents'},...groups.filter(Boolean));
     panels[name]=panel;ribbon.append(panel);
     const tb=button(name,()=>openTab(name,{reveal:true}),{role:'tab',data:{tab:name}});
@@ -1739,11 +1816,16 @@ export function installShell(ctx){
               const dlLabel=hasLocalLatex?'Natives LaTeX-PDF wird kompiliert …':'A4-Vorschau-PDF wird erstellt …';
               hint(dlLabel);
               window.manuscriptSetPdfCompilingState?.(true,dlLabel);
-              const compiled=await post('/update',{text:editor.value,columns:cols},'compile-download');
+              const compiled=window.manuscriptCompileUpdate
+                ? await window.manuscriptCompileUpdate({text:editor.value,columns:cols},'compile-download','Manuskript')
+                : await post('/update',{text:editor.value,columns:cols},'compile-download');
               window.manuscriptHideBuildError?.();
-              const revKey=String(compiled?.revision||Date.now());
-              ctx.showPdf(revKey,ctx.scoped('/preview.pdf?v='+encodeURIComponent(revKey)),true).catch(()=>{});
-              href=ctx.scoped('/preview.pdf?download=1&v='+encodeURIComponent(revKey));
+              const revKey=String(compiled?.revision||compiled?.token||Date.now());
+              const viewUrl=compiled?.token?ctx.scoped('/project/template.pdf?v='+encodeURIComponent(compiled.token)):ctx.scoped('/preview.pdf?v='+encodeURIComponent(revKey));
+              ctx.showPdf(compiled?.token||revKey,viewUrl,true).catch(()=>{});
+              href=compiled?.token
+                ? ctx.scoped('/project/template.pdf?download=1&v='+encodeURIComponent(compiled.token))
+                : ctx.scoped('/preview.pdf?download=1&v='+encodeURIComponent(revKey));
             }
             const dlResp=await fetch(href,{credentials:'same-origin',cache:'no-store'});
             if(!dlResp.ok)throw new Error('PDF-Download fehlgeschlagen (HTTP '+dlResp.status+').');
@@ -1754,8 +1836,10 @@ export function installShell(ctx){
             a.download=(document.title||'manuskript').replace(/[^A-Za-z0-9._-]+/g,'_')+'.pdf';
             document.body.append(a);a.click();a.remove();
             setTimeout(()=>URL.revokeObjectURL(blobUrl),10000);
+            window.manuscriptSetPdfCompilingState?.(false);
             hint(hasLocalLatex?'Natives LaTeX-PDF wurde heruntergeladen.':'A4-PDF wurde heruntergeladen.');
           }catch(error){
+            if(error?.cancelled)return;
             window.manuscriptSetPdfCompilingState?.(false);
             hint(error.message||'PDF-Export fehlgeschlagen.');
             window.manuscriptShowBuildError?.({...(error.data||{}),message:error.message,template:activeTemplateId||$('#word-page-layout')?.value||''});
@@ -1767,7 +1851,7 @@ export function installShell(ctx){
     }
     if(!sheets){
       sheets=el('div',{id:'pdf-sheets'});
-      const existing=[...pagesBox.children].filter(n=>n!==bar&&n!==floatsPanel);
+      const existing=[...pagesBox.children].filter(n=>n!==bar&&n!==floatsPanel&&n.id!=='pdf-compile-banner');
       if(existing.length)sheets.append(...existing);
       sheets.addEventListener('click',event=>{
         const btn=event.target?.closest?.('.pdf-float-bar button[data-set-span], .pdf-page-float-pill button[data-set-span], .pdf-float-bar button[data-set-pos], .pdf-page-float-pill button[data-set-pos]');
@@ -1869,8 +1953,10 @@ export function installShell(ctx){
         }
       });
     }
-    if(pagesBox.children.length!==3||pagesBox.children[0]!==bar||pagesBox.children[1]!==floatsPanel||pagesBox.children[2]!==sheets){
-      pagesBox.replaceChildren(bar,floatsPanel,sheets);
+    const compileBanner=pagesBox.querySelector('#pdf-compile-banner');
+    const desired=compileBanner?[bar,compileBanner,floatsPanel,sheets]:[bar,floatsPanel,sheets];
+    if(pagesBox.children.length!==desired.length||desired.some((node,idx)=>pagesBox.children[idx]!==node)){
+      pagesBox.replaceChildren(...desired);
     }
     return {pagesBox,bar,floatsPanel,sheets};
   }
@@ -1975,6 +2061,7 @@ export function installShell(ctx){
         window.manuscriptActiveTemplatePreviewToken=activeTemplateToken;
         if(preview.title)activeTemplateLabel=preview.title;
         if(preview.columns)syncColumnsUi(preview.columns);
+        window.manuscriptPdfCompiling=false;
         await ctx.showPdf(preview.token,ctx.scoped('/project/template.pdf?v='+encodeURIComponent(preview.token)),true);
         if(seq!==pdfCompileSeq)return;
         const engNote=preview.engine?` · ${preview.engine}`:'';
@@ -1984,18 +2071,23 @@ export function installShell(ctx){
         activeTemplateToken='';
         activeTemplateCompiledState=null;
         window.manuscriptActiveTemplatePreviewToken='';
-        const compiled=await post('/update',{text:editor.value,columns:cols},'compile-pdf');
+        const compiled=window.manuscriptCompileUpdate
+          ? await window.manuscriptCompileUpdate({text:editor.value,columns:cols},'compile-pdf','Manuskript')
+          : await post('/update',{text:editor.value,columns:cols},'compile-pdf');
         if(seq!==pdfCompileSeq)return;
         window.manuscriptHideBuildError?.();
         if(compiled.templateLabel)activeTemplateLabel=compiled.templateLabel;
         if(compiled.columns)syncColumnsUi(compiled.columns);
-        const revKey=String(compiled?.revision||Date.now());
-        await ctx.showPdf(revKey,ctx.scoped('/preview.pdf?v='+encodeURIComponent(revKey)),true);
+        const revKey=String(compiled?.revision||compiled?.token||Date.now());
+        const pdfUrl=compiled?.token?ctx.scoped('/project/template.pdf?v='+encodeURIComponent(compiled.token)):ctx.scoped('/preview.pdf?v='+encodeURIComponent(revKey));
+        window.manuscriptPdfCompiling=false;
+        await ctx.showPdf(compiled?.token||revKey,pdfUrl,true);
         if(seq!==pdfCompileSeq)return;
         hint(compiled?.message||'PDF aktuell');
       }
       initialPdfLoaded=true;
     }catch(error){
+      if(error?.cancelled)return;
       if(seq===pdfCompileSeq){
         window.manuscriptSetPdfCompilingState?.(false);
         activeTemplateToken='';
@@ -2005,7 +2097,7 @@ export function installShell(ctx){
         window.manuscriptShowBuildError?.({...(error.data||{}),message:error.message,template:tpl});
       }
     }finally{
-      if(seq===pdfCompileSeq){
+      if(seq===pdfCompileSeq && (!window.manuscriptGetCompileSeq || window.__manuscriptCompileSeq===window.manuscriptGetCompileSeq())){
         window.manuscriptPdfCompiling=false;
         window.manuscriptSetPdfCompilingState?.(false);
         if(refreshBtn){refreshBtn.disabled=false;refreshBtn.textContent='Aktualisieren';}
@@ -2055,7 +2147,7 @@ export function installShell(ctx){
     initialPdfLoaded=true;
     try{
       const st=await get('/status');
-      if(st?.pdf_ready && !hasLocalLatex){
+      if(st?.pdf_ready && (!hasLocalLatex || !st?.stale)){
         const rev=String(st.revision||Date.now());
         await ctx.showPdf(rev,ctx.scoped('/preview.pdf?v='+encodeURIComponent(rev)),true);
         return;
@@ -2626,13 +2718,20 @@ export function installShell(ctx){
           el('div',{class:'ai-proactive-card-title',text:item.title||''}),
           el('p',{class:'ai-proactive-card-body',text:item.body||''}),
           el('div',{class:'ai-proactive-card-actions'},
-            item.qaTab?button('Befunde ansehen',()=>openScientificQaSuite(item.qaTab),{class:'ai-proactive-act'}):null,
-            button('Im Chat vertiefen',()=>{
+            item.qaTab?button('Befunde ansehen',()=>window.manuscriptOpenDockedReview?.('manuscript'),{class:'ai-proactive-act'}):null,
+            button('Vertiefen',()=>{
               const box=$('#ai-chat-text');
+              side.show('chat');
+              selectAiTab('chat');
               if(box){
-                selectAiTab('chat');
-                box.value=item.actionPrompt||`Hilf mir bei diesem Punkt: ${item.title}. ${item.body}`;
-                $('#ai-chat-send')?.click();
+                const ctxQuote=item.quote?`\n\nRelevante Passage:\n„${item.quote}“`:'';
+                box.value=(item.actionPrompt||`Vertiefe diesen Punkt zu meinem Manuskript: ${item.title}.\n${item.body}`)+ctxQuote;
+                box.focus();
+                requestAnimationFrame(()=>{
+                  $('#ai-chat-send')?.click();
+                  const log=$('#ai-chat-log');
+                  if(log)log.scrollTop=log.scrollHeight;
+                });
               }
             },{class:'ai-proactive-act'}),
             button('Als Kommentar',()=>{
@@ -3195,9 +3294,263 @@ export function installShell(ctx){
   window.manuscriptOpenQaSuite=openScientificQaSuite;
 
   if(reviewDock){
+    const currentProjectKeyForReview=()=>{
+      const docParam=new URLSearchParams(window.location.search).get('doc')||'';
+      const fp=($('#filepath')?.textContent||'').trim();
+      return (docParam||fp||'default').slice(0,120);
+    };
+    const resolveHumanLabels=(rawText,src)=>{
+      const text=String(rawText||'');
+      if(!text)return '';
+      const labelInfo=new Map();
+      const buildEnvMap=(env,prefix)=>{
+        const re=new RegExp(`\\\\begin\\{${env}\\*?\\}([\\s\\S]*?)\\\\end\\{${env}\\*?\\}`,'g');
+        let idx=0,m;
+        while((m=re.exec(src))!==null){
+          idx++;
+          const body=m[1];
+          const lbl=body.match(/\\label\{([^{}]+)\}/)?.[1]?.trim();
+          const cap=body.match(/\\caption(?:\[[^\]]*\])?\{([^{}]+)\}/)?.[1]?.replace(/\\[a-zA-Z]+\*?\{([^{}]*)\}/g,'$1').replace(/\s+/g,' ').trim()||'';
+          if(lbl)labelInfo.set(lbl,cap?`${prefix} ${idx} (${cap.slice(0,55)})`:`${prefix} ${idx}`);
+        }
+      };
+      buildEnvMap('figure','Abbildung');
+      buildEnvMap('table','Tabelle');
+      let eqIdx=0;
+      for(const m of src.matchAll(/\\begin\{(?:equation|align)\}([\s\S]*?)\\end\{(?:equation|align)\}/g)){
+        eqIdx++;
+        const lbl=m[1].match(/\\label\{([^{}]+)\}/)?.[1]?.trim();
+        if(lbl)labelInfo.set(lbl,`Gleichung (${eqIdx})`);
+      }
+      return text
+        .replace(/\\(?:eq|auto|page|[cC])?ref\*?\{([^{}]+)\}/g,(_m,id)=>labelInfo.get(id.trim())||id.trim())
+        .replace(/\b((?:fig|tab|eq|sec):[A-Za-z0-9_.:-]+)\b/g,(_m,id)=>labelInfo.get(id)||id.replace(/^fig:/,'Abbildung ').replace(/^tab:/,'Tabelle ').replace(/^eq:/,'Gleichung ').replace(/^sec:/,'Abschnitt ').replace(/[_-]+/g,' '));
+    };
+
     const empty=el('p',{class:'empty',text:'Die Schreibprüfung ist aus. Einschalten unter Prüfen › Schreibprüfung.'});
     const jump=el('div',{class:'panel-head review-filter-bar',hidden:true});
-    side.bodies.review.append(jump,empty,reviewDock);
+    const spellPane=el('div',{class:'review-subpane',id:'review-subpane-spell'},jump,empty,reviewDock);
+
+    // Unified Docked Manuskript-Prüfung (merges quality/consistency + critical review + preflight; works for all doc types)
+    const msReviewList=el('div',{class:'ms-docked-list'});
+    const msReviewStatus=el('p',{class:'muted',style:'margin:4px 0 8px;font-size:12px',text:'Prüft Argumentation, Konsistenz, Verweise, Zahlen und Formalia für alle Dokumentarten.'});
+    const runDockedManuscriptReview=async(useAi=true)=>{
+      const projKey=currentProjectKeyForReview();
+      const cacheKey=`manuscript.unified.review.v2:${projKey}`;
+      msReviewStatus.textContent='Analysiere Manuskript …';
+      msReviewList.replaceChildren(el('p',{class:'muted',text:'Prüfung läuft …'}));
+      try{
+        const src=editor?.value||'';
+        const hasAi=Boolean(useAi&&window.manuscriptAiModel?.hasReady?.());
+        const [qaRes,revRes]=await Promise.all([
+          post('/api/qa/audit',{text:src,model:hasAi?(window.manuscriptAiModel?.get?.()||''):'',useAi:hasAi},'docked-qa').catch(()=>null),
+          hasAi?post('/api/review/simulate-reviewer2',{text:src,profileId:window.manuscriptEditorial?.getActiveProfileId?.()||'',useAi:true,model:window.manuscriptAiModel?.get?.()||''},'docked-review').catch(()=>null):Promise.resolve(null),
+        ]);
+        const unified=[];
+        const pushItem=(it)=>{
+          if(!it)return;
+          const title=resolveHumanLabels(String(it.title||it.category||'Hinweis').replace(/\bnullnull\b/gi,'').trim(),src);
+          const detail=resolveHumanLabels(String(it.detail||it.message||it.fix||'').replace(/\bnullnull\b/gi,'').trim(),src);
+          const quote=resolveHumanLabels(String(it.quote||it.excerpt||'').trim(),src);
+          if(!title&&!detail)return;
+          const sevRaw=String(it.severity||it.level||'info').toLowerCase();
+          const priority=sevRaw==='major'||sevRaw==='error'||sevRaw==='high'?'Kritisch':sevRaw==='warn'||sevRaw==='warning'||sevRaw==='medium'?'Empfohlen':'Hinweis';
+          unified.push({
+            priority,
+            category:String(it.category||'Qualität & Struktur'),
+            title,
+            detail,
+            quote,
+            replacement:String(it.replacement||it.suggestion||'').trim(),
+            start:Number(it.start)||0,
+            end:Number(it.end)||0,
+          });
+        };
+        for(const f of (qaRes?.findings||qaRes?.items||[]))pushItem(f);
+        for(const persona of (revRes?.personas||[])){
+          for(const c of (persona.comments||[])){
+            pushItem({...c,category:'Inhalt & Methodik'});
+          }
+        }
+        try{localStorage.setItem(cacheKey,JSON.stringify({savedAt:new Date().toISOString(),items:unified}));}catch{}
+        renderDockedReviewItems(unified,hasAi);
+      }catch(err){
+        msReviewStatus.textContent=err.message||'Prüfung fehlgeschlagen.';
+        msReviewList.replaceChildren();
+      }
+    };
+    const renderDockedReviewItems=(items,hasAi=false)=>{
+      msReviewList.replaceChildren();
+      if(!items.length){
+        msReviewStatus.textContent=hasAi?'Keine offenen Prüfpunkte gefunden.':'Lokale Prüfung abgeschlossen — keine offenen Punkte. Verbinde ein KI-Modell für tiefere Argumentationsprüfung.';
+        return;
+      }
+      msReviewStatus.textContent=`${items.length} Prüfpunkte für dieses Manuskript (klicke auf einen Punkt, um direkt zur Stelle zu springen).`;
+      for(const it of items){
+        const pClass=it.priority==='Kritisch'?'ws-state-err':it.priority==='Empfohlen'?'ws-state-warn':'ws-state-ok';
+        const card=el('article',{class:'card ms-review-card'},
+          el('div',{class:'ms-review-card-top'},
+            el('span',{class:pClass,style:'font-size:11px;font-weight:600',text:it.priority}),
+            el('span',{class:'muted',style:'font-size:11px',text:it.category})
+          ),
+          el('strong',{style:'display:block;margin:4px 0;font-size:13px',text:it.title}),
+          it.quote?el('div',{class:'ws-qa-excerpt',style:'font-size:11.5px;margin:4px 0',text:`„${it.quote}“` }):null,
+          el('p',{style:'margin:4px 0 8px;font-size:12.5px',text:it.detail}),
+          el('div',{class:'tools',style:'gap:6px;flex-wrap:wrap'},
+            button('Im Text zeigen',()=>{
+              const src=editor?.value||'';
+              let s=it.start,e=it.end;
+              if((!s||e<=s)&&it.quote){
+                const idx=src.indexOf(it.quote.slice(0,32));
+                if(idx>=0){s=idx;e=idx+it.quote.length;}
+              }
+              if(typeof window.manuscriptJumpToRange==='function')window.manuscriptJumpToRange(s,Math.max(s+24,e),'clarity',it.quote||it.title);
+            },{class:'ws-btn-sm'}),
+            it.replacement&&it.quote?button('Vorschlag übernehmen',async()=>{
+              const src=editor?.value||'';
+              const idx=src.indexOf(it.quote);
+              if(idx>=0){
+                await setSource(src.slice(0,idx)+it.replacement+src.slice(idx+it.quote.length),idx);
+                hint('Änderungsvorschlag ins Manuskript übernommen.');
+                card.remove();
+              }else{hint('Textstelle konnte nicht eindeutig zugeordnet werden.');}
+            },{class:'primary ws-btn-sm'}):null,
+            button('Im Chat vertiefen',()=>{
+              side.show('chat');
+              const box=$('#ai-chat-text');
+              if(box){
+                box.value=`Hilf mir, diesen Prüfpunkt konkret zu verbessern:\n**${it.title}**\n${it.detail}${it.quote?`\n\nTextstelle: „${it.quote}“`:''}\n\nBitte schlage eine konkrete verbesserte Formulierung vor.`;
+                requestAnimationFrame(()=>$('#ai-chat-send')?.click());
+              }
+            },{class:'quiet ws-btn-sm'})
+          )
+        );
+        msReviewList.append(card);
+      }
+    };
+    const msReviewPane=el('div',{class:'review-subpane',id:'review-subpane-manuscript',hidden:true},
+      el('div',{class:'tools',style:'margin-bottom:8px;justify-content:space-between'},
+        button('Manuskript prüfen',()=>runDockedManuscriptReview(true),{class:'primary ws-btn-sm'}),
+        button('Nur lokal',()=>runDockedManuscriptReview(false),{class:'quiet ws-btn-sm'})
+      ),
+      msReviewStatus,
+      msReviewList
+    );
+
+    // Sleek Ideen-Panel inside right-sidebar Prüfung (per-project isolated)
+    const ideasStorageKey=()=>`manuscript.ideas.v1:${currentProjectKeyForReview()}`;
+    const loadIdeas=()=>{try{return JSON.parse(localStorage.getItem(ideasStorageKey())||'[]');}catch{return [];}};
+    const saveIdeas=(list)=>{try{localStorage.setItem(ideasStorageKey(),JSON.stringify(list));}catch{}};
+    let ideaFilter='Alle';
+    const ideaTitleIn=el('input',{type:'text',placeholder:'Kurzer Gedanke oder Stichwort …',style:'width:100%'});
+    const ideaTagSel=el('select',{'aria-label':'Kategorie'},
+      new Option('Idee','Idee'),
+      new Option('Argument','Argument'),
+      new Option('Zitat-Notiz','Zitat'),
+      new Option('Methodik','Methodik'),
+      new Option('Offene Frage','Frage')
+    );
+    const ideaBodyIn=el('textarea',{rows:3,placeholder:'Ausformulierung, Quellennotiz oder Textbaustein …',style:'width:100%'});
+    const ideaFilterBar=el('div',{class:'tools',style:'margin:6px 0;flex-wrap:wrap;gap:4px'});
+    const ideaListEl=el('div',{class:'ms-docked-list'});
+    const renderIdeas=()=>{
+      const all=loadIdeas();
+      const tags=['Alle','Idee','Argument','Zitat','Methodik','Frage'];
+      ideaFilterBar.replaceChildren(...tags.map(t=>button(t,()=>{ideaFilter=t;renderIdeas();},{class:ideaFilter===t?'primary ws-btn-sm':'quiet ws-btn-sm'})));
+      const shown=ideaFilter==='Alle'?all:all.filter(x=>x.tag===ideaFilter);
+      if(!shown.length){
+        ideaListEl.replaceChildren(el('p',{class:'muted',style:'font-size:12px',text:'Noch keine Ideen gespeichert. Halte Gedanken, Textbausteine oder Zitat-Ideen fest und füge sie per Klick an der Schreibstelle ein.'}));
+        return;
+      }
+      ideaListEl.replaceChildren(...shown.map(item=>el('article',{class:'card ms-idea-card'},
+        el('div',{class:'ms-review-card-top'},
+          el('span',{class:'ws-gl-badge',text:item.tag||'Idee'}),
+          button('×',()=>{saveIdeas(loadIdeas().filter(x=>x.id!==item.id));renderIdeas();},{class:'quiet ws-btn-sm','aria-label':'Idee löschen'})
+        ),
+        item.title?el('strong',{style:'display:block;margin:3px 0;font-size:13px',text:item.title}):null,
+        item.body?el('p',{style:'margin:2px 0 8px;font-size:12.5px;white-space:pre-wrap',text:item.body}):null,
+        el('div',{class:'tools',style:'gap:6px'},
+          button('Am Cursor einfügen',async()=>{
+            const snippet=(item.body||item.title||'').trim();
+            if(!snippet)return;
+            const pos=editor?.selectionStart??(editor?.value?.length||0);
+            const src=editor?.value||'';
+            await setSource(src.slice(0,pos)+snippet+src.slice(pos),pos+snippet.length);
+            hint('Idee an der Cursor-Position eingefügt.');
+          },{class:'primary ws-btn-sm'}),
+          button('Mit KI ausformulieren',()=>{
+            side.show('chat');
+            const box=$('#ai-chat-text');
+            if(box){
+              box.value=`Formuliere diese Notiz passend zum Stil meines Manuskripts als klaren Absatz aus:\n\n${item.title?item.title+'\n':''}${item.body||''}`;
+              requestAnimationFrame(()=>$('#ai-chat-send')?.click());
+            }
+          },{class:'quiet ws-btn-sm'})
+        )
+      )));
+    };
+    const ideasPane=el('div',{class:'review-subpane',id:'review-subpane-ideas',hidden:true},
+      el('div',{class:'ms-idea-composer',style:'display:flex;flex-direction:column;gap:6px;margin-bottom:8px'},
+        el('div',{style:'display:flex;gap:6px'},ideaTitleIn,ideaTagSel),
+        ideaBodyIn,
+        el('div',{class:'tools',style:'justify-content:space-between'},
+          button('+ Idee merken',()=>{
+            const title=ideaTitleIn.value.trim(),body=ideaBodyIn.value.trim();
+            if(!title&&!body){hint('Bitte zuerst einen Gedanken oder Text eingeben.');return;}
+            const list=loadIdeas();
+            list.unshift({id:'idea-'+Date.now().toString(36),title,body,tag:ideaTagSel.value||'Idee',createdAt:new Date().toISOString()});
+            saveIdeas(list);
+            ideaTitleIn.value='';ideaBodyIn.value='';
+            renderIdeas();
+            hint('Idee im Projekt gespeichert.');
+          },{class:'primary ws-btn-sm'}),
+          el('div',{style:'display:flex;gap:4px'},
+            button('Notion',()=>window.manuscriptImportNotionIdeas?.(renderIdeas),{class:'quiet ws-btn-sm',title:'Notizen aus Notion importieren'}),
+            button('Obsidian',()=>window.manuscriptImportObsidianIdeas?.(renderIdeas),{class:'quiet ws-btn-sm',title:'Markdown-Notizen aus Obsidian importieren'})
+          )
+        )
+      ),
+      ideaFilterBar,
+      ideaListEl
+    );
+
+    let activeReviewSubTab='spell';
+    const subTabBtns={};
+    const switchReviewSubTab=(tabKey)=>{
+      activeReviewSubTab=tabKey;
+      spellPane.hidden=tabKey!=='spell';
+      msReviewPane.hidden=tabKey!=='manuscript';
+      ideasPane.hidden=tabKey!=='ideas';
+      for(const [k,b] of Object.entries(subTabBtns)){
+        const on=k===tabKey;
+        b.classList.toggle('is-active',on);
+        b.setAttribute('aria-selected',String(on));
+      }
+      if(tabKey==='ideas')renderIdeas();
+      if(tabKey==='manuscript'){
+        try{
+          const cached=JSON.parse(localStorage.getItem(`manuscript.unified.review.v2:${currentProjectKeyForReview()}`)||'null');
+          if(cached?.items?.length&&!msReviewList.children.length)renderDockedReviewItems(cached.items,true);
+        }catch{}
+      }
+    };
+    const reviewSubNav=el('div',{class:'ws-review-subtabs',role:'tablist','aria-label':'Prüf-Bereiche'},
+      ...[['spell','Schreibprüfung'],['manuscript','Manuskript'],['ideas','Ideen']].map(([k,lbl])=>{
+        const b=button(lbl,()=>switchReviewSubTab(k),{class:'ws-review-subtab',role:'tab','aria-selected':String(k==='spell')});
+        subTabBtns[k]=b;
+        return b;
+      })
+    );
+    window.manuscriptOpenDockedReview=(subTab='manuscript')=>{
+      side.show('review');
+      switchReviewSubTab(subTab);
+      if(subTab==='manuscript'&&!msReviewList.children.length){
+        runDockedManuscriptReview(true);
+      }
+    };
+    side.bodies.review.append(reviewSubNav,spellPane,msReviewPane,ideasPane);
+    switchReviewSubTab('spell');
+
     const isDialectHit=(i)=>Boolean(i&&(i.categoryGroup==='dialect'||/Sprachvariante|UK\/US-Schreibweise/i.test(String(i.message||''))));
     document.addEventListener('manuscript-review',event=>{
       const pack=event.detail,allIssues=Array.isArray(pack)?pack:(pack?.issues||[]);
@@ -3229,6 +3582,7 @@ export function installShell(ctx){
     });
     document.addEventListener('manuscript-review-focus',()=>{
       side.show('review');
+      switchReviewSubTab('spell');
     });
   }
 
@@ -3771,7 +4125,52 @@ export function installShell(ctx){
       for(const td of advTabDefs)advTabBtns[td.id].setAttribute('aria-selected',String(td.id===activeAdvTab));
       paintAdvBody();
     };
-    advDrawer.append(advTabsBar,advBody);
+    const nlBoolInput=el('textarea',{
+      rows:2,
+      class:'lit-nl-input',
+      placeholder:'Beschreibe in eigenen Worten, wonach du suchst (z. B. „Studien zu Biomasse-KWK mit Wärmespeichern, aber keine reine Photovoltaik, ab 2020“) …'
+    });
+    const nlBoolExplain=el('div',{class:'lit-nl-explain',hidden:true});
+    const nlBoolBtn=button('In Boolean-Abfrage umwandeln',async()=>{
+      const raw=nlBoolInput.value.trim();
+      if(raw.length<3){hint('Bitte kurz beschreiben, wonach du suchst.');nlBoolInput.focus();return;}
+      nlBoolBtn.disabled=true;
+      const oldTxt=nlBoolBtn.textContent;
+      nlBoolBtn.textContent='Übersetze …';
+      try{
+        const chosenModel=window.manuscriptAiModel?.get?.()||$('#ai-model')?.value||'';
+        const res=await post('/api/literature/nl-to-boolean',{text:raw,model:chosenModel},'nl-to-boolean');
+        if(res?.booleanQuery){
+          activeAdvTab='command';
+          cmdInput.value=res.booleanQuery;
+          if(res.yearFrom&&!yearFromIn.value)yearFromIn.value=String(res.yearFrom);
+          if(res.yearTo&&!yearToIn.value)yearToIn.value=String(res.yearTo);
+          paintAdvTabs();
+          nlBoolExplain.hidden=false;
+          nlBoolExplain.replaceChildren(
+            el('strong',{text:'Erklärung der Suchanfrage:'}),
+            el('p',{text:res.explanation||res.booleanQuery}),
+            el('div',{class:'tools'},
+              button('Mit dieser Boolean-Abfrage suchen',()=>{advModeActive=true;showLiteratureTab(0);run(1,false);},{class:'primary'}))
+          );
+        }
+      }catch(err){
+        hint(err.message||'Boolean-Übersetzung fehlgeschlagen.');
+      }finally{
+        nlBoolBtn.disabled=false;
+        nlBoolBtn.textContent=oldTxt;
+      }
+    },{class:'primary'});
+    const nlBoolBox=el('div',{class:'lit-nl-box'},
+      el('div',{class:'lit-nl-head'},
+        el('strong',{text:'Natürlichsprachliche Suche → Boolean-Abfrage'}),
+        el('span',{class:'muted',text:'Übersetzt deine Frage automatisch in AND / OR / NOT und erklärt verständlich, wonach gesucht wird.'})
+      ),
+      nlBoolInput,
+      el('div',{class:'tools'},nlBoolBtn),
+      nlBoolExplain
+    );
+    advDrawer.append(nlBoolBox,advTabsBar,advBody);
     paintAdvTabs();
 
     const dbBar=el('div',{class:'lit-db-bar'});
@@ -4122,9 +4521,16 @@ export function installShell(ctx){
           }catch(error){zoteroBtn.disabled=false;hint(error.message);}
         });
 
-        tools.append(citeBtn,bibBtn,zoteroBtn,button('Zur Leseliste',()=>{
-          try{readingList.add(hit);}catch(error){hint(error.message);}
-        }),button('Ähnliche Arbeiten',()=>{
+        const alreadySaved=Boolean(readingList.has?.(hit));
+        const rlBtn=button(alreadySaved?'✓ In Leseliste':'Zur Leseliste',()=>{
+          try{
+            readingList.add(hit);
+            rlBtn.textContent='✓ In Leseliste';
+            rlBtn.classList.add('is-saved');
+            rlBtn.disabled=true;
+          }catch(error){hint(error.message);}
+        },{class:alreadySaved?'is-saved':'',disabled:alreadySaved});
+        tools.append(citeBtn,bibBtn,zoteroBtn,rlBtn,button('Ähnliche Arbeiten',()=>{
           dialog.close();
           openGroundedEvidenceDialog(hit);
         },{title:'Zitationsbeziehungen und ähnliche Arbeiten zu diesem Treffer erkunden'}));
@@ -4368,7 +4774,7 @@ export function installShell(ctx){
       try{hint(await reviewData.importHits(allHits,lastTerm,Object.values(dbInfoMap).filter(db=>db.queried).map(db=>db.label)));}catch(e){hint(e.message);}finally{saveReview.disabled=false;}
     });
     const panels=[el('section',{},searchHead,filterBar,summaryBar,list,loadMoreWrap,saveReview),
-      el('section',{},advTabsBar,advBody,pubQuickBar),
+      el('section',{},nlBoolBox,advTabsBar,advBody,pubQuickBar),
       el('section',{},campus,el('h3',{text:'Datenbanken und Beiträge zur letzten Suche'}),dbBar,linksBar,keysDrawer)];
     const tabs=['Suche & Treffer','Erweiterte Suche','Datenbanken & Zugang'].map((name,i)=>button(name,()=>showLiteratureTab(i),{role:'tab',id:'lit-tab-'+i,'aria-controls':'lit-panel-'+i}));
     function showLiteratureTab(index){
@@ -7659,9 +8065,81 @@ export function installShell(ctx){
           })
         );
 
-        const moreFold=el('details',{class:'conn-more-fold'},
-          el('summary',{text:'Weitere KI-Anbieter (Groq, Grok / xAI, eigener OpenAI-Server)'}),
+        const moreFold=el('details',{class:'conn-more-fold',open:true},
+          el('summary',{text:'Weitere KI-Modelle (Mistral, DeepSeek, Qwen, Cohere, Grok, GitHub Copilot, Groq, eigener Server)'}),
           el('div',{class:'conn-grid'},
+            makeCard({
+              title:'Mistral AI',
+              badgeText:ai.mistral?.connected?'Verbunden':'Nicht verbunden',
+              badgeKind:ai.mistral?.connected?'on':'off',
+              desc:'Europäische Sprachmodelle (Mistral Large) mit starker Deutsch- und Englisch-Qualität.',
+              connected:Boolean(ai.mistral?.connected),
+              testId:'mistral',
+              disconnectKeys:['mistral'],
+              tokenLink:{url:'https://console.mistral.ai/api-keys/',label:'Mistral API-Schlüssel erstellen'},
+              apiFoldLabel:'Mistral API-Schlüssel eintragen',
+              apiFields:[{key:'mistral',label:'Mistral API-Schlüssel',placeholder:'Mistral API-Key',type:'password',required:true}],
+            }),
+            makeCard({
+              title:'DeepSeek',
+              badgeText:ai.deepseek?.connected?'Verbunden':'Nicht verbunden',
+              badgeKind:ai.deepseek?.connected?'on':'off',
+              desc:'DeepSeek Chat & Reasoning-Modelle für komplexe Analysen, Struktur und Formeln.',
+              connected:Boolean(ai.deepseek?.connected),
+              testId:'deepseek',
+              disconnectKeys:['deepseek'],
+              tokenLink:{url:'https://platform.deepseek.com/api_keys',label:'DeepSeek API-Schlüssel erstellen'},
+              apiFoldLabel:'DeepSeek API-Schlüssel eintragen',
+              apiFields:[{key:'deepseek',label:'DeepSeek API-Schlüssel',placeholder:'sk-...',type:'password',required:true}],
+            }),
+            makeCard({
+              title:'Qwen (Alibaba DashScope)',
+              badgeText:ai.qwen?.connected?'Verbunden':'Nicht verbunden',
+              badgeKind:ai.qwen?.connected?'on':'off',
+              desc:'Qwen Plus / Max über die OpenAI-kompatible DashScope-API.',
+              connected:Boolean(ai.qwen?.connected),
+              testId:'qwen',
+              disconnectKeys:['qwen'],
+              tokenLink:{url:'https://dashscope-intl.console.aliyun.com/apiKey',label:'DashScope API-Schlüssel erstellen'},
+              apiFoldLabel:'Qwen / DashScope API-Schlüssel eintragen',
+              apiFields:[{key:'qwen',label:'Qwen / DashScope API-Schlüssel',placeholder:'sk-...',type:'password',required:true}],
+            }),
+            makeCard({
+              title:'Cohere Command',
+              badgeText:ai.cohere?.connected?'Verbunden':'Nicht verbunden',
+              badgeKind:ai.cohere?.connected?'on':'off',
+              desc:'Cohere Command A (v2 Chat API) – besonders stark für präzise Zusammenfassungen und quellennahe Arbeit.',
+              connected:Boolean(ai.cohere?.connected),
+              testId:'cohere',
+              disconnectKeys:['cohere'],
+              tokenLink:{url:'https://dashboard.cohere.com/api-keys',label:'Cohere API-Schlüssel erstellen'},
+              apiFoldLabel:'Cohere API-Schlüssel eintragen',
+              apiFields:[{key:'cohere',label:'Cohere API-Schlüssel',placeholder:'Cohere API-Key',type:'password',required:true}],
+            }),
+            makeCard({
+              title:'GitHub Copilot / Models',
+              badgeText:ai.copilot?.connected?(ai.copilot?.viaGithub?'Aktiv über GitHub':'Verbunden'):'Per GitHub / Token',
+              badgeKind:ai.copilot?.connected?'on':'off',
+              desc:'Nutzt GitHub Models (GPT-4o u. a.) automatisch über dein verbundenes GitHub-Konto oder ein eigenes GitHub-Token mit models:read.',
+              connected:Boolean(ai.copilot?.connected),
+              testId:'copilot',
+              disconnectKeys:['copilot'],
+              tokenLink:{url:'https://github.com/settings/personal-access-tokens/new',label:'GitHub Models Token erstellen (models:read)'},
+              apiFoldLabel:'Optional: separates Copilot-/Models-Token eintragen',
+              apiFields:[{key:'copilot',label:'GitHub Models / Copilot Token',placeholder:'github_pat_...',type:'password',required:true}],
+            }),
+            makeCard({
+              title:'Grok (xAI)',
+              badgeText:ai.grok?.connected?'Verbunden':'Nicht verbunden',
+              badgeKind:ai.grok?.connected?'on':'off',
+              desc:'xAI Grok API für schnelles wissenschaftliches Schreiben & Analysieren.',
+              connected:Boolean(ai.grok?.connected),
+              testId:'grok',
+              disconnectKeys:['xai'],
+              tokenLink:{url:'https://console.x.ai/',label:'xAI API-Schlüssel erstellen'},
+              apiFoldLabel:'API-Schlüssel eintragen',
+              apiFields:[{key:'xai',label:'xAI API-Schlüssel',placeholder:'xai-...',type:'password',required:true}],
+            }),
             makeCard({
               title:'Groq',
               badgeText:ai.groq?.connected?'Verbunden':'Nicht verbunden',
@@ -7672,17 +8150,6 @@ export function installShell(ctx){
               disconnectKeys:['groq'],
               apiFoldLabel:'API-Schlüssel eintragen',
               apiFields:[{key:'groq',label:'Groq API-Schlüssel',placeholder:'gsk_...',type:'password',required:true}],
-            }),
-            makeCard({
-              title:'Grok (xAI)',
-              badgeText:ai.grok?.connected?'Verbunden':'Nicht verbunden',
-              badgeKind:ai.grok?.connected?'on':'off',
-              desc:'xAI Grok API.',
-              connected:Boolean(ai.grok?.connected),
-              testId:'grok',
-              disconnectKeys:['xai'],
-              apiFoldLabel:'API-Schlüssel eintragen',
-              apiFields:[{key:'xai',label:'xAI API-Schlüssel',placeholder:'xai-...',type:'password',required:true}],
             }),
             makeCard({
               title:'Eigener OpenAI-kompatibler Server',
@@ -7700,13 +8167,13 @@ export function installShell(ctx){
               ],
             }),
             makeCard({
-              title:'IdeaLens LoRA GPU-Endpoint (optional)',
+              title:'KI-Herkunftsprüfung GPU-Endpoint (optional)',
               badgeText:ai.idealensLora?.connected?'Verbunden':'Optional (GPU-Server)',
               badgeKind:ai.idealensLora?.connected?'on':'off',
-              desc:'Optionaler eigener GPU-Inference-Endpoint (z. B. Modal, RunPod, HuggingFace Inference oder Instituts-GPU) für das IdeaLens-LoRA-Modell auf Qwen3-4B. Ohne GPU läuft Dual-Lens IdeaLens + ProseLens sofort lokal.',
+              desc:'Optionaler eigener GPU-Inference-Endpoint für vertiefte KI-Herkunftsprüfung. Ohne GPU läuft die Analyse sofort lokal.',
               connected:Boolean(ai.idealensLora?.connected),
               disconnectKeys:['idealens_lora_url','idealens_lora_key'],
-              apiFoldLabel:'IdeaLens LoRA Endpoint verbinden',
+              apiFoldLabel:'GPU-Endpoint verbinden',
               apiFields:[
                 {key:'idealens_lora_url',label:'Endpoint-URL (POST JSON)',placeholder:'https://dein-gpu-endpoint/predict',type:'url',value:ai.idealensLora?.url||'',required:true},
                 {key:'idealens_lora_key',label:'Bearer-Token (optional)',placeholder:'Optionaler API-Schlüssel',type:'password'},
@@ -7820,22 +8287,34 @@ export function installShell(ctx){
         },{class:'primary',title:'Liest deine laufende Zotero-Desktop-Bibliothek direkt über Better BibTeX (Port 23119) – ohne User-ID und ohne API-Key'});
 
         const citGrid=el('div',{class:'conn-grid'},
-          makeCmCard('zotero','Zotero','1-Klick-Verbindung mit lokalem Zotero (Better BibTeX) oder direkter .bib/.ris-Dateiimport – ganz ohne User-ID oder Private Key. Optionale Zotero Web API bleibt zusätzlich unten verfügbar.','.bib,.ris',{
+          makeCmCard('zotero','Zotero','1-Klick-Verbindung mit lokalem Zotero (Better BibTeX), geführter Zotero-Web-Key-Freigabe oder direktem .bib/.ris-Import. Speichert Quellen auch direkt in deine Zotero-Ordner.','.bib,.ris',{
             featured:true,
             testId:'zotero',
             disconnectKeys:['zotero_key','zotero_user'],
+            tokenLink:{url:'https://www.zotero.org/settings/keys/new?name=4writing&library_access=1&notes_access=1&write_access=1&all_groups=write',label:'Zotero Web-Key mit 1 Klick freigeben (inkl. Ordner-Schreibrecht)'},
             extraActions:[connectLocalZoteroBtn],
             apiFoldOpen:false,
-            apiFoldLabel:apps.zotero?.connected?'Optional: Zotero Web API ändern':'Optional: Zotero Cloud Web API (User-ID & Key)',
+            apiFoldLabel:apps.zotero?.connected?'Zotero Web API ändern':'Zotero Cloud Web API (User-ID & Key)',
             apiFields:[
-              {key:'zotero_user',label:'Zotero User-ID (optional)',placeholder:'Numerische User-ID (z. B. 1234567)',type:'text',value:apps.zotero?.userId||'',required:true},
-              {key:'zotero_key',label:'Zotero API-Schlüssel (optional)',placeholder:'Zotero Private Key',type:'password',required:true},
+              {key:'zotero_user',label:'Zotero User-ID',placeholder:'Numerische User-ID (oben auf zotero.org/settings/keys sichtbar)',type:'text',value:apps.zotero?.userId||'',required:true},
+              {key:'zotero_key',label:'Zotero API-Schlüssel',placeholder:'Zotero Private Key',type:'password',required:true},
             ],
           }),
-          makeCmCard('mendeley','Mendeley','Synchronisiere deine Mendeley-Bibliothek über ein Mendeley Access-Token oder importiere deinen Mendeley-.bib/.ris-Export.','.bib,.ris',{
+          makeCmCard('mendeley','Mendeley','Synchronisiere deine Mendeley-Bibliothek per OAuth 2.0, Access-Token oder .bib/.ris-Export und speichere Quellen direkt in Mendeley-Ordner.','.bib,.ris',{
+            oauthProvider:'mendeley',
+            oauthReady:Boolean(apps.mendeley?.oauthReady),
+            oauthLabel:'Mit Mendeley anmelden (OAuth)',
+            callbackUrl:apps.mendeley?.callbackUrl||'',
+            oauthSetup:{
+              summary:'Mendeley OAuth einrichten (Client-ID & Secret)',
+              idKey:'mendeley_client_id',
+              secretKey:'mendeley_client_secret',
+              consoleUrl:'https://dev.mendeley.com/myapps.html',
+              consoleLabel:'Mendeley Developer Portal öffnen',
+            },
             testId:'mendeley',
             disconnectKeys:['mendeley_token'],
-            apiFoldLabel:apps.mendeley?.connected?'Mendeley Access-Token ändern':'Mit Mendeley Access-Token verbinden',
+            apiFoldLabel:apps.mendeley?.connected?'Mendeley Access-Token ändern':'Alternativ: Mit Mendeley Access-Token verbinden',
             apiFields:[
               {key:'mendeley_token',label:'Mendeley Access-Token',placeholder:'Mendeley OAuth/Bearer Access-Token',type:'password',required:true},
             ],
@@ -7907,12 +8386,23 @@ export function installShell(ctx){
         const zenSandboxChk=el('input',{type:'checkbox',checked:Boolean(apps.zenodo?.sandbox)});
         const zenCard=makeCard({
           title:'Zenodo (Open Science · DOI-Archiv)',
-          badgeText:apps.zenodo?.connected?(apps.zenodo?.sandbox?'Verbunden (Sandbox)':'Verbunden (Live · DOI)'):'Sofort per Token',
-          badgeKind:apps.zenodo?.connected?'on':'off',
+          badgeText:apps.zenodo?.connected?(apps.zenodo?.sandbox?'Verbunden (Sandbox)':'Verbunden (Live · DOI)'):apps.zenodo?.oauthReady?'OAuth bereit':'OAuth / Token',
+          badgeKind:apps.zenodo?.connected?'on':apps.zenodo?.oauthReady?'oauth':'off',
           featured:!apps.zenodo?.connected,
           desc:'Gleichwertige Open-Science-Alternative zu GitHub: Manuskripte, Datensätze, Supplementary Information (.tex/.bib), .zenodo.json & CITATION.cff direkt auf Zenodo archivieren und sofort eine zitierbare DOI reservieren.',
+          oauthProvider:'zenodo',
+          oauthReady:Boolean(apps.zenodo?.oauthReady),
+          oauthLabel:'Mit Zenodo anmelden (OAuth)',
+          callbackUrl:apps.zenodo?.callbackUrl||'',
+          oauthSetup:{
+            summary:'Zenodo OAuth einrichten (Client-ID & Secret)',
+            idKey:'zenodo_client_id',
+            secretKey:'zenodo_client_secret',
+            consoleUrl:'https://zenodo.org/account/settings/applications/',
+            consoleLabel:'Zenodo Developer Apps öffnen',
+          },
           tokenLink:{url:'https://zenodo.org/account/settings/applications/tokens/new/',label:'Zenodo Personal Access Token erstellen (deposit:write & deposit:actions)'},
-          apiFoldOpen:!apps.zenodo?.connected,
+          apiFoldOpen:!apps.zenodo?.connected&&!apps.zenodo?.oauthReady,
           connected:Boolean(apps.zenodo?.connected),
           extraActions:apps.zenodo?.connected?[
             button('Auf Zenodo hochladen (DOI)',()=>{dlg.close();openZenodoPushModal();},{class:'primary'}),
@@ -7923,7 +8413,7 @@ export function installShell(ctx){
               hint('Zenodo getrennt.');
             },{class:'quiet'}),
           ]:[],
-          apiFoldLabel:apps.zenodo?.connected?'Zenodo-Token aktualisieren':'Mit Zenodo Personal Access Token verbinden',
+          apiFoldLabel:apps.zenodo?.connected?'Zenodo-Token aktualisieren':'Alternativ: Mit Zenodo Personal Access Token verbinden',
           apiFields:[
             {key:'zenodo_token',label:'Zenodo Access Token',placeholder:'Zenodo Personal Access Token einfügen',type:'password',required:true,customSave:async(inps)=>{
               await post('/api/zenodo/connect',{token:inps.zenodo_token.value.trim(),sandbox:zenSandboxChk.checked});
@@ -8010,6 +8500,76 @@ export function installShell(ctx){
             disconnectKeys:['slack'],
             apiFoldLabel:'Mit Slack Incoming-Webhook-URL verbinden',
             apiFields:[{key:'slack',label:'Slack Webhook-URL',placeholder:'https://hooks.slack.com/services/...',type:'url',required:true}],
+          }),
+          makeCard({
+            title:'Notion (Wissen & Notizen)',
+            badgeText:apps.notion?.connected?'Verbunden':apps.notion?.oauthReady?'OAuth bereit':'OAuth / Token',
+            badgeKind:apps.notion?.connected?'on':apps.notion?.oauthReady?'oauth':'off',
+            desc:'Importiert Forschungsnotizen und Seiten direkt aus deinem Notion-Workspace in das Ideen-Panel der rechten Seitenleiste.',
+            oauthProvider:'notion',
+            oauthReady:Boolean(apps.notion?.oauthReady),
+            oauthLabel:'Mit Notion anmelden (OAuth)',
+            callbackUrl:apps.notion?.callbackUrl||'',
+            oauthSetup:{
+              summary:'Notion OAuth einrichten (Public Integration Client-ID & Secret)',
+              idKey:'notion_client_id',
+              secretKey:'notion_client_secret',
+              consoleUrl:'https://www.notion.so/profile/integrations',
+              consoleLabel:'Notion Integrations öffnen',
+            },
+            tokenLink:{url:'https://www.notion.so/profile/integrations',label:'Notion Integration Token erstellen'},
+            connected:Boolean(apps.notion?.connected),
+            testId:'notion',
+            disconnectKeys:['notion'],
+            extraActions:apps.notion?.connected?[
+              button('Ideen aus Notion holen',()=>{dlg.close();window.manuscriptImportNotionIdeas?.();},{class:'primary'}),
+            ]:[],
+            apiFoldLabel:'Alternativ: Notion Integration Token eintragen',
+            apiFields:[{key:'notion',label:'Notion Integration Token',placeholder:'ntn_... oder secret_...',type:'password',required:true}],
+          }),
+          makeCard({
+            title:'Obsidian (Lokaler Markdown-Vault)',
+            badgeText:'Direkt nutzbar',
+            badgeKind:'on',
+            desc:'Importiere .md-Notizen aus deinem Obsidian-Vault ins Ideen-Panel oder exportiere dein Manuskript inkl. Frontmatter & Ideen als Obsidian-Markdown.',
+            connected:true,
+            extraActions:[
+              button('Notizen (.md) importieren',()=>{dlg.close();window.manuscriptImportObsidianIdeas?.();},{class:'primary'}),
+              button('Als Obsidian .md exportieren',()=>{dlg.close();window.manuscriptExportObsidian?.();},{class:'quiet'}),
+            ],
+          }),
+          makeCard({
+            title:'BioRender (Grafik & Graphical Abstracts)',
+            badgeText:'Studio-Brücke aktiv',
+            badgeKind:'on',
+            desc:'Erstelle im Graphical Abstract Studio ein KI-Briefing inkl. Panel-Struktur & Farbpalette und übernimm es nahtlos nach BioRender, Inkscape oder PowerPoint.',
+            connected:true,
+            extraActions:[
+              button('Graphical Abstract Studio öffnen',()=>{dlg.close();window.manuscriptOpenGraphicsStudio?.();},{class:'primary'}),
+              el('a',{href:'https://app.biorender.com',target:'_blank',rel:'noopener noreferrer',class:'button quiet',text:'BioRender öffnen ↗',style:'text-decoration:none;display:inline-flex;align-items:center'}),
+            ],
+          }),
+          makeCard({
+            title:'ORCID (Autorenprofil)',
+            badgeText:apps.orcid?.connected?(apps.orcid?.orcidId?`Verbunden (${apps.orcid.orcidId})`:'Verbunden'):apps.orcid?.oauthReady?'OAuth bereit':'OAuth / ID',
+            badgeKind:apps.orcid?.connected?'on':apps.orcid?.oauthReady?'oauth':'off',
+            desc:'Verbinde deine ORCID-iD per OAuth 2.0 für Autorenmetadaten, Cover-Letter und Open-Science-Einreichungen.',
+            oauthProvider:'orcid',
+            oauthReady:Boolean(apps.orcid?.oauthReady),
+            oauthLabel:'Mit ORCID anmelden (OAuth)',
+            callbackUrl:apps.orcid?.callbackUrl||'',
+            oauthSetup:{
+              summary:'ORCID OAuth einrichten (Client-ID & Secret)',
+              idKey:'orcid_client_id',
+              secretKey:'orcid_client_secret',
+              consoleUrl:'https://orcid.org/developer-tools',
+              consoleLabel:'ORCID Developer Tools öffnen',
+            },
+            connected:Boolean(apps.orcid?.connected),
+            testId:'orcid',
+            disconnectKeys:['orcid','orcid_id'],
+            apiFoldLabel:'Alternativ: ORCID-iD direkt speichern',
+            apiFields:[{key:'orcid_id',label:'ORCID-iD',placeholder:'0000-0002-1825-0097',type:'text',value:apps.orcid?.orcidId||'',required:true}],
           }),
           makeCard({
             title:'Turnitin / iThenticate (Core API)',
@@ -8252,6 +8812,9 @@ export function installShell(ctx){
 
   const editorial=installEditorialSuite({
     el,button,get,post,editor,setSource,hint,wordMode,shared,openConnectionsHub,
+    openExportFiles:()=>dialogs.exportFiles(),
+    openCloudDialog:()=>dialogs.cloud(),
+    openZenodoDialog:()=>openZenodoPushModal(),
   });
   document.addEventListener('manuscript-add-task',(ev)=>{
     const d=ev?.detail;
@@ -8375,6 +8938,213 @@ export function installShell(ctx){
   };
   setInterval(watchGithub,20000);
   watchGithub();
+
+  // Notion & Obsidian Knowledge Bridges (synced with right-sidebar Prüfung -> Ideen panel)
+  const ideasKeyForCurrentProject=()=>`manuscript.ideas.v1:${String(window.manuscriptActiveProjectId||ctx.projectId||'default')}`;
+  const appendImportedIdeas=(items)=>{
+    const key=ideasKeyForCurrentProject();
+    let existing=[];
+    try{existing=JSON.parse(localStorage.getItem(key)||'[]');}catch{existing=[];}
+    const existingTitles=new Set(existing.map(x=>`${x.title||''}::${(x.body||'').slice(0,80)}`));
+    let added=0;
+    for(const it of items){
+      const title=String(it.title||'').trim();
+      const body=String(it.body||it.text||'').trim();
+      if(!title&&!body)continue;
+      const sig=`${title}::${body.slice(0,80)}`;
+      if(existingTitles.has(sig))continue;
+      existing.unshift({
+        id:'idea-'+Date.now().toString(36)+Math.random().toString(36).slice(2,5),
+        title,
+        body,
+        tag:it.tag||'Idee',
+        createdAt:new Date().toISOString(),
+      });
+      existingTitles.add(sig);
+      added++;
+    }
+    try{localStorage.setItem(key,JSON.stringify(existing));}catch{}
+    return added;
+  };
+
+  window.manuscriptImportNotionIdeas=async(onDone)=>{
+    try{
+      hint('Lade Seiten aus Notion …');
+      const res=await post('/api/notion/ideas',{limit:12});
+      const items=Array.isArray(res?.ideas)?res.ideas:[];
+      if(!items.length){
+        hint('Keine freigegebenen Notion-Seiten gefunden. Bitte in Notion Seiten mit deiner Integration teilen.');
+        return;
+      }
+      const added=appendImportedIdeas(items.map(p=>({title:p.title,body:p.text,tag:'Idee'})));
+      if(typeof onDone==='function')onDone();
+      else {
+        side.show('review');
+        document.querySelectorAll('.ws-review-subtab').forEach(b=>{if(b.textContent==='Ideen')b.click();});
+      }
+      hint(added>0?`${added} Notion-Seiten ins Ideen-Panel übernommen.`:'Alle gefundenen Notion-Seiten sind bereits im Ideen-Panel.');
+    }catch(err){
+      if(/nicht verbunden/i.test(String(err?.message||''))){
+        hint('Notion ist noch nicht verbunden – öffne „Verbindungen → Apps“.');
+        openConnectionsHub('apps');
+      }else{
+        hint(err?.message||'Notion-Import fehlgeschlagen.');
+      }
+    }
+  };
+
+  window.manuscriptImportObsidianIdeas=(onDone)=>{
+    const inp=el('input',{type:'file',accept:'.md,.markdown,.txt',multiple:true,hidden:true});
+    inp.onchange=async()=>{
+      const files=[...(inp.files||[])];
+      inp.remove();
+      if(!files.length)return;
+      const imported=[];
+      for(const f of files.slice(0,25)){
+        const raw=await f.text();
+        // Strip YAML frontmatter for clean note body
+        const body=raw.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n*/,'').trim().slice(0,2400);
+        const title=f.name.replace(/\.(md|markdown|txt)$/i,'');
+        imported.push({title,body,tag:'Idee'});
+      }
+      const added=appendImportedIdeas(imported);
+      if(typeof onDone==='function')onDone();
+      else{
+        side.show('review');
+        document.querySelectorAll('.ws-review-subtab').forEach(b=>{if(b.textContent==='Ideen')b.click();});
+      }
+      hint(`${added} Obsidian-Notiz(en) ins Ideen-Panel importiert.`);
+    };
+    document.body.append(inp);
+    inp.click();
+  };
+
+  window.manuscriptExportObsidian=()=>{
+    const src=String(editor?.value||'');
+    const titleMatch=src.match(/\\title(?:\[[^\]]*\])?\{([\s\S]*?)\}/);
+    const title=(titleMatch?titleMatch[1].replace(/\\[a-zA-Z]+\*?(\[[^\]]*\])?/g,'').replace(/[{}]/g,'').trim():'')
+      ||String(document.querySelector('#doc-title')?.textContent||'Manuskript').trim();
+    const slug=title.toLowerCase().replace(/[^a-z0-9äöüß]+/gi,'-').replace(/^-+|-+$/g,'')||'manuskript';
+    let body=src;
+    const bodyMatch=src.match(/\\begin\{document\}([\s\S]*?)\\end\{document\}/);
+    if(bodyMatch)body=bodyMatch[1];
+    body=body
+      .replace(/\\maketitle/g,'')
+      .replace(/\\section\*?\{([^}]*)\}/g,'\n## $1\n')
+      .replace(/\\subsection\*?\{([^}]*)\}/g,'\n### $1\n')
+      .replace(/\\subsubsection\*?\{([^}]*)\}/g,'\n#### $1\n')
+      .replace(/\\textbf\{([^}]*)\}/g,'**$1**')
+      .replace(/\\emph\{([^}]*)\}/g,'*$1*')
+      .replace(/\\textit\{([^}]*)\}/g,'*$1*')
+      .replace(/\\cite[a-z]*\*?(?:\[[^\]]*\])*\{([^}]*)\}/g,'[@$1]')
+      .replace(/\n{3,}/g,'\n\n')
+      .trim();
+    let ideas=[];
+    try{ideas=JSON.parse(localStorage.getItem(ideasKeyForCurrentProject())||'[]');}catch{ideas=[];}
+    const ideasMd=ideas.length
+      ? '\n\n---\n\n## Ideen & Notizen\n\n'+ideas.map(i=>`### ${i.title||i.tag||'Notiz'} (#${(i.tag||'idee').toLowerCase()})\n${i.body||''}`).join('\n\n')
+      : '';
+    const md=`---\ntitle: "${title.replace(/"/g,'\\"')}"\ncreated: "${new Date().toISOString().slice(0,10)}"\ntags:\n  - 4writing\n  - manuscript\n---\n\n# ${title}\n\n${body}${ideasMd}\n`;
+    const blob=new Blob([md],{type:'text/markdown;charset=utf-8'});
+    const a=el('a',{href:URL.createObjectURL(blob),download:`${slug}-obsidian.md`});
+    document.body.append(a);
+    a.click();
+    setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},1000);
+    hint(`Als Obsidian-Markdown exportiert (${slug}-obsidian.md).`);
+  };
+
+  window.manuscriptOpenDownloadDialog=async()=>{
+    document.querySelector('#download-apps-dialog')?.remove();
+    const dlg=el('dialog',{id:'download-apps-dialog',class:'conn-hub-dialog','aria-label':'4writing herunterladen'});
+    const bodyWrap=el('div',{class:'conn-body'});
+    const tabsBar=el('div',{class:'conn-tabs'});
+    let activeTab='desktop';
+    let catalog=null;
+
+    const renderBody=()=>{
+      if(!catalog){
+        bodyWrap.replaceChildren(el('p',{class:'muted',text:'Lade verfügbare Pakete …'}));
+        return;
+      }
+      if(activeTab==='desktop'){
+        const cards=(catalog.desktop||[]).map(item=>el('article',{class:'conn-card'},
+          el('div',{class:'conn-card-head'},
+            el('div',{class:'conn-card-title'},el('span',{text:item.name})),
+            el('span',{class:'conn-badge on',text:item.directInstaller?'Installer':'1-Klick-Paket'})),
+          el('p',{class:'conn-desc',text:`${item.arch} · ${item.packageLabel}`}),
+          el('p',{class:'muted',style:'font-size:12px;margin:4px 0 10px',text:item.requirements}),
+          el('div',{class:'conn-actions'},
+            el('a',{href:item.downloadUrl,download:item.filename,class:'button primary',text:'Paket herunterladen',style:'text-decoration:none;display:inline-flex;align-items:center'}))
+        ));
+        bodyWrap.replaceChildren(
+          el('p',{class:'muted',style:'margin:0 0 10px;font-size:12.5px',text:'Die Desktop-App startet 4writing lokal auf deinem Rechner (inkl. Electron-Fenster, voller LaTeX-Vorlagen und lokalem Dateisystem).'}),
+          el('div',{class:'conn-grid'},...cards)
+        );
+      }else{
+        const cards=(catalog.mobile||[]).map(item=>el('article',{class:'conn-card'},
+          el('div',{class:'conn-card-head'},
+            el('div',{class:'conn-card-title'},el('span',{text:item.name})),
+            el('span',{class:'conn-badge oauth',text:item.mode==='apk'?'APK':'PWA / Mobil'})),
+          el('p',{class:'conn-desc',text:item.packageLabel}),
+          el('ol',{style:'margin:6px 0 10px;padding-left:18px;font-size:12px;line-height:1.5'},
+            ...(item.steps||[]).map(s=>el('li',{text:s}))),
+          el('div',{class:'conn-actions'},
+            pwaController?.canInstall?.()?button('Jetzt als App installieren',async()=>{
+              await pwaController.promptInstall();
+            },{class:'primary'}):null,
+            item.downloadUrl?el('a',{href:item.downloadUrl,download:item.filename||'',class:'button quiet',text:'Android-Paket (.zip)',style:'text-decoration:none;display:inline-flex;align-items:center'}):null)
+        ));
+        bodyWrap.replaceChildren(
+          el('p',{class:'muted',style:'margin:0 0 10px;font-size:12.5px',text:'Nutze 4writing auf iPhone, iPad oder Android als installierbare Web-App (offline-fähig mit Touch-Toolbar) oder lade das Android-Paket herunter.'}),
+          el('div',{class:'conn-grid'},...cards)
+        );
+      }
+    };
+
+    const paintTabs=()=>{
+      tabsBar.replaceChildren(
+        ...[['desktop','Desktop-App (macOS · Windows · Linux)'],['mobile','Mobile-App (iOS · Android)']].map(([k,lbl])=>
+          button(lbl,()=>{activeTab=k;paintTabs();renderBody();},{class:activeTab===k?'conn-tab active':'conn-tab'})
+        )
+      );
+    };
+
+    dlg.append(
+      el('div',{class:'conn-header'},
+        el('div',{},
+          el('h2',{text:'4writing herunterladen'}),
+          el('p',{text:'Wähle Desktop oder Mobile und das passende Betriebssystem für deinen Download.'})),
+        button('Schließen',()=>dlg.close(),{class:'quiet'})),
+      tabsBar,
+      bodyWrap,
+      el('div',{class:'actions',style:'justify-content:space-between'},
+        el('a',{href:'https://github.com/MuluundTreviin1130/Editor-new/releases/latest',target:'_blank',rel:'noopener noreferrer',class:'muted',style:'font-size:12px',text:'Alle Releases auf GitHub ↗'}),
+        button('Fertig',()=>dlg.close(),{class:'primary'}))
+    );
+    document.body.append(dlg);
+    dlg.addEventListener('close',()=>dlg.remove());
+    paintTabs();
+    renderBody();
+    dlg.showModal();
+    try{
+      const res=await fetch('/api/downloads/catalog');
+      if(res.ok)catalog=await res.json();
+    }catch{}
+    if(!catalog){
+      catalog={
+        desktop:[
+          {id:'macos',name:'macOS',arch:'Apple Silicon & Intel',packageLabel:'Desktop-Paket (.zip)',downloadUrl:'/api/downloads/package/macos',filename:'4writing-desktop-macos.zip',requirements:'Entpacken & Start-4writing.command doppelklicken.'},
+          {id:'windows',name:'Windows',arch:'Windows 10 / 11 (64-Bit)',packageLabel:'Desktop-Paket (.zip)',downloadUrl:'/api/downloads/package/windows',filename:'4writing-desktop-windows.zip',requirements:'Entpacken & Start-4writing.bat doppelklicken.'},
+          {id:'linux',name:'Linux',arch:'Ubuntu, Debian, Fedora, Arch',packageLabel:'Desktop-Paket (.zip)',downloadUrl:'/api/downloads/package/linux',filename:'4writing-desktop-linux.zip',requirements:'Entpacken & ./start-4writing.sh ausführen.'},
+        ],
+        mobile:[
+          {id:'ios',name:'iOS (iPhone & iPad)',mode:'pwa',packageLabel:'Safari → Teilen → Zum Home-Bildschirm',steps:['Editor in Safari öffnen','Teilen-Symbol antippen → Zum Home-Bildschirm']},
+          {id:'android',name:'Android',mode:'pwa+kit',packageLabel:'Chrome PWA oder Android-Paket (.zip)',downloadUrl:'/api/downloads/package/android',filename:'4writing-android-kit.zip',steps:['In Chrome → App installieren','Oder Android-Paket (.zip) für APK-Build laden']},
+        ],
+      };
+    }
+    renderBody();
+  };
 
   window.manuscriptOpenLiteratureWithQuery=(q)=>openLiterature(q);
   window.manuscriptEditorial=editorial;

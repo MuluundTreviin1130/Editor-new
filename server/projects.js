@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { execFile, execFileSync } from 'node:child_process';
@@ -29,6 +30,7 @@ const UPLOAD_ALLOWED_EXTS = new Set(['.tex', '.bib', '.png', '.jpg', '.jpeg', '.
 let activeSourcePath = fs.existsSync(DEFAULT_SOURCE) ? DEFAULT_SOURCE : '';
 const buildLogs = new Map();
 const buildRunning = new Set();
+const buildPromises = new Map();
 const projectNames = new Map();
 
 export const NATIVE_TEX_TOOLS = detectNativeTexTools();
@@ -113,8 +115,11 @@ function findLatestPreviewPdf(dir) {
 }
 
 export function resolveProjectSource(key) {
-  if (!key || key === DEFAULT_PROJECT_ID || key === FALLBACK_ASSET_PROJECT_ID) {
+  if (!key || key === DEFAULT_PROJECT_ID) {
     if (fs.existsSync(DEFAULT_SOURCE)) return DEFAULT_SOURCE;
+  }
+  if (key === FALLBACK_ASSET_PROJECT_ID && fs.existsSync(DEFAULT_SOURCE)) {
+    return DEFAULT_SOURCE;
   }
   const dir = path.join(PROJECTS_ROOT, key);
   const srcJson = path.join(dir, 'source.json');
@@ -287,18 +292,41 @@ export function findPreviewPdf(sourcePath) {
   const direct = path.join(dir, `${path.basename(sourcePath, path.extname(sourcePath))}.pdf`);
   if (fs.existsSync(direct)) return direct;
 
-  // Only fall back to pre-existing static layout-preview PDFs when no PDF compiler is available
+  // Only fall back to pre-existing static layout-preview PDFs of THIS EXACT project when no PDF compiler is available
   if (!hasBuiltinPdfEngine() && !NATIVE_TEX_COMPILER) {
     const p1 = findLatestPreviewPdf(path.join(PROJECTS_ROOT, key, 'layout-preview'));
     if (p1) return p1;
-
-    if (key === DEFAULT_PROJECT_ID) {
-      const p2 = findLatestPreviewPdf(path.join(PROJECTS_ROOT, FALLBACK_ASSET_PROJECT_ID, 'layout-preview'));
-      if (p2) return p2;
-    }
   }
 
   return '';
+}
+
+function previewMetaPath(sourcePath) {
+  return path.join(PROJECTS_ROOT, projectKey(sourcePath), 'compiled', 'preview-meta.json');
+}
+
+function sourceContentHash(text) {
+  return crypto.createHash('sha1').update(String(text || ''), 'utf8').digest('hex');
+}
+
+export function recordCompiledPreviewMeta(sourcePath, { sourceText, template = '', isTemplateOverride = false } = {}) {
+  try {
+    const text = typeof sourceText === 'string' ? sourceText : readSourceText(sourcePath);
+    const metaPath = previewMetaPath(sourcePath);
+    fs.mkdirSync(path.dirname(metaPath), { recursive: true });
+    fs.writeFileSync(
+      metaPath,
+      JSON.stringify({
+        sourceHash: sourceContentHash(text),
+        template: String(template || ''),
+        isTemplateOverride: Boolean(isTemplateOverride),
+        updatedAt: Date.now(),
+      }),
+      'utf8',
+    );
+  } catch {
+    // best-effort metadata
+  }
 }
 
 export function isCompiledPdfStale(sourcePath) {
@@ -307,7 +335,17 @@ export function isCompiledPdfStale(sourcePath) {
   try {
     const pdfMtime = fs.statSync(pdf).mtimeMs;
     const srcMtime = fs.statSync(sourcePath).mtimeMs;
-    return srcMtime > pdfMtime;
+    if (srcMtime > pdfMtime) return true;
+    const metaPath = previewMetaPath(sourcePath);
+    if (fs.existsSync(metaPath)) {
+      const meta = readJsonSafe(metaPath, null);
+      if (meta?.isTemplateOverride) return true;
+      if (meta?.sourceHash) {
+        const curHash = sourceContentHash(readSourceText(sourcePath));
+        if (curHash !== meta.sourceHash) return true;
+      }
+    }
+    return false;
   } catch {
     return true;
   }
@@ -318,7 +356,7 @@ export function getReferencePdfDirs(sourcePath) {
   const pDir = projectDir(sourcePath);
   const d1 = path.join(pDir, 'reference-pdfs');
   if (fs.existsSync(d1)) dirs.push(d1);
-  if (projectKey(sourcePath) === DEFAULT_PROJECT_ID) {
+  if (path.resolve(sourcePath) === path.resolve(DEFAULT_SOURCE)) {
     const d2 = path.join(PROJECTS_ROOT, FALLBACK_ASSET_PROJECT_ID, 'reference-pdfs');
     if (fs.existsSync(d2) && !dirs.includes(d2)) dirs.push(d2);
   }
@@ -328,7 +366,7 @@ export function getReferencePdfDirs(sourcePath) {
 export function getZoteroMapPath(sourcePath) {
   const p1 = path.join(projectDir(sourcePath), 'zotero-references.json');
   if (fs.existsSync(p1)) return p1;
-  if (projectKey(sourcePath) === DEFAULT_PROJECT_ID) {
+  if (path.resolve(sourcePath) === path.resolve(DEFAULT_SOURCE)) {
     const p2 = path.join(PROJECTS_ROOT, FALLBACK_ASSET_PROJECT_ID, 'zotero-references.json');
     if (fs.existsSync(p2)) return p2;
   }
@@ -347,12 +385,35 @@ function execCompiler(cmd, args, cwd, timeoutMs = 45000) {
   });
 }
 
+export async function waitForActiveBuild(sourcePath) {
+  const key = projectKey(sourcePath);
+  const existing = buildPromises.get(key);
+  if (existing) {
+    try {
+      await existing;
+    } catch {
+      // ignore
+    }
+  }
+}
+
 export async function compileProjectPdf(sourcePath, options = {}) {
   const key = projectKey(sourcePath);
   if (buildRunning.has(key) && !options.outPdfPath) {
-    return { ...getBuildStatus(sourcePath), building: true, queued: true };
+    const existing = buildPromises.get(key);
+    if (existing) {
+      try {
+        await existing;
+      } catch {
+        // proceed to fresh build with latest text
+      }
+    }
   }
-  if (!options.outPdfPath) buildRunning.add(key);
+  let resolveBuildPromise = null;
+  if (!options.outPdfPath) {
+    buildRunning.add(key);
+    buildPromises.set(key, new Promise((r) => { resolveBuildPromise = r; }));
+  }
 
   const logs = [];
   let ok = false;
@@ -360,6 +421,12 @@ export async function compileProjectPdf(sourcePath, options = {}) {
   let nativeRes = null;
   let nativeTried = false;
 
+  const text = typeof options.sourceText === 'string' ? options.sourceText : readSourceText(sourcePath);
+  const sourceDocClass = /\\documentclass(?:\[[^\]]*\])?\s*\{([\w./-]+)\}/.exec(text)?.[1]?.trim() || '';
+  const sourceHasPublisherClass = Boolean(
+    sourceDocClass &&
+      !/^(?:article|report|book|letter|minimal|scrartcl|scrreprt|scrbook|memoir)$/i.test(sourceDocClass),
+  );
   const isPublisherTemplate = Boolean(
     options.template &&
       !String(options.template).startsWith('current:') &&
@@ -369,13 +436,14 @@ export async function compileProjectPdf(sourcePath, options = {}) {
     options.requireNativeOnly ||
       options.strictNative ||
       isPublisherTemplate ||
+      sourceHasPublisherClass ||
       options.templateObj?.origin === 'publisher',
   );
   const requireNativeOnly = Boolean(options.requireNativeOnly || forbidInventedPdf);
-  const text = typeof options.sourceText === 'string' ? options.sourceText : readSourceText(sourcePath);
   const outPdf = options.outPdfPath || path.join(PROJECTS_ROOT, key, 'compiled', 'preview.pdf');
   let usedBuiltinFallback = false;
   const templateForNative = options.templateObj || (isPublisherTemplate ? { id: options.template, label: options.template } : null);
+  const classCheckTemplate = templateForNative || (sourceHasPublisherClass ? { docclassName: sourceDocClass } : null);
 
   try {
     const tools = detectNativeTexTools();
@@ -404,10 +472,23 @@ export async function compileProjectPdf(sourcePath, options = {}) {
           columns: options.columns,
           journalOption: options.journalOption || '',
           skipAdaptation: !isPublisherTemplate,
+          signal: options.signal || null,
+          onPhase: options.onPhase || null,
         });
+        if (nativeRes.cancelled) {
+          return {
+            ...getBuildStatus(sourcePath),
+            ok: false,
+            cancelled: true,
+            engine: nativeRes.engine || NATIVE_TEX_COMPILER || '',
+            errorSummary: nativeRes.errorSummary || 'Kompilierung durch eine neuere Anfrage abgelöst.',
+            message: nativeRes.errorSummary || 'Kompilierung durch eine neuere Anfrage abgelöst.',
+            log: '',
+          };
+        }
         if (nativeRes.log) logs.push(nativeRes.log);
         ok = Boolean(nativeRes.ok);
-        if (ok && forbidInventedPdf && !officialClassMatches(templateForNative, nativeRes.loadedClassPath)) {
+        if (ok && forbidInventedPdf && !officialClassMatches(classCheckTemplate, nativeRes.loadedClassPath)) {
           ok = false;
           unlinkPdfIfExists(outPdf);
           nativeRes = {
@@ -463,12 +544,23 @@ export async function compileProjectPdf(sourcePath, options = {}) {
       }
     }
   } finally {
-    if (!options.outPdfPath) buildRunning.delete(key);
+    if (!options.outPdfPath) {
+      buildRunning.delete(key);
+      buildPromises.delete(key);
+      if (resolveBuildPromise) resolveBuildPromise();
+    }
   }
 
   const combinedLog = logs.filter(Boolean).join('\n\n').slice(-60000);
   if (combinedLog) {
     buildLogs.set(key, combinedLog);
+  }
+  if (ok && !options.outPdfPath) {
+    recordCompiledPreviewMeta(sourcePath, {
+      sourceText: text,
+      template: options.template || '',
+      isTemplateOverride: isPublisherTemplate,
+    });
   }
   const status = getBuildStatus(sourcePath);
   if (!ok) {
@@ -550,6 +642,7 @@ export function getBuildStatus(sourcePath) {
     native_tex: Boolean(NATIVE_TEX_COMPILER),
     ok: Boolean(stat) || Boolean(DETECTED_COMPILER),
     pdf_ready: Boolean(stat),
+    stale: stat ? isCompiledPdfStale(sourcePath) : true,
     message: building
       ? 'PDF wird erstellt'
       : DETECTED_COMPILER
@@ -571,30 +664,179 @@ export function setBuildLog(sourcePath, text) {
   buildLogs.set(projectKey(sourcePath), text);
 }
 
-export function createNewProject({ name, tex, bib = '', workProfile = '', subType = '', language = '' }) {
+function escapeLatexTextForImport(str) {
+  return String(str || '')
+    .replace(/\\/g, '\\textbackslash{}')
+    .replace(/([%&_#$])/g, '\\$1')
+    .replace(/\^/g, '\\textasciicircum{}')
+    .replace(/~/g, '\\textasciitilde{}')
+    .replace(/\{/g, '\\{')
+    .replace(/\}/g, '\\}');
+}
+
+async function extractPdfTextFromBuffer(buf) {
+  const tmpFile = path.join(os.tmpdir(), `4w-pdf-import-${crypto.randomBytes(6).toString('hex')}.pdf`);
+  try {
+    fs.writeFileSync(tmpFile, buf);
+    const out = execFileSync('pdftotext', ['-enc', 'UTF-8', '-nopgbrk', tmpFile, '-'], {
+      timeout: 25000,
+      maxBuffer: 16 * 1024 * 1024,
+      encoding: 'utf8',
+    });
+    if (out && out.trim().length > 20) return out;
+  } catch {
+    // Fallback to pdfjs-dist below
+  } finally {
+    try {
+      if (fs.existsSync(tmpFile)) fs.unlinkSync(tmpFile);
+    } catch {
+      // ignore
+    }
+  }
+  try {
+    const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
+    const doc = await pdfjs.getDocument({ data: new Uint8Array(buf), useSystemFonts: true }).promise;
+    const pages = [];
+    for (let p = 1; p <= doc.numPages; p++) {
+      const page = await doc.getPage(p);
+      const tc = await page.getTextContent();
+      let lastY = null;
+      let pageStr = '';
+      for (const item of tc.items || []) {
+        const str = String(item?.str || '');
+        if (!str) continue;
+        const y = Array.isArray(item.transform) ? Math.round(item.transform[5]) : null;
+        if (lastY !== null && y !== null && Math.abs(y - lastY) > 6) {
+          pageStr += Math.abs(y - lastY) > 18 ? '\n\n' : '\n';
+        } else if (pageStr && !pageStr.endsWith(' ') && !pageStr.endsWith('\n')) {
+          pageStr += ' ';
+        }
+        pageStr += str;
+        if (y !== null) lastY = y;
+      }
+      pages.push(pageStr.trim());
+    }
+    return pages.join('\n\n');
+  } catch (err) {
+    throw new Error(`PDF konnte nicht eingelesen werden: ${err?.message || 'Unbekannter Fehler'}`);
+  }
+}
+
+export async function importPdfBufferToLatex(buf, fallbackTitle = 'Importiertes Dokument', language = 'de') {
+  const rawText = await extractPdfTextFromBuffer(buf);
+  const normalized = String(rawText || '')
+    .replace(/\r\n/g, '\n')
+    .replace(/-\n([a-zäöüß])/g, '$1')
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+
+  if (!normalized) {
+    throw new Error('Das PDF enthält keinen extrahierbaren Text (möglicherweise ein reiner Bild-Scan).');
+  }
+
+  const rawBlocks = normalized.split(/\n{2,}/).map((b) => b.replace(/\n+/g, ' ').replace(/\s{2,}/g, ' ').trim()).filter(Boolean);
+  let docTitle = String(fallbackTitle || 'Importiertes Dokument').trim();
+  const bodyLines = [];
+  let abstractText = '';
+  let idx = 0;
+
+  if (rawBlocks.length > 1 && rawBlocks[0].length >= 4 && rawBlocks[0].length <= 160 && !/[.!?]$/.test(rawBlocks[0])) {
+    docTitle = rawBlocks[0];
+    idx = 1;
+  }
+
+  for (; idx < rawBlocks.length; idx++) {
+    const blk = rawBlocks[idx];
+    if (/^(?:abstract|zusammenfassung)[:.\s]*$/i.test(blk) && idx + 1 < rawBlocks.length) {
+      abstractText = rawBlocks[++idx];
+      continue;
+    }
+    const absInline = /^(?:abstract|zusammenfassung)[:.\s]+([\s\S]+)$/i.exec(blk);
+    if (absInline && !abstractText && idx < 4) {
+      abstractText = absInline[1].trim();
+      continue;
+    }
+    const subSubM = /^(\d+\.\d+\.\d+)\.?\s+([^\n]{2,110})$/.exec(blk);
+    if (subSubM && !/[.!?]$/.test(subSubM[2])) {
+      bodyLines.push(`\\subsubsection{${escapeLatexTextForImport(subSubM[2])}}`);
+      continue;
+    }
+    const subM = /^(\d+\.\d+)\.?\s+([^\n]{2,110})$/.exec(blk);
+    if (subM && !/[.!?]$/.test(subM[2])) {
+      bodyLines.push(`\\subsection{${escapeLatexTextForImport(subM[2])}}`);
+      continue;
+    }
+    const secM = /^(\d+)\.?\s+([A-ZÄÖÜ][^\n]{2,100})$/.exec(blk);
+    if (secM && !/[.!?]$/.test(secM[2])) {
+      bodyLines.push(`\\section{${escapeLatexTextForImport(secM[2])}}`);
+      continue;
+    }
+    if (
+      blk.length >= 3 &&
+      blk.length <= 72 &&
+      /^(?:Introduction|Einleitung|Background|Grundlagen|Methods?|Methodik|Methodology|Materials and Methods|Results?|Ergebnisse|Discussion|Diskussion|Conclusions?|Fazit|Schlussfolgerung|References|Literatur|Acknowledgements?|Danksagung)$/i.test(blk)
+    ) {
+      bodyLines.push(`\\section{${escapeLatexTextForImport(blk)}}`);
+      continue;
+    }
+    bodyLines.push(escapeLatexTextForImport(blk));
+  }
+
+  const babelOpt = language === 'en' ? 'english' : 'ngerman';
+  const texParts = [
+    '\\documentclass[11pt,a4paper]{article}',
+    '\\usepackage[utf8]{inputenc}',
+    '\\usepackage[T1]{fontenc}',
+    `\\usepackage[${babelOpt}]{babel}`,
+    '\\usepackage{graphicx}',
+    '\\usepackage{booktabs}',
+    '\\usepackage{amsmath,amssymb}',
+    '\\usepackage{hyperref}',
+    `\\title{${escapeLatexTextForImport(docTitle)}}`,
+    '\\date{}',
+    '\\begin{document}',
+    '\\maketitle',
+    '',
+  ];
+  if (abstractText) {
+    texParts.push('\\begin{abstract}', escapeLatexTextForImport(abstractText), '\\end{abstract}', '');
+  }
+  if (!bodyLines.some((l) => l.startsWith('\\section{'))) {
+    texParts.push(language === 'en' ? '\\section{Overview}' : '\\section{Inhalt}', '');
+  }
+  texParts.push(bodyLines.join('\n\n'), '', '\\end{document}', '');
+  return { latex: texParts.join('\n'), title: docTitle };
+}
+
+export function createNewProject({ name, tex, bib = '', workProfile = '', subType = '', language = '', citationStyle = '' }) {
   const slug = sanitizeSlug(name, 'manuskript');
   const suffix = crypto.randomBytes(4).toString('hex');
   const folder = path.join(PROJECTS_ROOT, `custom-${slug}-${suffix}`, 'files');
   fs.mkdirSync(folder, { recursive: true });
   const texPath = path.join(folder, 'main.tex');
+  const babelOpt = String(language || 'de').toLowerCase().startsWith('en') ? 'english' : 'ngerman';
   const defaultTex =
     String(tex || '').trim() ||
     [
       '\\documentclass[11pt,a4paper]{article}',
       '\\usepackage[utf8]{inputenc}',
       '\\usepackage[T1]{fontenc}',
+      `\\usepackage[${babelOpt}]{babel}`,
       '\\usepackage{graphicx}',
       '\\usepackage{booktabs}',
+      '\\usepackage{amsmath,amssymb}',
       `\\title{${String(name || 'Neues Manuskript').replace(/[{}]/g, '')}}`,
+      '\\date{}',
       '\\begin{document}',
       '\\maketitle',
       '',
       '\\begin{abstract}',
-      'Kurze Zusammenfassung des Manuskripts.',
+      babelOpt === 'english' ? 'Brief summary of the document.' : 'Kurze Zusammenfassung des Dokuments.',
       '\\end{abstract}',
       '',
-      '\\section{Einleitung}',
-      'Hier beginnt der Haupttext.',
+      babelOpt === 'english' ? '\\section{Introduction}' : '\\section{Einleitung}',
+      babelOpt === 'english' ? 'Start writing your main text here.' : 'Hier beginnt der Haupttext.',
       '',
       '\\bibliographystyle{plain}',
       '\\bibliography{references}',
@@ -609,14 +851,16 @@ export function createNewProject({ name, tex, bib = '', workProfile = '', subTyp
   const pDir = path.join(PROJECTS_ROOT, key);
   writeJsonSafe(path.join(pDir, 'source.json'), texPath);
   writeJsonSafe(path.join(pDir, 'name.json'), { name: String(name || 'Neues Manuskript').trim().slice(0, 120) });
-  if (workProfile || subType) {
+  if (workProfile || subType || language || citationStyle) {
     const profileValue = {
       workProfile: String(workProfile || 'custom').slice(0, 48),
       subType: String(subType || '').slice(0, 80),
-      kind: String(subType || workProfile || 'Fachartikel').slice(0, 80),
+      kind: String(subType || workProfile || 'Dokument').slice(0, 80),
       language: String(language || 'de').slice(0, 16),
+      citationStyle: String(citationStyle || '').slice(0, 32),
+      templateMode: 'neutral',
       createdFromOnboarding: true,
-      uiPresetVersion: 1,
+      uiPresetVersion: 2,
     };
     writeJsonSafe(path.join(pDir, 'profile.json'), {
       version: crypto.randomUUID(),
@@ -634,7 +878,7 @@ export function createNewProject({ name, tex, bib = '', workProfile = '', subTyp
   };
 }
 
-export async function uploadProjectBundle({ name, files = [] }) {
+export async function uploadProjectBundle({ name, files = [], workProfile = '', subType = '', language = 'de', citationStyle = '' }) {
   if (!Array.isArray(files) || !files.length) {
     throw new Error('Keine Dateien zum Hochladen ausgewählt.');
   }
@@ -645,6 +889,7 @@ export async function uploadProjectBundle({ name, files = [] }) {
 
   let primaryTex = '';
   let hasBib = false;
+  const uploadedPdfCandidates = [];
 
   for (const item of files) {
     const rawName = String(item?.name || '').replace(/\\/g, '/').replace(/^\/+/, '');
@@ -690,6 +935,10 @@ export async function uploadProjectBundle({ name, files = [] }) {
       throw new Error(`Dateityp ${ext || '(unbekannt)'} wird nicht unterstützt.`);
     }
 
+    if (ext === '.pdf') {
+      uploadedPdfCandidates.push({ rawName, buf });
+    }
+
     const safeName = ['.png', '.jpg', '.jpeg'].includes(ext) && !rawName.includes('/')
       ? path.join('figures', path.basename(rawName))
       : rawName;
@@ -702,8 +951,20 @@ export async function uploadProjectBundle({ name, files = [] }) {
     if (ext === '.bib') hasBib = true;
   }
 
+  if (!primaryTex && uploadedPdfCandidates.length) {
+    const firstPdf = uploadedPdfCandidates[0];
+    const converted = await importPdfBufferToLatex(
+      firstPdf.buf,
+      name || path.basename(firstPdf.rawName, '.pdf'),
+      language || 'de'
+    );
+    const dest = assertPathWithin(baseFolder, path.join(baseFolder, 'main.tex'));
+    fs.writeFileSync(dest, converted.latex, 'utf8');
+    primaryTex = dest;
+  }
+
   if (!primaryTex) {
-    throw new Error('Im Upload wurde keine .tex- oder .docx-Hauptdatei gefunden.');
+    throw new Error('Im Upload wurde keine .tex-, .docx- oder .pdf-Hauptdatei gefunden.');
   }
   if (!hasBib) {
     const bibDest = path.join(path.dirname(primaryTex), 'references.bib');
@@ -715,6 +976,21 @@ export async function uploadProjectBundle({ name, files = [] }) {
   const displayName = String(name || path.basename(primaryTex, '.tex')).trim().slice(0, 120);
   writeJsonSafe(path.join(pDir, 'source.json'), primaryTex);
   writeJsonSafe(path.join(pDir, 'name.json'), { name: displayName });
+  if (workProfile || subType || language || citationStyle) {
+    writeJsonSafe(path.join(pDir, 'profile.json'), {
+      version: crypto.randomUUID(),
+      value: {
+        workProfile: String(workProfile || 'custom').slice(0, 48),
+        subType: String(subType || '').slice(0, 80),
+        kind: String(subType || workProfile || 'Dokument').slice(0, 80),
+        language: String(language || 'de').slice(0, 16),
+        citationStyle: String(citationStyle || '').slice(0, 32),
+        templateMode: 'neutral',
+        createdFromOnboarding: true,
+        uiPresetVersion: 2,
+      },
+    });
+  }
   setActiveProject(primaryTex);
   return { ok: true, project: key, name: displayName, path: path.relative(ROOT, primaryTex) };
 }
@@ -766,8 +1042,10 @@ export async function exportProjectZip(sourcePath, overrideText) {
 
 export function figuresFolder(sourcePath) {
   const base = path.dirname(sourcePath);
-  const vienna = path.join(base, 'Figures', 'Vienna_MES_paper');
-  if (fs.existsSync(vienna)) return vienna;
+  if (path.resolve(sourcePath) === path.resolve(DEFAULT_SOURCE)) {
+    const vienna = path.join(base, 'Figures', 'Vienna_MES_paper');
+    if (fs.existsSync(vienna)) return vienna;
+  }
   const figs = path.join(base, 'Figures');
   if (fs.existsSync(figs)) return figs;
   const lower = path.join(base, 'figures');
@@ -838,7 +1116,7 @@ export function resolveFigureFile(sourcePath, name) {
     path.join(figuresFolder(sourcePath), clean),
     path.join(base, 'Figures', clean),
     path.join(base, 'figures', clean),
-    ...(projectKey(sourcePath) === DEFAULT_PROJECT_ID
+    ...(path.resolve(sourcePath) === path.resolve(DEFAULT_SOURCE)
       ? [
           path.join(ROOT, 'editing-qa-review', clean),
           path.join(ROOT, 'editing-qa-review', 'Figures', 'Vienna_MES_paper', path.basename(clean)),
@@ -891,7 +1169,7 @@ export function removeUploadedFigure(sourcePath, name) {
 export function readReviewData(sourcePath) {
   const reviewFile = `${sourcePath}.review.json`;
   const data = readJsonSafe(reviewFile, null) || { notes: [], tasks: [], talk: [], changes: [] };
-  if (!data.notes?.length && projectKey(sourcePath) === DEFAULT_PROJECT_ID) {
+  if (!data.notes?.length && path.resolve(sourcePath) === path.resolve(DEFAULT_SOURCE)) {
     const inboxDir = path.join(ROOT, 'manuscript_review_inbox');
     if (fs.existsSync(inboxDir)) {
       const inboxNotes = [];

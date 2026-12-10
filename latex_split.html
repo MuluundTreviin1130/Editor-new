@@ -443,7 +443,7 @@ body.closed :is(main,.editor-tools,.word-count,.editor-mode,header>button,header
   <form method="dialog" class="actions"><button>Schließen</button></form>
 </dialog>
 <div id="review-suggestion" aria-label="Schreibvorschlag" hidden></div>
-<dialog id="note-compose"><div id="note-bar"><strong>Kommentar</strong><button type="button" id="note-close">Schließen</button></div><pre id="note-quote"></pre><textarea id="note-text" maxlength="4000" aria-label="Anmerkung"></textarea><p id="note-error" role="status"></p><div class="actions"><button type="button" id="note-team">Für Kollegen merken</button><button type="button" id="note-ai">An die KI senden</button></div></dialog><div id="formula-panel" hidden><div class="formula-head"><strong>Formel</strong><label><input id="formula-inline" type="checkbox"> in der Zeile</label><button type="button" id="formula-close">Schließen</button></div><div id="formula-preview" aria-label="Formelvorschau"></div><div id="formula-symbols"></div><textarea id="formula-code" rows="3" aria-label="Formel"></textarea><button type="button" id="formula-insert">An der Cursorstelle einfügen</button></div><aside id="simultan-pane" hidden><div id="simultan-bar"><strong>Simultanübersetzung</strong><button type="button" id="simultan-close">Schließen</button></div><p>Hier in der Muttersprache schreiben. Die Übersetzung ersetzt den Absatz an der Cursorstelle.</p><textarea id="simultan-draft" aria-label="Text in der Muttersprache"></textarea><p id="simultan-text" role="status"></p></aside><aside id="ai-reply" hidden><div class="reply-bar"><strong>Antwort der KI</strong><button type="button" id="ai-reply-close">Schließen</button></div><p id="ai-answer"></p><p id="ai-replacement"></p><div class="actions"><button type="button" id="ai-apply" hidden>In den Text übernehmen</button></div></aside><aside id="review-dock" hidden aria-label="Schreibvorschläge"></aside>
+<dialog id="note-compose"><div id="note-bar"><strong>Kommentar</strong><button type="button" id="note-close">Schließen</button></div><pre id="note-quote"></pre><textarea id="note-text" maxlength="4000" aria-label="Anmerkung"></textarea><p id="note-error" role="status"></p><div class="actions"><button type="button" id="note-team">Für Kollegen merken</button><button type="button" id="note-ai">An die KI senden</button></div></dialog><div id="formula-panel" class="formula-studio" hidden><div class="formula-head"><strong>Formel-Studio</strong><label class="formula-inline-toggle"><input id="formula-inline" type="checkbox"> In der Zeile</label><button type="button" id="formula-close">Schließen</button></div><div class="formula-tabs" role="tablist"><button type="button" class="formula-tab is-active" data-ftab="palette" aria-selected="true">Symbole &amp; Strukturen</button><button type="button" class="formula-tab" data-ftab="ai" aria-selected="false">KI-Formel-Assistent</button></div><div id="formula-preview" aria-label="Formelvorschau"></div><div id="formula-tab-palette"><div id="formula-cats" class="formula-cats" role="tablist"></div><div id="formula-symbols" class="formula-symbols-grid"></div></div><div id="formula-tab-ai" hidden><div id="formula-notation-strip" class="formula-notation-strip"></div><textarea id="formula-ai-prompt" rows="2" placeholder="Formel in eigenen Worten beschreiben (z. B. elektrischer Gesamtwirkungsgrad mit den Symbolen dieses Manuskripts)"></textarea><div class="formula-ai-controls"><label class="formula-inline-toggle"><input id="formula-ai-refine" type="checkbox"> Aktuelle Formel weiterentwickeln</label><button type="button" id="formula-ai-run" class="primary">Formel erstellen</button></div><p id="formula-ai-status" role="status" class="muted"></p><div id="formula-ai-results" class="formula-ai-results"></div></div><label class="formula-code-label" for="formula-code">LaTeX-Formelcode</label><textarea id="formula-code" rows="3" aria-label="Formel" placeholder="z. B. \eta_{\mathrm{el}} = \frac{P_{\mathrm{el}}}{\dot{Q}_{\mathrm{th}}}"></textarea><div class="formula-foot"><button type="button" id="formula-clear">Leeren</button><button type="button" id="formula-insert" class="primary">An der Cursorstelle einfügen</button></div></div><aside id="simultan-pane" hidden><div id="simultan-bar"><strong>Simultanübersetzung</strong><button type="button" id="simultan-close">Schließen</button></div><p>Hier in der Muttersprache schreiben. Die Übersetzung ersetzt den Absatz an der Cursorstelle.</p><textarea id="simultan-draft" aria-label="Text in der Muttersprache"></textarea><p id="simultan-text" role="status"></p></aside><aside id="ai-reply" hidden><div class="reply-bar"><strong>Antwort der KI</strong><button type="button" id="ai-reply-close">Schließen</button></div><p id="ai-answer"></p><p id="ai-replacement"></p><div class="actions"><button type="button" id="ai-apply" hidden>In den Text übernehmen</button></div></aside><aside id="review-dock" hidden aria-label="Schreibvorschläge"></aside>
 <dialog id="note-inbox"><h2>Kommentare</h2><div id="note-list"></div><p>Beim Senden erhält das Sprachmodell die markierte Stelle und deine Anmerkung.</p><button id="notes-send">Alle offenen senden</button> <button id="notes-copy">Für Chat kopieren</button> <button id="notes-close">Schließen</button></dialog>
 <button type="button" id="pdf-comment" hidden>PDF-Stelle kommentieren</button>
 <dialog id="reference-dialog" aria-labelledby="reference-title">
@@ -614,7 +614,7 @@ body.closed :is(main,.editor-tools,.word-count,.editor-mode,header>button,header
   </form>
 </dialog>
 <script type="module">
-import {getDocument,GlobalWorkerOptions,TextLayer} from '/assets/build/pdf.min.mjs';
+import {getDocument,GlobalWorkerOptions,TextLayer} from '/assets/legacy/build/pdf.min.mjs';
 import {citationContext,citationEdit,citationKey,citationLabel} from '/writing/citations.mjs';
 import {request} from '/writing/authoring.mjs';
 import {installShared} from '/writing/shared.mjs';
@@ -644,7 +644,7 @@ async function readJsonSafe(response){
     return {message:clean||('Unerwartete Antwort (HTTP '+response.status+')')};
   }
 }
-GlobalWorkerOptions.workerSrc='/assets/build/pdf.worker.min.mjs';
+GlobalWorkerOptions.workerSrc='/assets/legacy/build/pdf.worker.min.mjs';
 const editor=document.querySelector('#source'), button=document.querySelector('#update'), state=document.querySelector('#state'), pages=document.querySelector('#pages');
 let revision='', saved='', pdfRevision='', activePdf, observer, busy=false, notice='', dirty=false;
 document.querySelector('#state').after(document.querySelector('#reload-controls').content);
@@ -920,13 +920,15 @@ let pdfWorkerReadyPromise=null;
 let inFlightPdfUrl='';
 let inFlightPdfPromise=null;
 
-const DIRECT_PDF_WORKER_URL=new URL('/assets/build/pdf.worker.min.mjs',location.href).href;
+let fallbackPdfBlobUrl='';
+
+const DIRECT_PDF_WORKER_URL=new URL('/assets/legacy/build/pdf.worker.min.mjs',location.href).href;
 GlobalWorkerOptions.workerSrc=DIRECT_PDF_WORKER_URL;
 
 async function preloadInThreadPdfWorker(){
   if(globalThis.pdfjsWorker?.WorkerMessageHandler)return true;
   try{
-    const mod=await import('/assets/build/pdf.worker.min.mjs');
+    const mod=await import('/assets/legacy/build/pdf.worker.min.mjs');
     if(mod?.WorkerMessageHandler){
       globalThis.pdfjsWorker=mod;
       return true;
@@ -953,39 +955,136 @@ window.manuscriptSetPdfCompilingState=(active,label)=>{
     existing?.remove();
     return;
   }
-  const target=pages.querySelector('#pdf-sheets')||pages;
+  const barNow=pages.querySelector('#pdf-pane-bar');
   let banner=existing;
   if(!banner){
     banner=document.createElement('div');
     banner.id='pdf-compile-banner';
     banner.className='pdf-loading-note';
-    banner.style.cssText='margin:10px auto;padding:10px 14px;font-weight:600;color:#145c4e;border-color:#8ec5b7;background:#eef8f5;';
+    banner.style.cssText='position:sticky;top:40px;z-index:24;margin:8px 12px;padding:9px 14px;font-weight:600;color:#145c4e;border:1px solid #8ec5b7;border-radius:8px;background:#eef8f5;box-shadow:0 2px 8px rgba(15,35,30,.08);';
   }
   banner.textContent=label||'Natives LaTeX-PDF wird kompiliert …';
-  if(banner.parentElement!==target)target.prepend(banner);
+  if(barNow&&barNow.parentElement===pages){
+    if(banner.parentElement!==pages||banner.previousElementSibling!==barNow)barNow.after(banner);
+  }else{
+    const target=pages.querySelector('#pdf-sheets')||pages;
+    if(banner.parentElement!==target)target.prepend(banner);
+  }
 };
 
-window.manuscriptCompileTemplatePreview=async(payload,action='compile-template-pdf',label='')=>{
-  const started=await request('/project/template-preview',action,{...payload,async:true});
+let globalCompileSeq=0;
+let activeCompileAbort=null;
+
+async function pollCompileStatus(started,baseLabel,mySeq,signal){
   if(!started?.pending||!started?.token)return started;
   const token=started.token;
   const t0=Date.now();
-  const baseLabel=label||started.title||payload?.template||'Vorlage';
-  for(let i=0;i<180;i++){
-    await new Promise(r=>setTimeout(r,700));
+  let transientErrs=0;
+  for(let i=0;i<300;i++){
+    if(mySeq!==globalCompileSeq||signal?.aborted){
+      const c=new Error('Kompilierung durch eine neuere Anfrage abgelöst.');
+      c.cancelled=true;
+      throw c;
+    }
+    await new Promise(r=>setTimeout(r,600));
+    if(mySeq!==globalCompileSeq||signal?.aborted){
+      const c=new Error('Kompilierung durch eine neuere Anfrage abgelöst.');
+      c.cancelled=true;
+      throw c;
+    }
     const sec=Math.max(1,Math.round((Date.now()-t0)/1000));
-    window.manuscriptSetPdfCompilingState?.(true,`Natives LaTeX-PDF wird erstellt (${baseLabel} · ${sec} s) …`);
-    const resp=await directFetch(scoped('/project/template-status?v='+encodeURIComponent(token)),{credentials:'same-origin',cache:'no-store'});
-    const data=await readJsonSafe(resp);
+    let resp,data;
+    try{
+      resp=await directFetch(scoped('/project/template-status?v='+encodeURIComponent(token)),{credentials:'same-origin',cache:'no-store',signal});
+      data=await readJsonSafe(resp);
+      transientErrs=0;
+    }catch(netErr){
+      if(mySeq!==globalCompileSeq||signal?.aborted||netErr?.name==='AbortError'){
+        const c=new Error('Kompilierung durch eine neuere Anfrage abgelöst.');
+        c.cancelled=true;
+        throw c;
+      }
+      transientErrs+=1;
+      if(transientErrs>=4)throw netErr;
+      continue;
+    }
+    if(mySeq!==globalCompileSeq||signal?.aborted||data?.cancelled||data?.status==='cancelled'){
+      const c=new Error('Kompilierung durch eine neuere Anfrage abgelöst.');
+      c.cancelled=true;
+      throw c;
+    }
     if(!resp.ok){
       const err=new Error(data?.message||data?.errorSummary||('Native LaTeX-Kompilierung fehlgeschlagen (HTTP '+resp.status+').'));
       err.status=resp.status;
       err.data=data;
       throw err;
     }
-    if(!data.pending&&data.status==='ready')return data;
+    if(data.pending||data.status==='pending'){
+      const phaseNote=data.phase?` · ${data.phase}`:'';
+      window.manuscriptSetPdfCompilingState?.(true,`Natives LaTeX-PDF wird erstellt (${baseLabel}${phaseNote} · ${sec} s) …`);
+      continue;
+    }
+    if(data.status==='ready')return data;
   }
-  throw new Error('Zeitüberschreitung bei der nativen LaTeX-Kompilierung.');
+  throw new Error('Zeitüberschreitung bei der nativen LaTeX-Kompilierung (> 180 s).');
+}
+
+window.manuscriptGetCompileSeq=()=>globalCompileSeq;
+
+window.manuscriptCompileTemplatePreview=async(payload,action='compile-template-pdf',label='')=>{
+  const mySeq=++globalCompileSeq;
+  window.__manuscriptCompileSeq=mySeq;
+  try{activeCompileAbort?.abort();}catch{}
+  const ctrl=new AbortController();
+  activeCompileAbort=ctrl;
+  const started=await request('/project/template-preview',action,{...payload,async:true},ctrl.signal);
+  const baseLabel=label||started?.title||payload?.template||'Vorlage';
+  return pollCompileStatus(started,baseLabel,mySeq,ctrl.signal);
+};
+
+window.manuscriptCompileUpdate=async(payload,action='update',label='Manuskript')=>{
+  const mySeq=++globalCompileSeq;
+  window.__manuscriptCompileSeq=mySeq;
+  try{activeCompileAbort?.abort();}catch{}
+  const ctrl=new AbortController();
+  activeCompileAbort=ctrl;
+  const started=await request('/update',action,{...payload,async:true},ctrl.signal);
+  const baseLabel=label||started?.title||'Manuskript';
+  return pollCompileStatus(started,baseLabel,mySeq,ctrl.signal);
+};
+
+window.manuscriptCompileTemplateTest=async(templateId,onProgress=null)=>{
+  const started=await request('/project/template-test','test-template',{template:templateId,async:true});
+  if(!started?.pending||!started?.token)return started;
+  const token=started.token;
+  const t0=Date.now();
+  let transientErrs=0;
+  for(let i=0;i<300;i++){
+    await new Promise(r=>setTimeout(r,600));
+    const sec=Math.max(1,Math.round((Date.now()-t0)/1000));
+    let resp,data;
+    try{
+      resp=await directFetch(scoped('/project/template-test-status?v='+encodeURIComponent(token)),{credentials:'same-origin',cache:'no-store'});
+      data=await readJsonSafe(resp);
+      transientErrs=0;
+    }catch(netErr){
+      transientErrs+=1;
+      if(transientErrs>=4)throw netErr;
+      continue;
+    }
+    if(!resp.ok){
+      const err=new Error(data?.message||('Test-PDF fehlgeschlagen (HTTP '+resp.status+').'));
+      err.status=resp.status;
+      err.data=data;
+      throw err;
+    }
+    if(data.pending||data.status==='pending'){
+      onProgress?.(`Testdokument wird kompiliert (${data.phase||'Kompilierung'} · ${sec} s) …`);
+      continue;
+    }
+    return data;
+  }
+  throw new Error('Zeitüberschreitung beim Erstellen des Test-PDFs.');
 };
 
 async function renderHtmlPreviewFallback(isStillCurrent){
@@ -1073,6 +1172,33 @@ async function showPdf(id, url, force=false) {
       throw Error('Leere PDF-Antwort erhalten.');
     }
 
+    const showNativePdfEmbed=()=>{
+      if(fallbackPdfBlobUrl){
+        try{URL.revokeObjectURL(fallbackPdfBlobUrl);}catch{}
+        fallbackPdfBlobUrl='';
+      }
+      fallbackPdfBlobUrl=URL.createObjectURL(new Blob([pdfBytes],{type:'application/pdf'}));
+      const targetNow=pages.querySelector('#pdf-sheets')||pages;
+      const embedWrap=document.createElement('div');
+      embedWrap.className='sheet pdf-native-embed';
+      embedWrap.style.cssText='width:100%;height:calc(100vh - 150px);min-height:540px;display:flex;flex-direction:column;';
+      const obj=document.createElement('object');
+      obj.type='application/pdf';
+      obj.data=fallbackPdfBlobUrl;
+      obj.style.cssText='width:100%;flex:1;border:0;display:block;';
+      const fallbackMsg=document.createElement('div');
+      fallbackMsg.className='pdf-loading-note';
+      fallbackMsg.textContent='Natives PDF konnte im Canvas-Viewer nicht gerendert werden. Nutze „⬇ PDF“ zum Öffnen.';
+      obj.append(fallbackMsg);
+      embedWrap.append(obj);
+      if(targetNow!==pages)targetNow.replaceChildren(embedWrap);
+      if(isTemplateUrl){
+        activeTemplatePreviewToken=String(id||'');
+        window.manuscriptActiveTemplatePreviewToken=activeTemplatePreviewToken;
+      }
+      pdfRevision=String(id||'').replace(/^pdf-/,'');
+      return true;
+    };
     let doc=null;
     const buildPdfOpts=()=>({
       data:pdfBytes.slice(),
@@ -1096,30 +1222,15 @@ async function showPdf(id, url, force=false) {
       }catch(pdfErr){
         console.warn('[PDF] PDF.js render failed:', pdfErr);
         if(!isStillCurrent())return false;
-        const targetNow=pages.querySelector('#pdf-sheets')||pages;
-        const embedWrap=document.createElement('div');
-        embedWrap.className='sheet pdf-native-embed';
-        embedWrap.style.cssText='width:100%;height:calc(100vh - 150px);min-height:540px;display:flex;flex-direction:column;';
-        const obj=document.createElement('object');
-        obj.type='application/pdf';
-        obj.data=resolvedUrl;
-        obj.style.cssText='width:100%;flex:1;border:0;display:block;';
-        const fallbackMsg=document.createElement('div');
-        fallbackMsg.className='pdf-loading-note';
-        fallbackMsg.textContent='Natives PDF konnte im Canvas-Viewer nicht gerendert werden. Nutze „⬇ PDF“ zum Öffnen.';
-        obj.append(fallbackMsg);
-        embedWrap.append(obj);
-        if(targetNow!==pages)targetNow.replaceChildren(embedWrap);
-        if(isTemplateUrl){
-          activeTemplatePreviewToken=String(id||'');
-          window.manuscriptActiveTemplatePreviewToken=activeTemplatePreviewToken;
-        }
-        pdfRevision=String(id||'').replace(/^pdf-/,'');
-        return true;
+        return showNativePdfEmbed();
       }
     }
     if(!isStillCurrent()){await doc.destroy();return false;}
-    pages.querySelector('#pdf-compile-banner')?.remove();
+    if(fallbackPdfBlobUrl){
+      try{URL.revokeObjectURL(fallbackPdfBlobUrl);}catch{}
+      fallbackPdfBlobUrl='';
+    }
+    if(!window.manuscriptPdfCompiling)pages.querySelector('#pdf-compile-banner')?.remove();
     const first=await doc.getPage(1), size=first.getViewport({scale:1}), old=activePdf, scroll=pages.scrollTop;
     if(old && !force && pdfInteractionActive()){await doc.destroy();return false}
     textSizes.disconnect();
@@ -1181,9 +1292,14 @@ async function showPdf(id, url, force=false) {
     else target.replaceChildren(...sheets);
     pages.scrollTop=scroll;
     sheets.forEach(s=>observer.observe(s));
-    // Eagerly render first 2 pages immediately so PDF is visible even before IntersectionObserver ticks
-    if(sheets[0])renderSheet(sheets[0]);
-    if(sheets[1])renderSheet(sheets[1]);
+    // Eagerly render page 1 and wait for it so the canvas is painted immediately (and fall back cleanly if Canvas fails)
+    if(sheets[0]){
+      await renderSheet(sheets[0]);
+      if(doc===activePdf && !sheets[0].querySelector('canvas')){
+        showNativePdfEmbed();
+      }
+    }
+    if(sheets[1] && doc===activePdf && sheets[0]?.querySelector('canvas'))renderSheet(sheets[1]);
     pdfRevision=String(id||'').replace(/^pdf-/,'');
     if(old)await old.destroy();
     return true;
@@ -2212,23 +2328,26 @@ async function save(rebuild=false){
     const activeTpl=(document.getElementById('word-page-layout')?.value||window.manuscriptActiveTemplateId||chosenLayout||'').trim();
     const colsOverride=window.manuscriptPdfColumnsOverride||undefined;
     const payload=rebuild?{revision,text,base,template:activeTpl||undefined,columns:colsOverride}:{revision,text,base};
-    const result=await request(rebuild?'/update':'/save',rebuild?'update':'save',payload);
+    const result=rebuild
+      ? await window.manuscriptCompileUpdate(payload,'update',activeTpl||'Manuskript')
+      : await request('/save','save',payload);
     const merged=result.text??text;
     if(editor.value===text || merged===text){
-      revision=result.revision;saved=merged;
+      revision=result.revision||revision;saved=merged;
       if(editor.value===text && merged!==text){editor.value=merged;updateWordCount();refreshReview();shared?.refresh();}
     }
     dirty=editor.value!==saved;
     persistDraft();
     notice='';
-    if(rebuild && (result.prebuilt || !result.queued)){
+    if(rebuild && (result.prebuilt || (!result.queued && !result.token && !result.ok))){
       hint('Gespeichert. Live-Vorschau aktualisiert.');
       document.dispatchEvent(new CustomEvent('manuscript-live-preview-refresh'));
     }else if(rebuild){
       window.manuscriptLivePreviewActive=false;
-      const revKey=String(result.revision||Date.now());
+      const revKey=String(result.revision||result.token||Date.now());
       lastStatusPdfRevision=revKey;
-      await showPdf(revKey, scoped('/preview.pdf?v='+encodeURIComponent(revKey)), true);
+      const pdfUrl=result.token?scoped('/project/template.pdf?v='+encodeURIComponent(result.token)):scoped('/preview.pdf?v='+encodeURIComponent(revKey));
+      await showPdf(result.token||revKey, pdfUrl, true);
       hint(result.message||'PDF aktualisiert.');
       document.dispatchEvent(new CustomEvent('manuscript-pdf-updated',{detail:result}));
     }else{
@@ -2236,6 +2355,7 @@ async function save(rebuild=false){
     }
     return !dirty;
   }catch(error){
+    if(error?.cancelled)return true;
     persistDraft();notice=error.message||'Speichern fehlgeschlagen. Der Entwurf bleibt erhalten.';return false;
   }finally{busy=false;button.disabled=false;show();}
 }
@@ -2273,33 +2393,40 @@ const update=async()=>{
       activeTemplatePreviewToken='';
       window.manuscriptActiveTemplatePreviewToken='';
       const colsOverride=window.manuscriptPdfColumnsOverride||undefined;
-      const result=await request('/update','update',{revision,text:editor.value,base:saved,columns:colsOverride});
-      const revKey=String(result.revision||Date.now());
+      const result=await window.manuscriptCompileUpdate({revision,text:editor.value,base:saved,columns:colsOverride},'update','Manuskript');
+      window.manuscriptHideBuildError?.();
+      const revKey=String(result.revision||result.token||Date.now());
       lastStatusPdfRevision=revKey;
-      await showPdf(revKey, scoped('/preview.pdf?v='+encodeURIComponent(revKey)), true);
+      const pdfUrl=result.token?scoped('/project/template.pdf?v='+encodeURIComponent(result.token)):scoped('/preview.pdf?v='+encodeURIComponent(revKey));
+      window.manuscriptPdfCompiling=false;
+      await showPdf(result.token||revKey, pdfUrl, true);
       hint(result.message||'PDF aktualisiert.');
       document.dispatchEvent(new CustomEvent('manuscript-pdf-updated',{detail:result}));
       return;
     }
     const colsOverride=window.manuscriptPdfColumnsOverride||undefined;
-    const journalOpt=activeTpl==='mdpi'?(window.manuscriptMdpiJournal||document.getElementById('mdpi-journal-select')?.value||''):'';
+    const journalOpt=activeTpl==='mdpi'?(window.manuscriptMdpiJournal||document.getElementById('mdpi-journal-select')?.value||'journal'):'';
     const preview=await window.manuscriptCompileTemplatePreview({text:editor.value,template:activeTpl,columns:colsOverride,journalOption:journalOpt||undefined,persistPreview:true},'word-template-preview',activeTpl);
     window.manuscriptHideBuildError?.();
     activeTemplatePreviewToken=String(preview.token||'');
     window.manuscriptActiveTemplatePreviewToken=activeTemplatePreviewToken;
+    window.manuscriptPdfCompiling=false;
     await showPdf(preview.token, scoped('/project/template.pdf?v='+encodeURIComponent(preview.token)), true);
     hint('PDF als '+preview.title+' ('+(preview.columns||1)+'-spaltig'+(preview.engine?', '+preview.engine:'')+') aktualisiert.');
     document.dispatchEvent(new CustomEvent('manuscript-pdf-updated',{detail:preview}));
   }catch(error){
+    if(error?.cancelled)return;
     activeTemplatePreviewToken='';
     window.manuscriptActiveTemplatePreviewToken='';
     hint(error.message||'PDF-Erstellung fehlgeschlagen.');
     window.manuscriptShowBuildError?.({...(error.data||{}),message:error.message,template:activeTpl});
   }finally{
-    window.manuscriptPdfCompiling=false;
-    window.manuscriptSetPdfCompilingState?.(false);
-    button.disabled=false;
-    if(refreshBtn){refreshBtn.disabled=false;refreshBtn.textContent='Aktualisieren';}
+    if(!window.manuscriptGetCompileSeq || window.__manuscriptCompileSeq===window.manuscriptGetCompileSeq()){
+      window.manuscriptPdfCompiling=false;
+      window.manuscriptSetPdfCompilingState?.(false);
+      button.disabled=false;
+      if(refreshBtn){refreshBtn.disabled=false;refreshBtn.textContent='Aktualisieren';}
+    }
   }
 };
 document.addEventListener('manuscript-template',event=>{
@@ -2522,14 +2649,199 @@ document.querySelector('#cite-style').onchange=event=>{
 };
 const formulaPanel=document.querySelector('#formula-panel'),formulaCode=document.querySelector('#formula-code');
 let formulaRange=null;
-const symbols=[['α','\\alpha'],['β','\\beta'],['γ','\\gamma'],['δ','\\delta'],['ε','\\varepsilon'],['θ','\\theta'],['λ','\\lambda'],['μ','\\mu'],['π','\\pi'],['ρ','\\rho'],['σ','\\sigma'],['φ','\\varphi'],['ω','\\omega'],['ℓ','\\ell'],['≤','\\leq'],['≥','\\geq'],['×','\\times'],['·','\\cdot'],['∞','\\infty'],['≈','\\approx'],['≠','\\neq'],['∑','\\sum'],['∫','\\int'],['√','\\sqrt{}'],['Bruch','\\frac{}{}'],['Index','_{}'],['Hoch','^{}'],['()','\\left( \\right)']];
+const FORMULA_CATEGORIES={
+  structures:{label:'Strukturen',items:[
+    ['a/b','\\frac{}{}'],['√x','\\sqrt{}'],['ⁿ√x','\\sqrt[n]{}'],['xⁿ','^{}'],['xₙ','_{}'],['xₙᵐ','_{}^{}'],
+    ['( )','\\left(  \\right)'],['[ ]','\\left[  \\right]'],['{ }','\\left\\{  \\right\\}'],['|x|','\\left|  \\right|'],
+    ['x̄','\\overline{}'],['x̂','\\hat{}'],['x̃','\\tilde{}'],['ẋ','\\dot{}'],['ẍ','\\ddot{}'],['x⃗','\\vec{}'],
+    ['Text','\\mathrm{}'],['Einheit','\\,\\mathrm{}']
+  ]},
+  greek:{label:'Griechisch',items:[
+    ['α','\\alpha'],['β','\\beta'],['γ','\\gamma'],['δ','\\delta'],['ε','\\varepsilon'],['ζ','\\zeta'],['η','\\eta'],['θ','\\theta'],
+    ['κ','\\kappa'],['λ','\\lambda'],['μ','\\mu'],['ν','\\nu'],['ξ','\\xi'],['π','\\pi'],['ρ','\\rho'],['σ','\\sigma'],
+    ['τ','\\tau'],['φ','\\varphi'],['χ','\\chi'],['ψ','\\psi'],['ω','\\omega'],['Γ','\\Gamma'],['Δ','\\Delta'],['Θ','\\Theta'],
+    ['Λ','\\Lambda'],['Π','\\Pi'],['Σ','\\Sigma'],['Φ','\\Phi'],['Ψ','\\Psi'],['Ω','\\Omega']
+  ]},
+  calculus:{label:'Analysis & Op.',items:[
+    ['∑','\\sum_{i=1}^{n} '],['∏','\\prod_{i=1}^{n} '],['∫','\\int_{a}^{b} '],['∬','\\iint '],['∮','\\oint '],
+    ['lim','\\lim_{x \\to \\infty} '],['∂/∂x','\\frac{\\partial }{\\partial }'],['d/dt','\\frac{\\mathrm{d}}{\\mathrm{d}t}'],
+    ['∇','\\nabla '],['∞','\\infty'],['±','\\pm '],['∓','\\mp '],['×','\\times '],['·','\\cdot '],['÷','\\div '],['°','^{\\circ}']
+  ]},
+  relations:{label:'Relationen & Logik',items:[
+    ['=',' = '],['≠',' \\neq '],['≈',' \\approx '],['≡',' \\equiv '],['∼',' \\sim '],['∝',' \\propto '],
+    ['≤',' \\leq '],['≥',' \\geq '],['≪',' \\ll '],['≫',' \\gg '],['∈',' \\in '],['∉',' \\notin '],
+    ['⊂',' \\subset '],['⊆',' \\subseteq '],['∪',' \\cup '],['∩',' \\cap '],['∀',' \\forall '],['∃',' \\exists '],
+    ['→',' \\rightarrow '],['⇒',' \\Rightarrow '],['⇔',' \\Leftrightarrow '],['↦',' \\mapsto ']
+  ]},
+  matrices:{label:'Matrizen & Fälle',items:[
+    ['2×2 Matrix','\\begin{pmatrix} a & b \\\\ c & d \\end{pmatrix}'],
+    ['3×3 Matrix','\\begin{pmatrix} a & b & c \\\\ d & e & f \\\\ g & h & i \\end{pmatrix}'],
+    ['[Matrix]','\\begin{bmatrix} a & b \\\\ c & d \\end{bmatrix}'],
+    ['Det |A|','\\begin{vmatrix} a & b \\\\ c & d \\end{vmatrix}'],
+    ['Fallunterscheidung','\\begin{cases} a, & x \\geq 0 \\\\ b, & x < 0 \\end{cases}'],
+    ['Mehrzeilig','\\begin{aligned} a &= b + c \\\\ &= d \\end{aligned}'],
+    ['Vektor','\\begin{pmatrix} x_1 \\\\ x_2 \\\\ x_3 \\end{pmatrix}']
+  ]},
+  manuscript:{label:'Manuskript-Symbole',items:[]}
+};
+let activeFormulaCat='structures';
+let manuscriptNotationCache={symbols:[],units:[]};
+const catBox=document.querySelector('#formula-cats');
 const symbolBox=document.querySelector('#formula-symbols');
-for(const [label,code] of symbols){
-  const button=document.createElement('button');button.type='button';button.textContent=label;
-  button.onclick=()=>{formulaCode.focus();formulaCode.setRangeText(code,formulaCode.selectionStart,formulaCode.selectionEnd,'end');paintFormula();};
-  symbolBox.append(button);
+const notationStrip=document.querySelector('#formula-notation-strip');
+
+function insertFormulaSnippet(code){
+  formulaCode.focus();
+  const s=formulaCode.selectionStart,e=formulaCode.selectionEnd;
+  formulaCode.setRangeText(code,s,e,'end');
+  const bracePos=code.indexOf('{}');
+  if(bracePos>=0){const pos=s+bracePos+1;formulaCode.setSelectionRange(pos,pos);}
+  paintFormula();
 }
-document.querySelector('#word-formula').onclick=()=>{formulaRange=shared.currentSelection();formulaPanel.hidden=false;formulaCode.focus();};
+function renderFormulaPalette(){
+  if(!catBox||!symbolBox)return;
+  catBox.replaceChildren(...Object.entries(FORMULA_CATEGORIES).map(([id,cat])=>{
+    const b=document.createElement('button');
+    b.type='button';
+    b.className='formula-cat-btn'+(id===activeFormulaCat?' is-active':'');
+    b.textContent=id==='manuscript'&&manuscriptNotationCache.symbols.length
+      ?`${cat.label} (${manuscriptNotationCache.symbols.length})`
+      :cat.label;
+    b.onclick=()=>{activeFormulaCat=id;renderFormulaPalette();};
+    return b;
+  }));
+  const items=activeFormulaCat==='manuscript'
+    ? (manuscriptNotationCache.symbols.length
+        ? manuscriptNotationCache.symbols.map(s=>[s.symbol,s.symbol])
+        : [['kW','\\,\\mathrm{kW}'],['MW','\\,\\mathrm{MW}'],['°C','\\,^{\\circ}\\mathrm{C}'],['%','\\%']])
+    : FORMULA_CATEGORIES[activeFormulaCat].items;
+  symbolBox.replaceChildren(...items.map(([label,code])=>{
+    const button=document.createElement('button');
+    button.type='button';
+    button.className='formula-sym-btn';
+    button.title=code;
+    if(activeFormulaCat==='manuscript'&&label.includes('\\')){
+      try{button.append(shared.renderTex(label));}catch{button.textContent=label;}
+    }else{
+      button.textContent=label;
+    }
+    button.onclick=()=>insertFormulaSnippet(code);
+    return button;
+  }));
+}
+async function refreshFormulaNotation(){
+  try{
+    const res=await fetch('/api/formula/notation'+location.search,{
+      method:'POST',
+      headers:{'Content-Type':'application/json','X-Editor-Action':'formula-notation'},
+      body:JSON.stringify({sourceText:editor.value})
+    });
+    const data=await res.json().catch(()=>({}));
+    if(res.ok&&data.ok){
+      manuscriptNotationCache={symbols:data.symbols||[],units:data.units||[]};
+      if(notationStrip){
+        notationStrip.replaceChildren();
+        const hdr=document.createElement('span');
+        hdr.className='formula-notation-title';
+        hdr.textContent=manuscriptNotationCache.symbols.length
+          ?'Erkannte Manuskript-Notation (wird automatisch beibehalten):'
+          :'Noch keine Formelsymbole im Manuskript erkannt — neue Notation wird sauber angelegt.';
+        notationStrip.append(hdr);
+        if(manuscriptNotationCache.symbols.length){
+          const wrap=document.createElement('div');
+          wrap.className='formula-notation-chips';
+          for(const s of manuscriptNotationCache.symbols.slice(0,14)){
+            const chip=document.createElement('button');
+            chip.type='button';
+            chip.className='formula-notation-chip';
+            chip.title=`${s.symbol} (${s.count}× im Manuskript) — klicken zum Einfügen`;
+            try{chip.append(shared.renderTex(s.symbol));}catch{chip.textContent=s.symbol;}
+            chip.onclick=()=>insertFormulaSnippet(s.symbol);
+            wrap.append(chip);
+          }
+          notationStrip.append(wrap);
+        }
+      }
+      if(activeFormulaCat==='manuscript')renderFormulaPalette();
+      else renderFormulaPalette();
+    }
+  }catch{}
+}
+for(const tabBtn of formulaPanel.querySelectorAll('.formula-tab')){
+  tabBtn.onclick=()=>{
+    const target=tabBtn.dataset.ftab;
+    formulaPanel.querySelectorAll('.formula-tab').forEach(b=>{
+      const on=b.dataset.ftab===target;
+      b.classList.toggle('is-active',on);
+      b.setAttribute('aria-selected',String(on));
+    });
+    document.querySelector('#formula-tab-palette').hidden=target!=='palette';
+    document.querySelector('#formula-tab-ai').hidden=target!=='ai';
+    if(target==='ai')document.querySelector('#formula-ai-prompt')?.focus();
+  };
+}
+document.querySelector('#formula-clear')?.addEventListener('click',()=>{formulaCode.value='';paintFormula();formulaCode.focus();});
+document.querySelector('#formula-ai-run')?.addEventListener('click',async()=>{
+  const promptEl=document.querySelector('#formula-ai-prompt');
+  const statusEl=document.querySelector('#formula-ai-status');
+  const resultsEl=document.querySelector('#formula-ai-results');
+  const refineEl=document.querySelector('#formula-ai-refine');
+  const runBtn=document.querySelector('#formula-ai-run');
+  const promptText=promptEl.value.trim();
+  const current=formulaCode.value.trim();
+  if(!promptText&&!current){statusEl.textContent='Bitte kurz beschreiben, welche Formel erstellt werden soll.';return;}
+  runBtn.disabled=true;
+  statusEl.textContent='KI prüft Manuskript-Notation und erstellt Formel-Vorschläge …';
+  resultsEl.replaceChildren();
+  try{
+    const chosenModel=window.manuscriptAiModel?.get?.()||document.querySelector('#ai-model')?.value||'';
+    const res=await fetch('/api/formula/assist'+location.search,{
+      method:'POST',
+      headers:{'Content-Type':'application/json','X-Editor-Action':'formula-assist'},
+      body:JSON.stringify({
+        prompt:promptText,
+        currentLatex:refineEl?.checked?current:'',
+        sourceText:editor.value,
+        mode:refineEl?.checked&&current?'refine':'create',
+        model:chosenModel
+      })
+    });
+    const data=await res.json().catch(()=>({}));
+    if(!res.ok)throw Error(data.message||'KI-Formel-Assistent gerade nicht verfügbar.');
+    statusEl.textContent=`${data.candidates.length} konsistente Formel-Varianten erstellt.`;
+    for(const cand of data.candidates){
+      const card=document.createElement('div');
+      card.className='formula-ai-card';
+      const head=document.createElement('div');
+      head.className='formula-ai-card-head';
+      const title=document.createElement('strong');title.textContent=cand.label;
+      head.append(title);
+      const rendered=document.createElement('div');
+      rendered.className='formula-ai-card-math';
+      try{rendered.append(shared.renderTex(cand.latex));}catch{rendered.textContent=cand.latex;}
+      const desc=document.createElement('p');
+      desc.className='muted';
+      desc.textContent=cand.explanation+(cand.reusedSymbols?.length?' · Übernommene Symbole: '+cand.reusedSymbols.join(', '):'');
+      const acts=document.createElement('div');
+      acts.className='formula-ai-card-actions';
+      const loadBtn=document.createElement('button');
+      loadBtn.type='button';loadBtn.textContent='In Editor übernehmen';
+      loadBtn.onclick=()=>{formulaCode.value=cand.latex;paintFormula();statusEl.textContent='Formel übernommen — du kannst sie unten anpassen oder einfügen.';};
+      const directBtn=document.createElement('button');
+      directBtn.type='button';directBtn.className='primary';directBtn.textContent='Direkt einfügen';
+      directBtn.onclick=()=>{formulaCode.value=cand.latex;paintFormula();document.querySelector('#formula-insert').click();};
+      acts.append(loadBtn,directBtn);
+      card.append(head,rendered,desc,acts);
+      resultsEl.append(card);
+    }
+  }catch(err){
+    statusEl.textContent=err.message;
+  }finally{
+    runBtn.disabled=false;
+  }
+});
+renderFormulaPalette();
+document.querySelector('#word-formula').onclick=()=>{formulaRange=shared.currentSelection();formulaPanel.hidden=false;refreshFormulaNotation();paintFormula();formulaCode.focus();};
 document.querySelector('#formula-close').onclick=()=>{formulaPanel.hidden=true;formulaRange=null;};
 document.querySelector('#eq-numbers').onclick=event=>{
   const hidden=document.body.classList.toggle('hide-eq-numbers');
@@ -2560,7 +2872,7 @@ document.addEventListener('manuscript-math',event=>{
   const raw=event.detail.raw.replace(/^\$\$?|\$\$?$/g,'').replace(/^\\\(|\\\)$/g,'').replace(/^\\\[|\\\]$/g,'');
   formulaRange={source:editor.value,start:event.detail.start,end:event.detail.end};
   formulaCode.value=raw;document.querySelector('#formula-inline').checked=!event.detail.raw.startsWith('\\[');
-  formulaPanel.hidden=false;paintFormula();
+  formulaPanel.hidden=false;refreshFormulaNotation();paintFormula();
 });
 const reviewDock=document.querySelector('#review-dock');
 let reviewClosed=false;
@@ -2841,7 +3153,7 @@ function renderReviewDock(pack,ensureIssue=null){
   const dialectIssues=allIssues.filter(isDialectReviewIssue);
   const issues=allIssues.filter(item=>!isDialectReviewIssue(item));
   const running=Boolean(pack?.running);
-  const on=document.querySelector('#spelling').getAttribute('aria-pressed')==='true';
+  const on=document.querySelector('#spelling')?.getAttribute('aria-pressed')==='true';
   const isDialectTab=reviewFilter==='dialect';
   // Keep variant cards deduplicated and ONLY show them when no filter or 'style' filter is active
   const seenVariants=new Set();

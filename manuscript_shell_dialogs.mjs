@@ -8,10 +8,24 @@ import {el,button,post,get} from './shell.mjs';
 function sheet(id,title){
   document.getElementById(id)?.remove();
   const body=el('div'),status=el('p',{class:'muted',role:'status'}),actions=el('div',{class:'actions'});
-  const dialog=el('dialog',{id},el('h2',{text:title}),body,status,actions);
+  const heading=el('h2',{text:title,class:'ws-dialog-title'});
+  const dialog=el('dialog',{id,tabindex:'-1'},heading,body,status,actions);
   document.body.append(dialog);
   dialog.addEventListener('close',()=>dialog.remove());
-  return {dialog,body,status,actions,open(){dialog.showModal();},close(){dialog.close();}};
+  return {
+    dialog,body,status,actions,
+    open(){
+      try{window.getSelection?.()?.removeAllRanges?.();}catch{}
+      dialog.showModal();
+      requestAnimationFrame(()=>{
+        try{window.getSelection?.()?.removeAllRanges?.();}catch{}
+        if(!dialog.querySelector('input:not([type="hidden"]),textarea,select')?.matches(':focus')){
+          dialog.focus({preventScroll:true});
+        }
+      });
+    },
+    close(){dialog.close();},
+  };
 }
 const field=(label,control,wide=false)=>el('label',{class:wide?'wide':''},label,control);
 
@@ -570,10 +584,11 @@ export function installDialogs(api){
     view.open();
   }
   async function openOrCreateProject(mode='open'){
-    const view=sheet('project-dialog',mode==='new'?'Neues Projekt — Woran möchtest du arbeiten?':'Projekt öffnen oder hochladen');
+    const isNew=mode==='new';
+    const view=sheet('project-dialog',isNew?'Neues Projekt anlegen':'Projekt öffnen oder hochladen');
     view.body.classList.add('project-dialog-body');
     const nameInput=el('input',{type:'text',placeholder:'z. B. Energiewende 2040'});
-    const fileInput=el('input',{type:'file',multiple:true,accept:'.tex,.bib,.docx,.zip,.png,.jpg,.jpeg'});
+    const fileInput=el('input',{type:'file',multiple:true,accept:'.tex,.bib,.docx,.pdf,.zip,.png,.jpg,.jpeg'});
     const readAsDataUrl=file=>new Promise((resolve,reject)=>{
       const reader=new FileReader();
       reader.onerror=()=>reject(new Error('Datei konnte nicht gelesen werden.'));
@@ -582,11 +597,33 @@ export function installDialogs(api){
     });
     const presetsMod=await import('./workspace_presets.mjs'+(window.__ASSET_V__?'?v='+window.__ASSET_V__:''));
     const presets=presetsMod.WORKSPACE_PRESETS||[];
-    let selectedPreset=presets[0]||{id:'paper',label:'Fachartikel / Paper',subTypes:['Journal-Artikel'],defaultSubType:'Journal-Artikel',defaultLanguage:'de'};
-    const subTypeSelect=el('select',{'aria-label':'Genauere Form'});
-    const langSelect=el('select',{'aria-label':'Sprache des Manuskripts'},new Option('Deutsch','de'),new Option('English','en'));
-    const presetGuide=el('p',{class:'muted',style:'margin:6px 0 8px'});
-    const presetGrid=el('div',{class:'purpose-preset-grid',role:'radiogroup','aria-label':'Arbeitsart für das neue Projekt'});
+    let selectedPreset=presets[0]||{id:'paper',label:'Fachartikel / Paper',shortLabel:'Paper',subTypes:['Journal-Artikel'],defaultSubType:'Journal-Artikel',defaultLanguage:'de'};
+    const subTypeSelect=el('select',{'aria-label':'Format / Dokumenttyp'});
+    const langSelect=el('select',{'aria-label':'Sprache des Manuskripts'},
+      new Option('Deutsch','de'),
+      new Option('English','en'),
+      new Option('Français','fr'),
+      new Option('Español','es')
+    );
+    const citeStyleSelect=el('select',{'aria-label':'Zitierstil'},
+      new Option('Standard (automatisch)',''),
+      new Option('IEEE (Nummeriert [1])','ieee'),
+      new Option('APA (Autor, Jahr)','apa'),
+      new Option('Nature / Science','nature'),
+      new Option('Harvard / Chicago','harvard')
+    );
+    const templateSelect=el('select',{'aria-label':'Verlagsvorlage (optional)'},
+      new Option('Keine Verlagsvorlage (Neutral — empfohlen)','neutral')
+    );
+    get('/templates').then(data=>{
+      const list=Array.isArray(data?.templates)?data.templates:Array.isArray(data)?data:[];
+      for(const t of list){
+        if(t?.id&&t?.name)templateSelect.append(new Option(`${t.name}${t.publisher?` (${t.publisher})`:''}`,t.id));
+      }
+    }).catch(()=>{});
+
+    const presetGuide=el('p',{class:'muted',style:'margin:8px 0 4px'});
+    const presetGrid=el('div',{class:'purpose-preset-grid',role:'radiogroup','aria-label':'Wofür ist das Projekt gedacht?'});
     const syncPresetUi=()=>{
       subTypeSelect.replaceChildren(...(selectedPreset.subTypes||[selectedPreset.label]).map(s=>new Option(s,s)));
       subTypeSelect.value=selectedPreset.defaultSubType||subTypeSelect.options[0]?.value||'';
@@ -610,22 +647,101 @@ export function installDialogs(api){
       presetGrid.append(card);
     }
     syncPresetUi();
-    const newSection=el('div',{class:'purpose-new-section'},
-      el('p',{class:'muted',text:'Wähle kurz aus, wofür dieses Projekt gedacht ist. Alle Werkzeuge bleiben jederzeit erreichbar und die Auswahl erscheint nur bei neuen Projekten.'}),
+
+    const selectedFilesSummary=el('p',{class:'muted',style:'margin:6px 0 0',text:'Noch keine Datei ausgewählt (optional — du kannst auch leer mit Grundgliederung starten).'});
+    fileInput.addEventListener('change',()=>{
+      const list=[...(fileInput.files||[])];
+      if(!list.length){
+        selectedFilesSummary.textContent='Noch keine Datei ausgewählt (optional — du kannst auch leer mit Grundgliederung starten).';
+        return;
+      }
+      selectedFilesSummary.textContent=`Ausgewählt (${list.length}): ${list.map(f=>f.name).join(', ')}`;
+      if(!nameInput.value.trim()){
+        const primary=list.find(f=>/\.(tex|docx|pdf|zip)$/i.test(f.name))||list[0];
+        if(primary)nameInput.value=primary.name.replace(/\.[^.]+$/,'');
+      }
+    });
+
+    const cloudPanel=createCloudImportPanel({
+      statusEl:view.status,
+      githubSync:false,
+      includeGdrive:true,
+      heading:'Oder direkt aus einer Cloud importieren',
+      intro:'Eine Datei aus Google Drive, OneDrive, Dropbox oder Nextcloud wird als neues Projekt übernommen.',
+      onImported:done=>{
+        try{localStorage.setItem('4writing_onboarding_seen','1');}catch{}
+        view.close();
+        if(done?.project)location.assign(editorProjectUrl(done.project));
+      },
+    });
+    view.dialog.addEventListener('close',()=>cloudPanel.destroy());
+
+    let step=isNew?1:3;
+    const stepper=el('div',{class:'wizard-stepper',style:'display:flex;gap:8px;margin-bottom:14px;font-size:12px;color:var(--muted)'});
+    const stepBadges=[1,2,3].map(n=>{
+      const labels={1:'1. Zweck',2:'2. Name & Format',3:'3. Datei hochladen'};
+      const b=el('button',{type:'button',class:'wizard-step-pill',text:labels[n]});
+      b.addEventListener('click',()=>{step=n;renderStep();});
+      stepper.append(b);
+      return b;
+    });
+
+    const step1El=el('div',{class:'wizard-step-pane'},
+      el('h3',{text:'Schritt 1 von 3 — Wozu dient dieses Projekt?',style:'margin:0 0 6px'}),
+      el('p',{class:'muted',text:'Wähle kurz die Art deiner Arbeit. Prüfungen und Grundgliederung passen sich neutral daran an.'}),
       presetGrid,
-      presetGuide,
-      el('div',{class:'purpose-meta-row'},
+      presetGuide
+    );
+    const step2El=el('div',{class:'wizard-step-pane'},
+      el('h3',{text:'Schritt 2 von 3 — Name, Format & Sprache',style:'margin:0 0 6px'}),
+      el('p',{class:'muted',text:'Standardmäßig startet dein Projekt ohne Verlagsvorlage. Du kannst später jederzeit unter „Layout“ eine der 42 Vorlagen aktivieren.'}),
+      el('div',{class:'purpose-meta-row',style:'display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:8px'},
         field('Projektname',nameInput,true),
         field('Format / Typ',subTypeSelect),
-        field('Sprache',langSelect)
+        field('Sprache',langSelect),
+        field('Zitierstil',citeStyleSelect),
+        field('Verlagsvorlage (optional)',templateSelect,true)
+      )
+    );
+    const step3El=el('div',{class:'wizard-step-pane'},
+      el('h3',{text:isNew?'Schritt 3 von 3 — Bestehende Datei hochladen (optional)':'Dokument hochladen (.tex, .docx, .pdf, .zip)',style:'margin:0 0 6px'}),
+      el('p',{class:'muted',text:'Lade eine LaTeX- (.tex samt .bib/Bildern), Word- (.docx) oder PDF-Datei (.pdf) hoch — alles wird sauber für die Word- und LaTeX-Ansicht aufbereitet. Oder starte direkt ohne Upload.'}),
+      el('div',{class:'wizard-upload-box',style:'border:1px dashed var(--line);border-radius:10px;padding:14px;margin:10px 0;background:var(--surface-subtle,#f8faf9)'},
+        fileInput,
+        selectedFilesSummary
       ),
-      el('div',{class:'tools',style:'margin-top:8px'},button('Projekt anlegen & öffnen',async()=>{
-        const name=nameInput.value.trim()||`${selectedPreset.shortLabel||'Manuskript'} – Entwurf`;
-        const subType=subTypeSelect.value||selectedPreset.defaultSubType||selectedPreset.label;
-        const language=langSelect.value||selectedPreset.defaultLanguage||'de';
-        view.status.textContent='Projekt wird erstellt …';
-        try{
-          if(api.isDirty())await api.saveAll();
+      cloudPanel.node
+    );
+
+    const submitProject=async()=>{
+      const chosenFiles=[...(fileInput.files||[])];
+      const name=nameInput.value.trim()||(chosenFiles[0]?chosenFiles[0].name.replace(/\.[^.]+$/,''):`${selectedPreset.shortLabel||'Manuskript'} – Entwurf`);
+      const subType=subTypeSelect.value||selectedPreset.defaultSubType||selectedPreset.label;
+      const language=langSelect.value||selectedPreset.defaultLanguage||'de';
+      const citationStyle=citeStyleSelect.value||'';
+      const templateId=templateSelect.value||'neutral';
+      view.status.textContent=chosenFiles.length?'Dateien werden eingelesen und vorbereitet …':'Projekt wird erstellt …';
+      try{
+        if(api.isDirty())await api.saveAll();
+        if(chosenFiles.length){
+          const files=[];
+          for(const f of chosenFiles){
+            const dataUrl=await readAsDataUrl(f);
+            files.push({name:f.name,base64:dataUrl});
+          }
+          const uploaded=await post('/project/upload',{
+            name,
+            files,
+            workProfile:selectedPreset.id,
+            subType,
+            language,
+            citationStyle,
+            templateId,
+          },'upload-project');
+          try{localStorage.setItem('4writing_onboarding_seen','1');}catch{}
+          view.close();
+          location.assign(editorProjectUrl(uploaded.project));
+        }else{
           const starterTex=presetsMod.buildPresetStarterTex({
             title:name,
             presetId:selectedPreset.id,
@@ -638,50 +754,44 @@ export function installDialogs(api){
             workProfile:selectedPreset.id,
             subType,
             language,
+            citationStyle,
+            templateId,
           },'new-project');
           try{localStorage.setItem('4writing_onboarding_seen','1');}catch{}
           view.close();
           location.assign(editorProjectUrl(created.project));
-        }catch(error){view.status.textContent=error.message;}
-      },{class:mode==='new'?'primary':''})));
-    const uploadSection=el('div',{style:'margin-top:14px;padding-top:12px;border-top:1px solid #d5e0dc'},
-      el('h3',{text:'Bestehende Dateien hochladen (.tex, .bib, .docx, .zip, Bilder)'}),
-      el('p',{class:'muted',text:'Wähle eine .tex-Datei (optional samt .bib und Bildern), ein .docx-Dokument oder ein Projekt-.zip.'}),
-      fileInput,
-      el('div',{class:'tools',style:'margin-top:8px'},button('Hochladen & öffnen',async()=>{
-        if(!fileInput.files.length){view.status.textContent='Bitte zuerst mindestens eine Datei auswählen.';return;}
-        view.status.textContent='Dateien werden hochgeladen …';
-        try{
-          if(api.isDirty())await api.saveAll();
-          const files=[];
-          for(const f of fileInput.files){
-            const dataUrl=await readAsDataUrl(f);
-            files.push({name:f.name,base64:dataUrl});
-          }
-          const uploaded=await post('/project/upload',{name:nameInput.value.trim(),files},'upload-project');
-          try{localStorage.setItem('4writing_onboarding_seen','1');}catch{}
-          view.close();
-          location.assign(editorProjectUrl(uploaded.project));
-        }catch(error){view.status.textContent=error.message;}
-      },{class:mode==='new'?'':'primary'})));
-    const cloudPanel=createCloudImportPanel({
-      statusEl:view.status,
-      githubSync:false,
-      includeGdrive:true,
-      heading:'Aus der Cloud holen',
-      intro:'Eine Datei aus Nextcloud, Dropbox, OneDrive oder Google Drive wird direkt als neues Projekt geöffnet.',
-      onImported:done=>{
-        try{localStorage.setItem('4writing_onboarding_seen','1');}catch{}
-        view.close();
-        if(done?.project)location.assign(editorProjectUrl(done.project));
-      },
+        }
+      }catch(error){view.status.textContent=error.message||'Fehler beim Anlegen des Projekts.';}
+    };
+
+    const backBtn=button('← Zurück',()=>{if(step>1){step--;renderStep();}});
+    const nextBtn=button('Weiter →',()=>{if(step<3){step++;renderStep();}},{class:'primary'});
+    const finishBtn=button('Projekt erstellen & öffnen',submitProject,{class:'primary'});
+    const closeBtn=button('Abbrechen',()=>view.close(),{class:'quiet'});
+
+    const renderStep=()=>{
+      step1El.hidden=step!==1;
+      step2El.hidden=step!==2;
+      step3El.hidden=step!==3;
+      stepBadges.forEach((b,idx)=>{
+        const n=idx+1;
+        b.classList.toggle('is-active',n===step);
+        b.classList.toggle('is-done',n<step);
+      });
+      backBtn.hidden=step===1;
+      nextBtn.hidden=step===3;
+      finishBtn.hidden=step!==3;
+      finishBtn.textContent=fileInput.files?.length?'Hochladen & öffnen':'Projekt erstellen & öffnen';
+      if(step===2)setTimeout(()=>nameInput.focus(),30);
+    };
+    fileInput.addEventListener('change',()=>{
+      if(step===3)finishBtn.textContent=fileInput.files?.length?'Hochladen & öffnen':'Projekt erstellen & öffnen';
     });
-    view.dialog.addEventListener('close',()=>cloudPanel.destroy());
-    if(mode==='new')view.body.append(cloudPanel.node,uploadSection,newSection);
-    else view.body.append(uploadSection,cloudPanel.node,newSection);
-    view.actions.append(button('Schließen',()=>view.close()));
+
+    view.body.append(stepper,step1El,step2El,step3El);
+    view.actions.append(closeBtn,backBtn,nextBtn,finishBtn);
+    renderStep();
     view.open();
-    if(mode==='new')nameInput.focus();
   }
   async function cloud(focusTarget=''){
     const view=sheet('cloud-dialog','Cloud & Google Drive');
@@ -1029,7 +1139,9 @@ export function installDialogs(api){
   document.addEventListener('manuscript-template',event=>{if(event.detail?.template)lastTemplate=event.detail.template;});
   async function testLayout(id,view){
     view.status.textContent='Testdokument wird kompiliert …';
-    const out=await post('/project/template-test',{template:id},'test-template');
+    const out=window.manuscriptCompileTemplateTest
+      ? await window.manuscriptCompileTemplateTest(id, msg=>{ view.status.textContent=msg; })
+      : await post('/project/template-test',{template:id},'test-template');
     const data=Uint8Array.from(atob(out.pdf),c=>c.charCodeAt(0)),url=URL.createObjectURL(new Blob([data],{type:'application/pdf'}));
     view.dialog.addEventListener('close',()=>URL.revokeObjectURL(url),{once:true});
     view.status.replaceChildren(document.createTextNode([out.engine,out.loadedClass,out.bibliography,out.pages+' Seiten',...(out.warnings||[])].filter(Boolean).join(' · ')+' '),el('a',{href:url,target:'_blank',rel:'noopener',text:'Test-PDF öffnen'}));

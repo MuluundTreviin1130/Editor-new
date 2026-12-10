@@ -67,10 +67,12 @@ test('project purpose onboarding prompts strictly on new project or first empty 
 test('starting-page/ stays strictly separated from editor logic and exposes Desktop & Editor entry points', () => {
   const html = fs.readFileSync(path.join(ROOT, 'starting-page', 'index.html'), 'utf8');
   const header = fs.readFileSync(path.join(ROOT, 'starting-page', 'src', 'components', 'four', 'Header.tsx'), 'utf8');
+  const downloadDlg = fs.readFileSync(path.join(ROOT, 'starting-page', 'src', 'components', 'four', 'DownloadDialog.tsx'), 'utf8');
   const links = fs.readFileSync(path.join(ROOT, 'starting-page', 'src', 'lib', 'editorLinks.ts'), 'utf8');
   assert.match(html, /Startseite\s*·\s*Landing\s*·\s*kein Editor/);
-  assert.match(header, /Desktop-App/);
-  assert.match(header, /Smartphone-App/);
+  assert.match(header, /Download/);
+  assert.match(downloadDlg, /Desktop-App/);
+  assert.match(downloadDlg, /Mobile-App/);
   assert.match(header, /Editor öffnen/);
   assert.match(links, /\/editor\?from=start/);
   assert.doesNotMatch(header, /from\s+['"]\.\.?\/server\//);

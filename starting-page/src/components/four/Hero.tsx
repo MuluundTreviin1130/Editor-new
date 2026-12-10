@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
-import { ArrowDown, BookOpen, MessageSquare, Sparkles, ClipboardCheck } from "lucide-react";
+import { ArrowDown, BookOpen, MessageSquare, Sparkles, ClipboardCheck, Download } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { DESKTOP_RELEASE_HREF, EDITOR_HREF } from "@/lib/editorLinks";
+import { EDITOR_HREF } from "@/lib/editorLinks";
 import { MS, useReducedMotion } from "./shared";
+import { DownloadDialog } from "./DownloadDialog";
 
 const SCENES = [
   { label: "Zitat", icon: BookOpen },
@@ -15,6 +16,7 @@ const Hero = () => {
   const reduced = useReducedMotion();
   const [i, setI] = useState(0);
   const [auto, setAuto] = useState(true);
+  const [downloadOpen, setDownloadOpen] = useState(false);
   useEffect(() => {
     if (reduced || !auto) return;
     const t = setInterval(() => setI((v) => (v + 1) % 4), 4200);
@@ -39,10 +41,12 @@ const Hero = () => {
             <Button asChild size="lg" variant="outline" className="rounded-full">
               <a href="#demos">Manuskript-Demo ansehen <ArrowDown className="ml-1 h-4 w-4" /></a>
             </Button>
-            <Button asChild size="lg" variant="outline" className="rounded-full">
-              <a href={DESKTOP_RELEASE_HREF}>Desktop-App</a>
+            <Button size="lg" variant="outline" className="rounded-full" onClick={() => setDownloadOpen(true)}>
+              <Download className="mr-1.5 h-4 w-4" />
+              Download
             </Button>
           </div>
+          <DownloadDialog open={downloadOpen} onOpenChange={setDownloadOpen} />
         </div>
 
         <div className={reduced ? "" : "animate-mw-float"}>

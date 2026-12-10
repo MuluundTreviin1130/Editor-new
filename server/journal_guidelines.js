@@ -5,9 +5,10 @@ import JSZip from 'jszip';
 import mammoth from 'mammoth';
 import { ROOT, DETECTED_COMPILER } from './projects.js';
 import { getSecret } from './services.js';
-import { assertPathWithin, sanitizeSlug } from './security.js';
+import { assertPathWithin, assertSafeOutboundUrl, sanitizeSlug } from './security.js';
 import { importTemplateBundle } from './templates.js';
-import { compileBuiltInPdf, validateLatexSource } from './pdf_compiler.js';
+import { validateLatexSource } from './pdf_compiler.js';
+import { compileNativeTemplatePdf, detectNativeTexTools } from './native_latex.js';
 
 export const GUIDELINES_DIR = path.join(ROOT, '.manuscript-guidelines');
 const INDEX_FILE = path.join(GUIDELINES_DIR, 'index.json');
@@ -574,13 +575,14 @@ async function fetchGitHubBlobBuffer(repository, sha, filePath) {
 }
 
 async function verifyTemplateCompilation(tplId, filesDir) {
+  const tools = detectNativeTexTools();
   const result = {
-    compiler: DETECTED_COMPILER || 'none',
+    compiler: tools.primary || 'none',
     pdfVerified: false,
     note: '',
   };
-  if (!DETECTED_COMPILER || !filesDir || !fs.existsSync(filesDir)) {
-    result.note = DETECTED_COMPILER
+  if (!tools.available || !filesDir || !fs.existsSync(filesDir)) {
+    result.note = tools.available
       ? 'Vorlagenverzeichnis fehlt.'
       : 'Kein lokaler TeX-Compiler installiert — Vorlagendateien wurden unverändert importiert.';
     return result;
@@ -609,12 +611,19 @@ async function verifyTemplateCompilation(tplId, filesDir) {
     const testSource = fs.readFileSync(testTexPath, 'utf8');
     const syntax = validateLatexSource(testSource);
     const outPdf = path.join(tmpDir, '__verify_template.pdf');
-    await compileBuiltInPdf(testTexPath, testSource, outPdf, {});
-    const pdfExists = fs.existsSync(outPdf) && fs.statSync(outPdf).size > 500;
+    const nativeRes = await compileNativeTemplatePdf({
+      sourcePath: testTexPath,
+      sourceText: testSource,
+      template: null,
+      outPdfPath: outPdf,
+      skipAdaptation: true,
+    });
+    const pdfExists = Boolean(nativeRes.ok) && fs.existsSync(outPdf) && fs.statSync(outPdf).size > 500;
+    result.compiler = nativeRes.engine || tools.primary || 'none';
     result.pdfVerified = pdfExists;
     result.note = pdfExists
-      ? `PDF erfolgreich mit ${DETECTED_COMPILER} verifiziert${syntax?.warnings?.length ? ` (${syntax.warnings.length} Hinweise)` : ''}.`
-      : 'PDF-Testlauf erzeugte keine gültige PDF-Ausgabe.';
+      ? `PDF erfolgreich mit ${result.compiler} verifiziert${syntax?.warnings?.length ? ` (${syntax.warnings.length} Hinweise)` : ''}.`
+      : nativeRes.errorSummary || 'Nativer LaTeX-Testlauf erzeugte keine gültige PDF-Ausgabe.';
     try {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     } catch {
@@ -889,3 +898,124 @@ export async function fetchGitHubCodebaseFilesForAudit(repository, branch = '', 
     files: fetched,
   };
 }
+
+function htmlToCleanGuidelineText(html = '') {
+  return String(html || '')
+    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+    .replace(/<noscript[\s\S]*?<\/noscript>/gi, ' ')
+    .replace(/<(?:nav|footer|svg)[\s\S]*?<\/(?:nav|footer|svg)>/gi, ' ')
+    .replace(/<(?:\/p|\/div|\/li|\/h[1-6]|br\s*\/?)>/gi, '\n')
+    .replace(/<li[^>]*>/gi, '\n- ')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&amp;/gi, '&')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;/gi, "'")
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .replace(/[ \t]{2,}/g, ' ')
+    .trim();
+}
+
+export async function verifyLiveJournalGuidelines({ url = '', journalName = '' } = {}) {
+  const rawUrl = String(url || '').trim();
+  const fetchedAt = new Date().toISOString();
+  if (!rawUrl || !/^https:\/\//i.test(rawUrl)) {
+    return {
+      ok: true,
+      verified: false,
+      url: rawUrl,
+      fetchedAt,
+      reason: 'Ungültige oder nicht sichere URL. Es werden nur offizielle HTTPS-Verlagsseiten abgerufen.',
+    };
+  }
+  try {
+    const safeUrl = await assertSafeOutboundUrl(rawUrl, { httpsOnly: true, allowLoopback: false });
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 11_000);
+    let res;
+    try {
+      res = await fetch(safeUrl, {
+        redirect: 'follow',
+        signal: controller.signal,
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (compatible; 4writing-GuidelineVerifier/1.0; +https://4writing.app)',
+          Accept: 'text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.5',
+          'Accept-Language': 'en-US,en;q=0.9,de;q=0.8',
+        },
+      });
+    } finally {
+      clearTimeout(timer);
+    }
+
+    if (!res.ok) {
+      return {
+        ok: true,
+        verified: false,
+        url: safeUrl,
+        finalUrl: res.url || safeUrl,
+        httpStatus: res.status,
+        fetchedAt,
+        reason: `Die Verlags-Website antwortete mit HTTP ${res.status} (z. B. Zugriffsschutz oder Bot-Filter). Bitte öffne die offizielle Seite direkt über den Link oder lade die Richtlinien als PDF/Text hoch — die KI rät keine unbelegten Regeln.`,
+      };
+    }
+
+    const contentType = String(res.headers.get('content-type') || '').toLowerCase();
+    const bodyRaw = await res.text();
+    if (/cloudflare|just a moment|enable javascript|access denied|captcha|bot protection/i.test(bodyRaw.slice(0, 4000)) && bodyRaw.length < 18000) {
+      return {
+        ok: true,
+        verified: false,
+        url: safeUrl,
+        finalUrl: res.url || safeUrl,
+        fetchedAt,
+        reason: 'Die Verlags-Website schützt diese Seite mit einem Bot-Check. Öffne sie bitte direkt im Browser und füge den Richtlinientext oder das PDF unten ein.',
+      };
+    }
+
+    const titleMatch = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(bodyRaw);
+    const pageTitle = titleMatch ? htmlToCleanGuidelineText(titleMatch[1]).slice(0, 140) : journalName || safeUrl;
+    const cleanText = contentType.includes('text/plain')
+      ? bodyRaw.trim()
+      : htmlToCleanGuidelineText(bodyRaw);
+
+    if (cleanText.length < 180) {
+      return {
+        ok: true,
+        verified: false,
+        url: safeUrl,
+        finalUrl: res.url || safeUrl,
+        fetchedAt,
+        reason: 'Die Verlagsseite lädt ihre Richtlinien rein dynamisch über JavaScript und lieferte keinen lesbaren Volltext. Bitte über den Link öffnen und den Text/das PDF manuell hochladen.',
+      };
+    }
+
+    const checklist = extractChecklistItemsFromText(cleanText);
+    const limits = extractLimitsFromText(cleanText);
+    return {
+      ok: true,
+      verified: true,
+      url: safeUrl,
+      finalUrl: res.url || safeUrl,
+      fetchedAt,
+      pageTitle,
+      charCount: cleanText.length,
+      excerpt: cleanText.slice(0, 1400),
+      fullText: cleanText.slice(0, 24000),
+      checklist,
+      limits,
+    };
+  } catch (err) {
+    return {
+      ok: true,
+      verified: false,
+      url: rawUrl,
+      fetchedAt,
+      reason: `Verlags-Website derzeit nicht direkt erreichbar (${err?.name === 'AbortError' ? 'Zeitüberschreitung' : (err?.message || 'Netzwerkfehler')}). Bitte Link öffnen oder Richtlinien-PDF hochladen.`,
+    };
+  }
+}
+

@@ -4,6 +4,7 @@ import {registerDocumentLayouts,applySelectedWordLayout} from './server/document
 import {relatedPublications,explainSourceRelation,buildGroundedWritingAnswer} from './server/services.js';
 import { registerResearchGraphics } from './server/research_graphics.js';
 import { registerWorkspace } from './server/project_workspace.js';
+import { getDownloadsCatalog, buildDownloadPackageZip } from './server/downloads.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import express from 'express';
@@ -47,8 +48,10 @@ import {
   findBibPath,
   findPreviewPdf,
   isCompiledPdfStale,
+  recordCompiledPreviewMeta,
   getBuildStatus,
   compileProjectPdf,
+  waitForActiveBuild,
   listProjectFigures,
   resolveFigureFile,
   saveUploadedFigure,
@@ -97,6 +100,10 @@ import {
   updateFloatSize,
   createTemplatePreview,
   updateTemplatePreviewResult,
+  updateTemplatePreviewPhase,
+  registerActiveProjectCompile,
+  clearActiveProjectCompile,
+  cancelActiveProjectCompile,
   getTemplatePreview,
   importTemplateBundle,
   supplementTemplateBundle,
@@ -136,6 +143,7 @@ import {
   syncGuidelinesFromGitHubBranch,
   listGitHubCodebaseFiles,
   fetchGitHubCodebaseFilesForAudit,
+  verifyLiveJournalGuidelines,
 } from './server/journal_guidelines.js';
 import {
   runFullPreFlightReport,
@@ -202,6 +210,11 @@ import {
   generateSubmissionAssetsAi,
   simulateReviewer2Ai,
   generateProactiveAssistantInsights,
+  extractManuscriptNotation,
+  assistFormulaWithAi,
+  reviseTableWithAnnotations,
+  translateNaturalLanguageToBoolean,
+  auditManuscriptAgainstVerifiedGuidelines,
 } from './server/language.js';
 import {
   listCitationManagers,
@@ -209,6 +222,8 @@ import {
   clearCitationManagerLibrary,
   syncCitationManager,
   findMatchingCitations,
+  listCitationCollections,
+  saveCitationToFolder,
 } from './server/citation_managers.js';
 import { buildAccessibleManuscriptHtml } from './server/context_engine.js';
 import { analyzeAiLikelihoodLocal, enrichWithIdeaLensLoraEndpoint } from './server/ai_detector.js';
@@ -448,6 +463,15 @@ app.post('/auth/logout', (req, res) => {
 
 // Static assets (PDF.js, PWA public icons, and strictly separated starting-page/)
 const pdfjsRoot = path.join(ROOT, 'node_modules', 'pdfjs-dist');
+// Always serve the Safari-compatible legacy PDF.js build (with polyfills for ES2025/2026 Map.getOrInsertComputed etc.)
+app.get(['/assets/build/pdf.min.mjs', '/assets/build/pdf.worker.min.mjs'], (req, res) => {
+  const fileName = path.basename(req.path);
+  const legacyFile = path.join(pdfjsRoot, 'legacy', 'build', fileName);
+  const target = fs.existsSync(legacyFile) ? legacyFile : path.join(pdfjsRoot, 'build', fileName);
+  res.setHeader('Content-Type', 'text/javascript; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+  return res.sendFile(target);
+});
 app.use(
   '/assets',
   express.static(pdfjsRoot, {
@@ -636,7 +660,19 @@ app.post('/project/new', requireAuthIfEnabled, (req, res) => {
       workProfile: req.body?.workProfile || '',
       subType: req.body?.subType || '',
       language: req.body?.language || '',
+      citationStyle: req.body?.citationStyle || '',
     });
+    const templateId = String(req.body?.templateId || '').trim();
+    if (templateId && templateId !== 'neutral') {
+      try {
+        const srcPath = getProjectForRequest({ query: { doc: result.project } });
+        const curTex = readSourceText(srcPath);
+        const applied = applyTemplate(srcPath, curTex, templateId);
+        if (applied?.text) saveSourceText(srcPath, applied.text);
+      } catch {
+        // non-fatal: keep neutral project if template fails
+      }
+    }
     res.json(result);
   } catch (error) {
     res.status(400).json({ message: error.message });
@@ -648,7 +684,22 @@ app.post('/project/upload', requireAuthIfEnabled, async (req, res) => {
     const result = await uploadProjectBundle({
       name: req.body?.name,
       files: req.body?.files,
+      workProfile: req.body?.workProfile || '',
+      subType: req.body?.subType || '',
+      language: req.body?.language || 'de',
+      citationStyle: req.body?.citationStyle || '',
     });
+    const templateId = String(req.body?.templateId || '').trim();
+    if (templateId && templateId !== 'neutral') {
+      try {
+        const srcPath = getProjectForRequest({ query: { doc: result.project } });
+        const curTex = readSourceText(srcPath);
+        const applied = applyTemplate(srcPath, curTex, templateId);
+        if (applied?.text) saveSourceText(srcPath, applied.text);
+      } catch {
+        // non-fatal
+      }
+    }
     res.json(result);
   } catch (error) {
     res.status(400).json({ message: error.message });
@@ -783,8 +834,71 @@ app.post('/update', requireAuthIfEnabled, async (req, res) => {
     const template = typeof req.body?.template === 'string' ? req.body.template.trim() : '';
     const columns = req.body?.columns ? Number(req.body.columns) : undefined;
     const journalOption = String(req.body?.journalOption || req.body?.journal || '').trim();
+    const runAsync = Boolean(req.body?.async);
     const templateObj = template ? findTemplateById(sourcePath, template) : null;
     if (DETECTED_COMPILER || template) {
+      if (runAsync) {
+        const entry = createTemplatePreview(sourcePath, sourceText, template, columns, journalOption);
+        const controller = registerActiveProjectCompile(sourcePath, entry.token);
+        const isStrict = Boolean(template && !template.startsWith('current:') && !templateObj?.current);
+        void (async () => {
+          try {
+            const compiled = await compileProjectPdf(sourcePath, {
+              sourceText,
+              template,
+              templateObj,
+              columns,
+              journalOption,
+              outPdfPath: entry.pdfPath,
+              strictNative: isStrict,
+              citations: citationForms(sourcePath),
+              references: listReferences(sourcePath),
+              signal: controller.signal,
+              onPhase: (phase) => updateTemplatePreviewPhase(entry.token, phase),
+            });
+            if (compiled.cancelled || controller.signal.aborted) {
+              updateTemplatePreviewResult(entry.token, { ok: false, cancelled: true });
+              return;
+            }
+            if (compiled.ok && entry.pdfPath && fs.existsSync(entry.pdfPath)) {
+              try {
+                const compiledDir = path.join(PROJECTS_ROOT, projectKey(sourcePath), 'compiled');
+                fs.mkdirSync(compiledDir, { recursive: true });
+                fs.copyFileSync(entry.pdfPath, path.join(compiledDir, 'preview.pdf'));
+                recordCompiledPreviewMeta(sourcePath, {
+                  sourceText,
+                  template: template || '',
+                  isTemplateOverride: isStrict,
+                });
+              } catch {
+                // best-effort sync to preview.pdf
+              }
+            }
+            if (compiled.log) setBuildLog(sourcePath, compiled.log);
+            const st = getBuildStatus(sourcePath);
+            updateTemplatePreviewResult(entry.token, {
+              ...compiled,
+              revision: st.revision || String(Date.now()),
+            });
+          } catch (err) {
+            const msg = err?.message || 'PDF-Kompilierung fehlgeschlagen.';
+            updateTemplatePreviewResult(entry.token, { ok: false, errorSummary: msg, message: msg, log: msg });
+          } finally {
+            clearActiveProjectCompile(sourcePath, entry.token);
+          }
+        })();
+        return res.status(202).json({
+          ok: true,
+          pending: true,
+          status: 'pending',
+          token: entry.token,
+          title: entry.title,
+          template: entry.template,
+          columns: entry.columns,
+          citation_keys: citationKeys(sourcePath),
+        });
+      }
+      cancelActiveProjectCompile(sourcePath);
       const compiled = await compileProjectPdf(sourcePath, {
         sourceText,
         template,
@@ -826,8 +940,10 @@ app.get('/preview.pdf', requireAuthIfEnabled, async (req, res) => {
     const sourcePath = getProjectForRequest(req);
     const template = typeof req.query?.template === 'string' ? req.query.template.trim() : '';
     const columns = req.query?.columns ? Number(req.query.columns) : undefined;
+    await waitForActiveBuild(sourcePath);
     let pdf = findPreviewPdf(sourcePath);
-    if (DETECTED_COMPILER && (template || columns || !pdf || !fs.existsSync(pdf) || isCompiledPdfStale(sourcePath))) {
+    const allowStale = req.query?.sync !== '1' && Boolean(pdf && fs.existsSync(pdf)) && !template && !columns;
+    if (DETECTED_COMPILER && (template || columns || !pdf || !fs.existsSync(pdf) || (!allowStale && isCompiledPdfStale(sourcePath)))) {
       await compileProjectPdf(sourcePath, {
         template,
         columns,
@@ -973,40 +1089,116 @@ app.post('/project/refresh-bibliography', requireAuthIfEnabled, (req, res) => {
   res.json({ ok: true, citation_keys: citationKeys(sourcePath) });
 });
 
-app.post('/project/template-test',requireAuthIfEnabled,async(req,res)=>{
-  let root;
-  try{
-    const template=findTemplateById(getProjectForRequest(req),String(req.body.template||''));
-    if(!template)return res.status(404).json({message:'Vorlage nicht gefunden.'});
-    root=fs.mkdtempSync(path.join(os.tmpdir(),'template-test-'));
-    const fixtureDir=path.join(root,'fixture'),buildDir=path.join(root,'build');
-    fs.mkdirSync(fixtureDir);fs.mkdirSync(buildDir);
-    const {source,text}=await createTemplateFixture(fixtureDir);
-    // Same path as /update and template-preview: native TeX when available, otherwise built-in Chromium PDF.
-    const result=await compileProjectPdf(source,{
-      sourceText:text,
-      template:template.id,
-      templateObj:template,
-      outPdfPath:path.join(buildDir,'proof.pdf'),
-      citations:citationForms(source),
-      references:listReferences(source),
+const templateTestJobs = new Map();
+
+app.post('/project/template-test', requireAuthIfEnabled, async (req, res) => {
+  const template = findTemplateById(getProjectForRequest(req), String(req.body?.template || ''));
+  if (!template) return res.status(404).json({ message: 'Vorlage nicht gefunden.' });
+  const runAsync = Boolean(req.body?.async);
+
+  const runTest = async (onPhase = null) => {
+    let root;
+    try {
+      root = fs.mkdtempSync(path.join(os.tmpdir(), 'template-test-'));
+      const fixtureDir = path.join(root, 'fixture');
+      const buildDir = path.join(root, 'build');
+      fs.mkdirSync(fixtureDir);
+      fs.mkdirSync(buildDir);
+      const { source, text } = await createTemplateFixture(fixtureDir);
+      const result = await compileProjectPdf(source, {
+        sourceText: text,
+        template: template.id,
+        templateObj: template,
+        outPdfPath: path.join(buildDir, 'proof.pdf'),
+        citations: citationForms(source),
+        references: listReferences(source),
+        onPhase,
+      });
+      if (!result.ok) {
+        return {
+          httpStatus: 422,
+          payload: {
+            ok: false,
+            message: result.errorSummary || result.message,
+            missing: result.missingFiles || [],
+            engine: result.engine || '',
+            log: result.log || '',
+          },
+        };
+      }
+      const pdfPath = path.join(buildDir, 'proof.pdf');
+      if (!fs.existsSync(pdfPath)) {
+        return {
+          httpStatus: 422,
+          payload: {
+            ok: false,
+            message: 'PDF-Test erzeugte keine Ausgabedatei.',
+            engine: result.engine || '',
+            log: result.log || '',
+          },
+        };
+      }
+      const bytes = fs.readFileSync(pdfPath);
+      const { PDFDocument } = await import('pdf-lib');
+      const pdf = await PDFDocument.load(bytes);
+      return {
+        httpStatus: 200,
+        payload: {
+          ok: true,
+          engine: result.engine,
+          nativeFallback: Boolean(result.nativeFallback),
+          loadedClass: result.loadedClassPath,
+          bibliography: result.loadedBstPath,
+          pages: pdf.getPageCount(),
+          warnings: result.bibliographyWarnings,
+          pdf: bytes.toString('base64'),
+        },
+      };
+    } catch (error) {
+      return { httpStatus: 422, payload: { ok: false, message: error.message } };
+    } finally {
+      if (root) fs.rmSync(root, { recursive: true, force: true });
+    }
+  };
+
+  if (runAsync) {
+    const token = `test-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+    const job = { token, status: 'pending', phase: 'Vorbereitung', startedAt: Date.now(), httpStatus: 202, payload: null };
+    templateTestJobs.set(token, job);
+    if (templateTestJobs.size > 16) {
+      const oldest = templateTestJobs.keys().next().value;
+      if (oldest) templateTestJobs.delete(oldest);
+    }
+    void runTest((p) => { job.phase = p; }).then((done) => {
+      job.status = done.httpStatus === 200 ? 'ready' : 'error';
+      job.httpStatus = done.httpStatus;
+      job.payload = done.payload;
     });
-    if(!result.ok)return res.status(422).json({message:result.errorSummary||result.message,missing:result.missingFiles||[],engine:result.engine||'',log:result.log||''});
-    const pdfPath=path.join(buildDir,'proof.pdf');
-    if(!fs.existsSync(pdfPath))return res.status(422).json({message:'PDF-Test erzeugte keine Ausgabedatei.',engine:result.engine||'',log:result.log||''});
-    const bytes=fs.readFileSync(pdfPath);
-    const {PDFDocument}=await import('pdf-lib');const pdf=await PDFDocument.load(bytes);
-    res.json({
-      engine:result.engine,
-      nativeFallback:Boolean(result.nativeFallback),
-      loadedClass:result.loadedClassPath,
-      bibliography:result.loadedBstPath,
-      pages:pdf.getPageCount(),
-      warnings:result.bibliographyWarnings,
-      pdf:bytes.toString('base64'),
+    return res.status(202).json({ ok: true, pending: true, status: 'pending', token, title: template.label || template.id });
+  }
+
+  const done = await runTest();
+  return res.status(done.httpStatus).json(done.payload);
+});
+
+app.get('/project/template-test-status', requireAuthIfEnabled, (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const token = String(req.query?.v || '').trim();
+  const job = templateTestJobs.get(token);
+  if (!token || !job) {
+    return res.status(404).json({ ok: false, status: 'missing', message: 'Testauftrag nicht gefunden.' });
+  }
+  if (job.status === 'pending') {
+    return res.json({
+      ok: true,
+      pending: true,
+      status: 'pending',
+      phase: job.phase || 'Kompilierung',
+      elapsedMs: Date.now() - job.startedAt,
     });
-  }catch(error){res.status(422).json({message:error.message});}
-  finally{if(root)fs.rmSync(root,{recursive:true,force:true});}
+  }
+  templateTestJobs.delete(token);
+  return res.status(job.httpStatus).json(job.payload);
 });
 
 app.post('/project/template-preview', requireAuthIfEnabled, async (req, res) => {
@@ -1019,6 +1211,7 @@ app.post('/project/template-preview', requireAuthIfEnabled, async (req, res) => 
     const persistPreview = Boolean(req.body?.persistPreview);
     const runAsync = Boolean(req.body?.async);
     const entry = createTemplatePreview(sourcePath, text, templateId, columnsOverride, journalOption);
+    const controller = registerActiveProjectCompile(sourcePath, entry.token);
     const isStrictPublisher = Boolean(entry.template && !String(entry.template).startsWith('current:') && !entry.templateObj?.current);
 
     const runBuild = async () => {
@@ -1033,7 +1226,17 @@ app.post('/project/template-preview', requireAuthIfEnabled, async (req, res) => 
           strictNative: isStrictPublisher,
           citations: citationForms(sourcePath),
           references: listReferences(sourcePath),
+          signal: controller.signal,
+          onPhase: (phase) => updateTemplatePreviewPhase(entry.token, phase),
         });
+
+        if (compiled.cancelled || controller.signal.aborted) {
+          updateTemplatePreviewResult(entry.token, { ok: false, cancelled: true });
+          return {
+            httpStatus: 200,
+            payload: { ok: false, cancelled: true, pending: false, status: 'cancelled', token: entry.token },
+          };
+        }
 
         updateTemplatePreviewResult(entry.token, compiled);
 
@@ -1060,11 +1263,23 @@ app.post('/project/template-preview', requireAuthIfEnabled, async (req, res) => 
           };
         }
 
-        if (persistPreview && entry.pdfPath && fs.existsSync(entry.pdfPath)) {
+        const tStart = entry.startedAt || Date.now();
+        console.log(
+          `[compile] template-preview ok tpl=${entry.template || 'current'} engine=${compiled.engine || '-'} ms=${Date.now() - tStart} token=${entry.token}`,
+        );
+        const srcDocClass = /\\documentclass(?:\[[^\]]*\])?\s*\{([\w./-]+)\}/.exec(text)?.[1]?.trim() || '';
+        const tplDocClass = String(entry.templateObj?.docclassName || '').trim();
+        const matchesSourceClass = !isStrictPublisher || (tplDocClass && srcDocClass && tplDocClass.toLowerCase() === srcDocClass.toLowerCase());
+        if (persistPreview && matchesSourceClass && entry.pdfPath && fs.existsSync(entry.pdfPath)) {
           try {
             const compiledDir = path.join(PROJECTS_ROOT, projectKey(sourcePath), 'compiled');
             fs.mkdirSync(compiledDir, { recursive: true });
             fs.copyFileSync(entry.pdfPath, path.join(compiledDir, 'preview.pdf'));
+            recordCompiledPreviewMeta(sourcePath, {
+              sourceText: text,
+              template: entry.template || '',
+              isTemplateOverride: false,
+            });
           } catch {
             // best-effort sync to preview.pdf
           }
@@ -1095,6 +1310,8 @@ app.post('/project/template-preview', requireAuthIfEnabled, async (req, res) => 
           httpStatus: 500,
           payload: { ok: false, pending: false, status: 'error', token: entry.token, message: msg, errorSummary: msg, log: msg },
         };
+      } finally {
+        clearActiveProjectCompile(sourcePath, entry.token);
       }
     };
 
@@ -1105,6 +1322,7 @@ app.post('/project/template-preview', requireAuthIfEnabled, async (req, res) => 
         ok: true,
         pending: true,
         status: 'pending',
+        phase: entry.phase || 'Vorbereitung',
         token: entry.token,
         title: entry.title,
         template: entry.template,
@@ -1128,11 +1346,22 @@ app.get('/project/template-status', requireAuthIfEnabled, (req, res) => {
   if (!token || !entry) {
     return res.status(404).json({ ok: false, status: 'missing', message: 'Kompilierauftrag nicht gefunden.' });
   }
+  if (entry.status === 'cancelled') {
+    return res.json({
+      ok: false,
+      cancelled: true,
+      pending: false,
+      status: 'cancelled',
+      token: entry.token,
+      message: entry.errorSummary || 'Kompilierung durch eine neuere Anfrage abgelöst.',
+    });
+  }
   if (entry.status === 'pending') {
     return res.json({
       ok: true,
       pending: true,
       status: 'pending',
+      phase: entry.phase || 'Kompilierung',
       token: entry.token,
       title: entry.title,
       template: entry.template,
@@ -1164,6 +1393,7 @@ app.get('/project/template-status', requireAuthIfEnabled, (req, res) => {
     token: entry.token,
     title: entry.title,
     template: entry.template,
+    templateLabel: entry.title,
     columns: entry.columns,
     publisher: entry.publisher,
     engine: entry.engine || '',
@@ -1171,6 +1401,8 @@ app.get('/project/template-status', requireAuthIfEnabled, (req, res) => {
     loadedBstPath: entry.loadedBstPath || '',
     bibliographyWarnings: entry.bibliographyWarnings || [],
     journalOption: entry.journalOption || '',
+    revision: entry.revision || '',
+    message: entry.message || 'PDF aktuell',
   });
 });
 
@@ -1602,6 +1834,54 @@ app.post('/authoring/generate', requireAuthIfEnabled, async (req, res) => {
   }
 });
 
+app.post('/authoring/table-revise', requireAuthIfEnabled, async (req, res) => {
+  try {
+    const result = await reviseTableWithAnnotations({
+      table: req.body?.table,
+      excerpt: String(req.body?.excerpt || ''),
+      comment: String(req.body?.comment || ''),
+      annotatedImage: typeof req.body?.annotatedImage === 'string' ? req.body.annotatedImage : '',
+      model: String(req.body?.model || '').trim(),
+    });
+    res.json(result);
+  } catch (error) {
+    res.status(503).json({ message: error?.message || 'Tabelle konnte nicht überarbeitet werden.' });
+  }
+});
+
+app.post('/api/formula/notation', requireAuthIfEnabled, (req, res) => {
+  try {
+    const sourcePath = getProjectForRequest(req);
+    const sourceText =
+      typeof req.body?.sourceText === 'string' && req.body.sourceText.trim()
+        ? req.body.sourceText
+        : readSourceText(sourcePath);
+    res.json({ ok: true, ...extractManuscriptNotation(sourceText) });
+  } catch (error) {
+    res.status(400).json({ message: error?.message || 'Manuskript-Notation konnte nicht gelesen werden.' });
+  }
+});
+
+app.post('/api/formula/assist', requireAuthIfEnabled, async (req, res) => {
+  try {
+    const sourcePath = getProjectForRequest(req);
+    const sourceText =
+      typeof req.body?.sourceText === 'string' && req.body.sourceText.trim()
+        ? req.body.sourceText
+        : readSourceText(sourcePath);
+    const result = await assistFormulaWithAi({
+      prompt: String(req.body?.prompt || ''),
+      currentLatex: String(req.body?.currentLatex || ''),
+      sourceText,
+      mode: String(req.body?.mode || 'create'),
+      model: String(req.body?.model || '').trim(),
+    });
+    res.json(result);
+  } catch (error) {
+    res.status(503).json({ message: error?.message || 'Formel-Assistent konnte keine Formel erzeugen.' });
+  }
+});
+
 app.post('/api/assistant/proactive', requireAuthIfEnabled, async (req, res) => {
   try {
     const sourcePath = getProjectForRequest(req);
@@ -1831,10 +2111,76 @@ app.get('/literature/resolve-pdf', requireAuthIfEnabled, async (req, res) => {
     const result = await resolveOpenAccessPdf({
       doi: req.query?.doi || '',
       url: req.query?.url || '',
+      title: req.query?.title || '',
     });
     res.json(result);
   } catch (error) {
     res.status(400).json({ ok: false, pdfUrl: '', message: error.message });
+  }
+});
+
+app.post('/api/literature/nl-to-boolean', requireAuthIfEnabled, async (req, res) => {
+  try {
+    const result = await translateNaturalLanguageToBoolean({
+      text: String(req.body?.text || ''),
+      model: String(req.body?.model || '').trim(),
+    });
+    res.json(result);
+  } catch (error) {
+    res.status(400).json({ message: error?.message || 'Boolean-Übersetzung fehlgeschlagen.' });
+  }
+});
+
+app.get('/api/citations/collections', requireAuthIfEnabled, async (_req, res) => {
+  try {
+    res.json(await listCitationCollections());
+  } catch (error) {
+    res.status(500).json({ message: error?.message || 'Ordner konnten nicht geladen werden.' });
+  }
+});
+
+app.post('/api/citations/save-to-folder', requireAuthIfEnabled, async (req, res) => {
+  try {
+    const result = await saveCitationToFolder({
+      manager: String(req.body?.manager || 'zotero'),
+      folderId: String(req.body?.folderId || ''),
+      item: req.body?.item || {},
+    });
+    res.json(result);
+  } catch (error) {
+    res.status(503).json({ message: error?.message || 'Speichern im Literaturordner fehlgeschlagen.' });
+  }
+});
+
+app.post('/api/guidelines/verify-live', requireAuthIfEnabled, async (req, res) => {
+  try {
+    const result = await verifyLiveJournalGuidelines({
+      url: String(req.body?.url || ''),
+      journalName: String(req.body?.journalName || ''),
+    });
+    res.json(result);
+  } catch (error) {
+    res.status(500).json({ message: error?.message || 'Live-Abruf fehlgeschlagen.' });
+  }
+});
+
+app.post('/api/guidelines/ai-verify-check', requireAuthIfEnabled, async (req, res) => {
+  try {
+    const sourcePath = getProjectForRequest(req);
+    const manuscriptText =
+      typeof req.body?.text === 'string' && req.body.text.trim()
+        ? req.body.text
+        : readSourceText(sourcePath);
+    const result = await auditManuscriptAgainstVerifiedGuidelines({
+      manuscriptText,
+      verifiedText: String(req.body?.verifiedText || ''),
+      sourceUrl: String(req.body?.sourceUrl || ''),
+      journalName: String(req.body?.journalName || ''),
+      model: String(req.body?.model || '').trim(),
+    });
+    res.json(result);
+  } catch (error) {
+    res.status(503).json({ message: error?.message || 'KI-Richtlinien-Abgleich fehlgeschlagen.' });
   }
 });
 
@@ -2463,18 +2809,121 @@ app.get('/api/oauth/:provider/url', requireAuthIfEnabled, (req, res) => {
   try {
     const origin = String(req.query?.origin || req.headers.origin || '').trim();
     const started = buildOAuthStart(req.params.provider, { origin });
-    res.json({ ok: true, ...started });
+    if (started?.ready && started?.state) {
+      const isHttps = req.secure || req.headers['x-forwarded-proto'] === 'https' || /^https:/i.test(String(started.callbackUrl || ''));
+      const cookieParts = [
+        `oauth_state=${encodeURIComponent(started.state)}`,
+        'Path=/',
+        'Max-Age=600',
+        'HttpOnly',
+        ...(isHttps ? ['Secure', 'SameSite=None'] : ['SameSite=Lax']),
+      ];
+      res.setHeader('Set-Cookie', cookieParts.join('; '));
+    }
+    const { state: _hiddenState, ...publicStarted } = started || {};
+    res.json({ ok: true, ...publicStarted });
   } catch (error) {
     res.status(400).json({ ok: false, message: error.message });
   }
 });
 
 const oauthCallbackHandler = async (req, res) => {
+  const cookieHeader = String(req.headers.cookie || '');
+  const match = cookieHeader.match(/(?:^|;\s*)oauth_state=([^;]+)/);
+  const cookieState = match ? decodeURIComponent(match[1]) : '';
+  const queryState = String(req.query?.state || '').trim();
+  if (cookieState && queryState && cookieState !== queryState) {
+    res.status(403).setHeader('Content-Type', 'text/html; charset=utf-8').send(
+      '<!doctype html><html lang="de"><head><meta charset="utf-8"><title>OAuth Sicherheitsprüfung</title></head><body style="font:14px system-ui;padding:32px;text-align:center"><h2>Sitzungsprüfung fehlgeschlagen</h2><p>Der OAuth-Status stimmt nicht mit diesem Browser überein. Bitte Verbindung erneut starten.</p></body></html>'
+    );
+    return;
+  }
+  const isHttps = req.secure || req.headers['x-forwarded-proto'] === 'https';
+  res.setHeader('Set-Cookie', `oauth_state=; Path=/; Max-Age=0; HttpOnly; ${isHttps ? 'Secure; SameSite=None' : 'SameSite=Lax'}`);
   const result = await handleOAuthCallback(req.params.provider, req.query || {});
   res.status(result.status || 200).setHeader('Content-Type', 'text/html; charset=utf-8').send(result.html);
 };
 app.get('/auth/callback/:provider', oauthCallbackHandler);
 app.get('/auth/callback/:provider/', oauthCallbackHandler);
+
+// ---------------- Notion Workspace Ideas Bridge ----------------
+app.post('/api/notion/ideas', requireAuthIfEnabled, async (req, res) => {
+  try {
+    const token = getSecret('notion');
+    if (!token) {
+      return res.status(400).json({
+        ok: false,
+        needsConnection: true,
+        message: 'Notion ist noch nicht verbunden. Bitte unter „Verbindungen → Apps & Wissen“ per OAuth oder Token verbinden.',
+      });
+    }
+    const query = String(req.body?.query || '').trim();
+    const limit = Math.min(25, Math.max(1, Number(req.body?.limit || 12)));
+    const searchRes = await fetch('https://api.notion.com/v1/search', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Notion-Version': '2022-06-28',
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        ...(query ? { query } : {}),
+        filter: { value: 'page', property: 'object' },
+        page_size: limit,
+      }),
+    });
+    const data = await searchRes.json().catch(() => ({}));
+    if (!searchRes.ok) {
+      return res.status(searchRes.status).json({
+        ok: false,
+        message: data?.message || `Notion meldet HTTP ${searchRes.status}.`,
+      });
+    }
+    const pages = Array.isArray(data.results) ? data.results : [];
+    const extractPageTitle = (page) => {
+      const props = page?.properties || {};
+      for (const prop of Object.values(props)) {
+        if (prop?.type === 'title' && Array.isArray(prop.title)) {
+          const t = prop.title.map((r) => r.plain_text || '').join('').trim();
+          if (t) return t;
+        }
+      }
+      return 'Notion-Seite';
+    };
+    const ideas = [];
+    for (const page of pages.slice(0, limit)) {
+      const title = extractPageTitle(page);
+      let excerpt = '';
+      try {
+        const blkRes = await fetch(`https://api.notion.com/v1/blocks/${encodeURIComponent(page.id)}/children?page_size=12`, {
+          headers: { Authorization: `Bearer ${token}`, 'Notion-Version': '2022-06-28' },
+        });
+        if (blkRes.ok) {
+          const blkData = await blkRes.json().catch(() => ({}));
+          const lines = (Array.isArray(blkData.results) ? blkData.results : [])
+            .map((b) => {
+              const rich = b?.[b?.type]?.rich_text;
+              return Array.isArray(rich) ? rich.map((r) => r.plain_text || '').join('') : '';
+            })
+            .filter(Boolean);
+          excerpt = lines.join('\n').slice(0, 1200);
+        }
+      } catch {
+        // non-blocking excerpt fetch
+      }
+      ideas.push({
+        id: page.id,
+        title,
+        text: excerpt || (page.url ? `Quelle: ${page.url}` : ''),
+        url: page.url || '',
+        lastEdited: page.last_edited_time || '',
+      });
+    }
+    res.json({ ok: true, ideas });
+  } catch (error) {
+    res.status(500).json({ ok: false, message: error.message || 'Notion-Abruf fehlgeschlagen.' });
+  }
+});
 
 // ---------------- Gemini Audio Dictation ----------------
 app.post('/api/ai/transcribe', requireAuthIfEnabled, async (req, res) => {
@@ -3637,6 +4086,30 @@ app.post('/api/sync/flush', requireAuthIfEnabled, (req, res) => {
   }
 });
 
+// ---------------- Desktop & Mobile Download Catalog & Starter Packages (Public) ----------------
+app.get('/api/downloads/catalog', async (_req, res) => {
+  try {
+    const catalog = await getDownloadsCatalog();
+    res.setHeader('Cache-Control', 'public, max-age=120');
+    res.json(catalog);
+  } catch (error) {
+    res.status(500).json({ ok: false, message: error.message || 'Download-Katalog konnte nicht geladen werden.' });
+  }
+});
+
+app.get('/api/downloads/package/:platform', async (req, res) => {
+  try {
+    const { filename, buffer } = await buildDownloadPackageZip(req.params.platform);
+    res.setHeader('Content-Type', 'application/zip');
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    res.setHeader('Content-Length', String(buffer.length));
+    res.setHeader('Cache-Control', 'no-store');
+    res.send(buffer);
+  } catch (error) {
+    res.status(400).json({ ok: false, message: error.message || 'Installationspaket konnte nicht erstellt werden.' });
+  }
+});
+
 // Global JSON error handler so API requests never receive HTML error pages
 app.use((err, _req, res, next) => {
   if (res.headersSent) return next(err);
@@ -3648,6 +4121,9 @@ app.use((err, _req, res, next) => {
   return res.status(status).json({ ok: false, message });
 });
 
-app.listen(PORT, HOST, () => {
+const httpServer = app.listen(PORT, HOST, () => {
   console.log(`Manuskript Editor listening on http://${HOST}:${PORT}`);
 });
+httpServer.requestTimeout = 300000;
+httpServer.headersTimeout = 65000;
+httpServer.keepAliveTimeout = 60000;

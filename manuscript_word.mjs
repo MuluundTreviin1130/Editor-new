@@ -1,8 +1,8 @@
 import {request,installAuthoring} from './authoring.mjs';
 import {installComments} from './comments.mjs';
-import {getDocument,GlobalWorkerOptions,TextLayer} from '/assets/build/pdf.min.mjs';
+import {getDocument,GlobalWorkerOptions,TextLayer} from '/assets/legacy/build/pdf.min.mjs';
 
-GlobalWorkerOptions.workerSrc='/assets/build/pdf.worker.min.mjs';
+GlobalWorkerOptions.workerSrc='/assets/legacy/build/pdf.worker.min.mjs';
 const el=id=>document.getElementById(id);
 const hint=message=>{el('word-status').textContent=message;};
 const sheet=el('word-sheet'), pageInput=el('word-page');

@@ -25,6 +25,10 @@ export const OPENROUTER_MODELS = [
   { id: 'openrouter:claude', apiModel: 'anthropic/claude-sonnet-4.5', label: 'Claude Sonnet 4.5 (OpenRouter)' },
   { id: 'openrouter:gemini-pro', apiModel: 'google/gemini-2.5-pro', label: 'Gemini 2.5 Pro (OpenRouter)' },
   { id: 'openrouter:gemini', apiModel: 'google/gemini-2.5-flash', label: 'Gemini 2.5 Flash (OpenRouter)' },
+  { id: 'openrouter:mistral', apiModel: 'mistralai/mistral-large-2411', label: 'Mistral Large (OpenRouter)' },
+  { id: 'openrouter:deepseek', apiModel: 'deepseek/deepseek-chat', label: 'DeepSeek V3 (OpenRouter)' },
+  { id: 'openrouter:qwen', apiModel: 'qwen/qwen-2.5-72b-instruct', label: 'Qwen 2.5 72B (OpenRouter)' },
+  { id: 'openrouter:grok', apiModel: 'x-ai/grok-2-1212', label: 'Grok 2 (OpenRouter)' },
   { id: 'openrouter:llama', apiModel: 'meta-llama/llama-3.3-70b-instruct', label: 'Llama 3.3 70B (OpenRouter)' },
 ];
 
@@ -48,7 +52,7 @@ function base64Url(buf) {
   return Buffer.from(buf).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
 }
 
-const OAUTH_PROVIDERS = new Set(['openrouter', 'github', 'todoist', 'slack', 'dropbox', 'onedrive']);
+const OAUTH_PROVIDERS = new Set(['openrouter', 'github', 'todoist', 'slack', 'dropbox', 'onedrive', 'notion', 'mendeley', 'orcid', 'zenodo']);
 
 function isAllowedOAuthOrigin(parsed) {
   if (!parsed || !parsed.hostname) return false;
@@ -122,6 +126,30 @@ function getOAuthClientCreds(provider) {
       clientSecret: String(getSecret('onedrive_client_secret') || process.env.ONEDRIVE_CLIENT_SECRET || '').trim(),
     };
   }
+  if (provider === 'notion') {
+    return {
+      clientId: String(getSecret('notion_client_id') || process.env.NOTION_CLIENT_ID || '').trim(),
+      clientSecret: String(getSecret('notion_client_secret') || process.env.NOTION_CLIENT_SECRET || '').trim(),
+    };
+  }
+  if (provider === 'mendeley') {
+    return {
+      clientId: String(getSecret('mendeley_client_id') || process.env.MENDELEY_CLIENT_ID || '').trim(),
+      clientSecret: String(getSecret('mendeley_client_secret') || process.env.MENDELEY_CLIENT_SECRET || '').trim(),
+    };
+  }
+  if (provider === 'orcid') {
+    return {
+      clientId: String(getSecret('orcid_client_id') || process.env.ORCID_CLIENT_ID || '').trim(),
+      clientSecret: String(getSecret('orcid_client_secret') || process.env.ORCID_CLIENT_SECRET || '').trim(),
+    };
+  }
+  if (provider === 'zenodo') {
+    return {
+      clientId: String(getSecret('zenodo_client_id') || process.env.ZENODO_CLIENT_ID || '').trim(),
+      clientSecret: String(getSecret('zenodo_client_secret') || process.env.ZENODO_CLIENT_SECRET || '').trim(),
+    };
+  }
   return { clientId: '', clientSecret: '' };
 }
 
@@ -148,6 +176,7 @@ export function buildOAuthStart(provider, { origin = '' } = {}) {
       ready: true,
       provider: 'openrouter',
       oauthMode: 'pkce',
+      state,
       callbackUrl,
       url: `https://openrouter.ai/auth?${params.toString()}`,
     };
@@ -175,6 +204,7 @@ export function buildOAuthStart(provider, { origin = '' } = {}) {
       ready: true,
       provider: 'github',
       oauthMode: 'oauth2',
+      state,
       callbackUrl,
       url: `https://github.com/login/oauth/authorize?${params.toString()}`,
     };
@@ -202,6 +232,7 @@ export function buildOAuthStart(provider, { origin = '' } = {}) {
       ready: true,
       provider: 'todoist',
       oauthMode: 'oauth2',
+      state,
       callbackUrl,
       url: `https://todoist.com/oauth/authorize?${params.toString()}`,
     };
@@ -229,6 +260,7 @@ export function buildOAuthStart(provider, { origin = '' } = {}) {
       ready: true,
       provider: 'slack',
       oauthMode: 'oauth2',
+      state,
       callbackUrl,
       url: `https://slack.com/oauth/v2/authorize?${params.toString()}`,
     };
@@ -256,6 +288,7 @@ export function buildOAuthStart(provider, { origin = '' } = {}) {
       ready: true,
       provider: 'dropbox',
       oauthMode: 'oauth2',
+      state,
       callbackUrl,
       url: `https://www.dropbox.com/oauth2/authorize?${params.toString()}`,
     };
@@ -283,8 +316,121 @@ export function buildOAuthStart(provider, { origin = '' } = {}) {
       ready: true,
       provider: 'onedrive',
       oauthMode: 'oauth2',
+      state,
       callbackUrl,
       url: `https://login.microsoftonline.com/common/oauth2/v2.0/authorize?${params.toString()}`,
+    };
+  }
+
+  if (id === 'notion') {
+    const { clientId, clientSecret } = getOAuthClientCreds('notion');
+    if (!clientId || !clientSecret) {
+      return {
+        ready: false,
+        provider: 'notion',
+        callbackUrl,
+        setupHint: 'Für Notion OAuth bitte Client-ID & Client-Secret eintragen oder direkt ein Notion Internal Integration Token verwenden.',
+      };
+    }
+    pendingStates.set(state, { provider: 'notion', callbackUrl, createdAt: Date.now() });
+    const params = new URLSearchParams({
+      client_id: clientId,
+      response_type: 'code',
+      owner: 'user',
+      redirect_uri: callbackUrl,
+      state,
+    });
+    return {
+      ready: true,
+      provider: 'notion',
+      oauthMode: 'oauth2',
+      state,
+      callbackUrl,
+      url: `https://api.notion.com/v1/oauth/authorize?${params.toString()}`,
+    };
+  }
+
+  if (id === 'mendeley') {
+    const { clientId, clientSecret } = getOAuthClientCreds('mendeley');
+    if (!clientId || !clientSecret) {
+      return {
+        ready: false,
+        provider: 'mendeley',
+        callbackUrl,
+        setupHint: 'Für Mendeley OAuth bitte Elsevier/Mendeley Client-ID & Client-Secret eintragen oder direkt ein Access-Token bzw. .bib/.ris nutzen.',
+      };
+    }
+    pendingStates.set(state, { provider: 'mendeley', callbackUrl, createdAt: Date.now() });
+    const params = new URLSearchParams({
+      client_id: clientId,
+      redirect_uri: callbackUrl,
+      response_type: 'code',
+      scope: 'all',
+      state,
+    });
+    return {
+      ready: true,
+      provider: 'mendeley',
+      oauthMode: 'oauth2',
+      state,
+      callbackUrl,
+      url: `https://api.mendeley.com/oauth/authorize?${params.toString()}`,
+    };
+  }
+
+  if (id === 'orcid') {
+    const { clientId, clientSecret } = getOAuthClientCreds('orcid');
+    if (!clientId || !clientSecret) {
+      return {
+        ready: false,
+        provider: 'orcid',
+        callbackUrl,
+        setupHint: 'Für ORCID OAuth bitte ORCID Client-ID & Client-Secret eintragen (orcid.org/developer-tools).',
+      };
+    }
+    pendingStates.set(state, { provider: 'orcid', callbackUrl, createdAt: Date.now() });
+    const params = new URLSearchParams({
+      client_id: clientId,
+      response_type: 'code',
+      scope: '/authenticate',
+      redirect_uri: callbackUrl,
+      state,
+    });
+    return {
+      ready: true,
+      provider: 'orcid',
+      oauthMode: 'oauth2',
+      state,
+      callbackUrl,
+      url: `https://orcid.org/oauth/authorize?${params.toString()}`,
+    };
+  }
+
+  if (id === 'zenodo') {
+    const { clientId, clientSecret } = getOAuthClientCreds('zenodo');
+    if (!clientId || !clientSecret) {
+      return {
+        ready: false,
+        provider: 'zenodo',
+        callbackUrl,
+        setupHint: 'Für Zenodo OAuth bitte Zenodo Client-ID & Client-Secret eintragen oder direkt per Personal Access Token verbinden.',
+      };
+    }
+    pendingStates.set(state, { provider: 'zenodo', callbackUrl, createdAt: Date.now() });
+    const params = new URLSearchParams({
+      client_id: clientId,
+      response_type: 'code',
+      scope: 'deposit:write deposit:actions',
+      redirect_uri: callbackUrl,
+      state,
+    });
+    return {
+      ready: true,
+      provider: 'zenodo',
+      oauthMode: 'oauth2',
+      state,
+      callbackUrl,
+      url: `https://zenodo.org/oauth/authorize?${params.toString()}`,
     };
   }
 
@@ -487,6 +633,109 @@ export async function handleOAuthCallback(provider, query = {}) {
       return {
         status: 200,
         html: popupResultHtml({ ok: true, provider: 'onedrive', message: 'Microsoft OneDrive wurde erfolgreich verbunden.' , targetOrigin }),
+      };
+    }
+
+    if (id === 'notion') {
+      const { clientId, clientSecret } = getOAuthClientCreds('notion');
+      const basic = Buffer.from(`${clientId}:${clientSecret}`).toString('base64');
+      const res = await fetch('https://api.notion.com/v1/oauth/token', {
+        method: 'POST',
+        headers: {
+          Authorization: `Basic ${basic}`,
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+        },
+        body: JSON.stringify({
+          grant_type: 'authorization_code',
+          code,
+          redirect_uri: entry.callbackUrl,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.access_token) {
+        throw new Error(data?.error_description || data?.error || 'Notion-Tokenaustausch fehlgeschlagen.');
+      }
+      saveSecret('notion', data.access_token);
+      return {
+        status: 200,
+        html: popupResultHtml({ ok: true, provider: 'notion', message: `Notion wurde verbunden${data.workspace_name ? ` (${data.workspace_name})` : ''}.`, targetOrigin }),
+      };
+    }
+
+    if (id === 'mendeley') {
+      const { clientId, clientSecret } = getOAuthClientCreds('mendeley');
+      const body = new URLSearchParams({
+        grant_type: 'authorization_code',
+        code,
+        redirect_uri: entry.callbackUrl,
+        client_id: clientId,
+        client_secret: clientSecret,
+      });
+      const res = await fetch('https://api.mendeley.com/oauth/token', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
+        body: body.toString(),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.access_token) {
+        throw new Error(data?.error_description || data?.error || 'Mendeley-Tokenaustausch fehlgeschlagen.');
+      }
+      saveSecret('mendeley_token', data.access_token);
+      return {
+        status: 200,
+        html: popupResultHtml({ ok: true, provider: 'mendeley', message: 'Mendeley wurde erfolgreich über OAuth verbunden.', targetOrigin }),
+      };
+    }
+
+    if (id === 'orcid') {
+      const { clientId, clientSecret } = getOAuthClientCreds('orcid');
+      const body = new URLSearchParams({
+        client_id: clientId,
+        client_secret: clientSecret,
+        grant_type: 'authorization_code',
+        code,
+        redirect_uri: entry.callbackUrl,
+      });
+      const res = await fetch('https://orcid.org/oauth/token', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
+        body: body.toString(),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.access_token) {
+        throw new Error(data?.error_description || data?.error || 'ORCID-Tokenaustausch fehlgeschlagen.');
+      }
+      saveSecret('orcid', data.access_token);
+      if (data.orcid) saveSecret('orcid_id', String(data.orcid));
+      return {
+        status: 200,
+        html: popupResultHtml({ ok: true, provider: 'orcid', message: `ORCID verbunden${data.orcid ? ` (${data.orcid})` : ''}.`, targetOrigin }),
+      };
+    }
+
+    if (id === 'zenodo') {
+      const { clientId, clientSecret } = getOAuthClientCreds('zenodo');
+      const body = new URLSearchParams({
+        client_id: clientId,
+        client_secret: clientSecret,
+        grant_type: 'authorization_code',
+        code,
+        redirect_uri: entry.callbackUrl,
+      });
+      const res = await fetch('https://zenodo.org/oauth/token', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
+        body: body.toString(),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.access_token) {
+        throw new Error(data?.error_description || data?.error || 'Zenodo-Tokenaustausch fehlgeschlagen.');
+      }
+      saveSecret('zenodo_token', data.access_token);
+      return {
+        status: 200,
+        html: popupResultHtml({ ok: true, provider: 'zenodo', message: 'Zenodo wurde erfolgreich über OAuth verbunden.', targetOrigin }),
       };
     }
 
@@ -740,6 +989,58 @@ export async function testProviderConnection(provider) {
       return { ok: true, latencyMs: Date.now() - started, message: 'Perplexity-Schlüssel ist gespeichert.' };
     }
 
+    if (id === 'mistral') {
+      const key = getSecret('mistral');
+      if (!key) return { ok: false, message: 'Kein Mistral-API-Schlüssel hinterlegt.' };
+      const res = await timedFetch('https://api.mistral.ai/v1/models', {
+        headers: { Authorization: `Bearer ${key}` },
+      });
+      if (!res.ok) return { ok: false, message: `Mistral meldet HTTP ${res.status} – Schlüssel bitte prüfen.` };
+      return { ok: true, latencyMs: Date.now() - started, message: 'Mistral AI verbunden und aktiv.' };
+    }
+
+    if (id === 'deepseek') {
+      const key = getSecret('deepseek');
+      if (!key) return { ok: false, message: 'Kein DeepSeek-API-Schlüssel hinterlegt.' };
+      const res = await timedFetch('https://api.deepseek.com/models', {
+        headers: { Authorization: `Bearer ${key}` },
+      });
+      if (!res.ok) return { ok: false, message: `DeepSeek meldet HTTP ${res.status} – Schlüssel bitte prüfen.` };
+      return { ok: true, latencyMs: Date.now() - started, message: 'DeepSeek API aktiv.' };
+    }
+
+    if (id === 'qwen') {
+      const key = getSecret('qwen');
+      if (!key) return { ok: false, message: 'Kein Qwen / DashScope-API-Schlüssel hinterlegt.' };
+      const res = await timedFetch('https://dashscope-intl.aliyuncs.com/compatible-mode/v1/models', {
+        headers: { Authorization: `Bearer ${key}` },
+      });
+      if (!res.ok) return { ok: false, message: `Qwen / DashScope meldet HTTP ${res.status} – Schlüssel bitte prüfen.` };
+      return { ok: true, latencyMs: Date.now() - started, message: 'Qwen (DashScope) verbunden und aktiv.' };
+    }
+
+    if (id === 'cohere') {
+      const key = getSecret('cohere');
+      if (!key) return { ok: false, message: 'Kein Cohere-API-Schlüssel hinterlegt.' };
+      const res = await timedFetch('https://api.cohere.com/v1/models?page_size=1', {
+        headers: { Authorization: `Bearer ${key}` },
+      });
+      if (!res.ok) return { ok: false, message: `Cohere meldet HTTP ${res.status} – Schlüssel bitte prüfen.` };
+      return { ok: true, latencyMs: Date.now() - started, message: 'Cohere Command API aktiv.' };
+    }
+
+    if (id === 'copilot') {
+      const key = getSecret('copilot') || getSecret('github');
+      if (!key) return { ok: false, message: 'Weder Copilot-Token noch GitHub-Konto verbunden.' };
+      const res = await timedFetch('https://models.inference.ai.azure.com/chat/completions', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ model: 'gpt-4o-mini', messages: [{ role: 'user', content: 'OK' }], max_tokens: 4 }),
+      });
+      if (!res.ok) return { ok: false, message: `GitHub Models / Copilot meldet HTTP ${res.status} – GitHub-Token (models:read) prüfen.` };
+      return { ok: true, latencyMs: Date.now() - started, message: 'GitHub Copilot / Models antwortet einwandfrei.' };
+    }
+
     if (id === 'ollama') {
       const host = validateServiceUrl(getSecret('ollama_host') || 'http://127.0.0.1:11434', { allowLoopback: allowsInsecureLocalAccess() });
       const res = await timedFetch(`${host}/api/tags`, {}, 2500);
@@ -868,6 +1169,24 @@ export async function testProviderConnection(provider) {
       return { ok: true, latencyMs: Date.now() - started, message: `Mendeley verbunden${who ? ` (${who})` : ''}.` };
     }
 
+    if (id === 'notion') {
+      const tok = getSecret('notion');
+      if (!tok) return { ok: false, message: 'Notion ist noch nicht verbunden.' };
+      const res = await timedFetch('https://api.notion.com/v1/users/me', {
+        headers: { Authorization: `Bearer ${tok}`, 'Notion-Version': '2022-06-28' },
+      });
+      if (!res.ok) return { ok: false, message: `Notion meldet HTTP ${res.status} – Token oder OAuth-Verbindung prüfen.` };
+      const user = await res.json().catch(() => ({}));
+      return { ok: true, latencyMs: Date.now() - started, message: `Notion verbunden${user?.name ? ` (${user.name})` : ''}.` };
+    }
+
+    if (id === 'orcid') {
+      const tok = getSecret('orcid');
+      const oid = getSecret('orcid_id');
+      if (!tok && !oid) return { ok: false, message: 'ORCID ist noch nicht verbunden.' };
+      return { ok: true, latencyMs: Date.now() - started, message: `ORCID verbunden${oid ? ` (${oid})` : ''}.` };
+    }
+
     return { ok: false, message: 'Unbekannter Dienst.' };
   } catch (err) {
     return {
@@ -917,6 +1236,14 @@ export async function buildConnectionsSummary(sourcePath, caps, origin = '') {
         models: caps?.ollamaModels || [],
       },
       perplexity: { connected: Boolean(providers.perplexity) },
+      mistral: { connected: Boolean(providers.mistral) },
+      deepseek: { connected: Boolean(providers.deepseek) },
+      qwen: { connected: Boolean(providers.qwen) },
+      cohere: { connected: Boolean(providers.cohere) },
+      copilot: {
+        connected: Boolean(providers.copilot),
+        viaGithub: Boolean(!getSecret('copilot') && getSecret('github')),
+      },
       groq: { connected: Boolean(providers.groq) },
       grok: { connected: Boolean(providers.xai) },
       custom: {
@@ -942,6 +1269,19 @@ export async function buildConnectionsSummary(sourcePath, caps, origin = '') {
       zenodo: {
         connected: Boolean(getSecret('zenodo_token')),
         sandbox: String(getSecret('zenodo_sandbox') || '').toLowerCase() === 'true',
+        oauthReady: Boolean(getOAuthClientCreds('zenodo').clientId && getOAuthClientCreds('zenodo').clientSecret),
+        callbackUrl: callbackUrlFor('zenodo', origin),
+      },
+      notion: {
+        connected: Boolean(getSecret('notion')),
+        oauthReady: Boolean(getOAuthClientCreds('notion').clientId && getOAuthClientCreds('notion').clientSecret),
+        callbackUrl: callbackUrlFor('notion', origin),
+      },
+      orcid: {
+        connected: Boolean(getSecret('orcid') || getSecret('orcid_id')),
+        orcidId: getSecret('orcid_id') || '',
+        oauthReady: Boolean(getOAuthClientCreds('orcid').clientId && getOAuthClientCreds('orcid').clientSecret),
+        callbackUrl: callbackUrlFor('orcid', origin),
       },
       todoist: {
         connected: Boolean(getSecret('todoist')),
@@ -959,6 +1299,8 @@ export async function buildConnectionsSummary(sourcePath, caps, origin = '') {
       },
       mendeley: {
         connected: Boolean(getSecret('mendeley_token')),
+        oauthReady: Boolean(getOAuthClientCreds('mendeley').clientId && getOAuthClientCreds('mendeley').clientSecret),
+        callbackUrl: callbackUrlFor('mendeley', origin),
       },
       openalex: {
         connected: true,
@@ -1011,6 +1353,11 @@ export async function buildConnectionsSummary(sourcePath, caps, origin = '') {
       providers.gemini,
       providers.openai,
       providers.anthropic,
+      providers.mistral,
+      providers.deepseek,
+      providers.qwen,
+      providers.cohere,
+      providers.copilot,
       providers.ollama,
       providers.perplexity,
       providers.groq,
@@ -1020,9 +1367,12 @@ export async function buildConnectionsSummary(sourcePath, caps, origin = '') {
     connectedAppsCount: [
       gh.connected,
       Boolean(getSecret('zenodo_token')),
+      Boolean(getSecret('notion')),
+      Boolean(getSecret('orcid') || getSecret('orcid_id')),
       Boolean(getSecret('todoist')),
       Boolean(getSecret('slack')),
       Boolean(getSecret('zotero_user') && getSecret('zotero_key')),
+      Boolean(getSecret('mendeley_token')),
       isTurnitinConfigured(),
     ].filter(Boolean).length,
     connectedCloudCount: [onedriveConnected, dropboxConnected, nextcloudConnected, folderConnected].filter(Boolean).length,

@@ -165,6 +165,11 @@ function availableProviders(ollamaReady = Boolean(ollamaModel()), codexReady = d
     gemini: Boolean(resolveGeminiApiKey()),
     openai: Boolean(getSecret('openai')),
     anthropic: Boolean(getSecret('anthropic')),
+    mistral: Boolean(getSecret('mistral')),
+    deepseek: Boolean(getSecret('deepseek')),
+    qwen: Boolean(getSecret('qwen')),
+    cohere: Boolean(getSecret('cohere')),
+    copilot: Boolean(getSecret('copilot') || getSecret('github')),
     xai: Boolean(getSecret('xai')),
     groq: Boolean(getSecret('groq')),
     perplexity: Boolean(getSecret('perplexity')),
@@ -275,6 +280,43 @@ export async function getCapabilities() {
       ready: providers.anthropic,
       needs_key: true,
       note: 'Anthropic Messages API.',
+    },
+    {
+      id: 'mistral',
+      label: 'Mistral Large',
+      ready: providers.mistral,
+      needs_key: true,
+      note: 'Mistral AI API (europäische Sprachmodelle, stark in Deutsch & Englisch).',
+    },
+    {
+      id: 'deepseek',
+      label: 'DeepSeek',
+      ready: providers.deepseek,
+      needs_key: true,
+      note: 'DeepSeek API (stark für Analyse, Struktur & Formeln).',
+    },
+    {
+      id: 'qwen',
+      label: 'Qwen (DashScope)',
+      ready: providers.qwen,
+      needs_key: true,
+      note: 'Alibaba Cloud DashScope OpenAI-kompatible Qwen API.',
+    },
+    {
+      id: 'cohere',
+      label: 'Cohere Command',
+      ready: providers.cohere,
+      needs_key: true,
+      note: 'Cohere v2 Chat API (Command A · stark für präzise Zusammenfassungen & Quellenarbeit).',
+    },
+    {
+      id: 'copilot',
+      label: 'GitHub Copilot / Models',
+      ready: providers.copilot,
+      needs_key: false,
+      note: providers.copilot
+        ? 'Aktiv über dein verbundenes GitHub-Konto / Copilot-Token (GitHub Models).'
+        : 'GitHub über „Verbindungen“ anmelden oder GitHub-Models-Token eintragen.',
     },
     {
       id: 'grok',
@@ -632,6 +674,45 @@ async function callAnthropic({ apiKey, model, system, prompt, timeoutMs = 28000 
   }
 }
 
+async function callCohere({ apiKey, model, system, prompt, timeoutMs = 28000 }) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const messages = [];
+    if (system) messages.push({ role: 'system', content: system });
+    messages.push({ role: 'user', content: prompt });
+    const res = await fetch('https://api.cohere.com/v2/chat', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        Authorization: `Bearer ${apiKey}`,
+      },
+      body: JSON.stringify({ model, messages }),
+      signal: controller.signal,
+    });
+    const { data, raw } = await readResponseJsonSafe(res);
+    if (!res.ok) {
+      throw new Error(data?.message || (raw ? raw.slice(0, 180) : '') || `Cohere-Anfrage fehlgeschlagen (HTTP ${res.status}).`);
+    }
+    const contentArr = Array.isArray(data?.message?.content) ? data.message.content : [];
+    const text = sanitizeModelOutputText(contentArr.map((p) => (typeof p?.text === 'string' ? p.text : '')).join(''));
+    if (!text) throw new Error('Cohere hat eine leere Antwort zurückgegeben.');
+    return {
+      text,
+      citations: [],
+      tokens: Number(data?.usage?.tokens?.input_tokens || 0) + Number(data?.usage?.tokens?.output_tokens || 0),
+    };
+  } catch (err) {
+    if (err?.name === 'AbortError') {
+      throw new Error('Zeitüberschreitung bei der Cohere-Anfrage.');
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function callGeminiNative({
   apiKey,
   model = DEFAULT_GEMINI_MODEL,
@@ -761,6 +842,11 @@ const PROVIDER_LABELS = {
   gemini: 'Gemini',
   openai: 'OpenAI',
   anthropic: 'Claude (Anthropic)',
+  mistral: 'Mistral AI',
+  deepseek: 'DeepSeek',
+  qwen: 'Qwen (DashScope)',
+  cohere: 'Cohere Command',
+  copilot: 'GitHub Copilot / Models',
   groq: 'Groq',
   xai: 'Grok (xAI)',
   perplexity: 'Perplexity',
@@ -791,6 +877,10 @@ async function pickProvider(preferred, { strict = false } = {}) {
       const gKey = resolveGeminiApiKey();
       return gKey ? { name: 'gemini', key: gKey } : null;
     }
+    if (name === 'copilot') {
+      const cKey = getSecret('copilot') || getSecret('github');
+      return cKey ? { name: 'copilot', key: cKey } : null;
+    }
     const key = getSecret(name);
     return key ? { name, key } : null;
   };
@@ -817,6 +907,11 @@ async function pickProvider(preferred, { strict = false } = {}) {
     'custom',
     'openai',
     'anthropic',
+    'mistral',
+    'deepseek',
+    'qwen',
+    'cohere',
+    'copilot',
     'groq',
     'xai',
     'perplexity',
@@ -916,6 +1011,21 @@ async function runModel(preferred, { system, prompt, jsonMode = false, useGoogle
       maxTokens,
       temperature,
     });
+  } else if (name === 'mistral') {
+    usedModel = process.env.MANUSCRIPT_MISTRAL_MODEL || 'mistral-large-latest';
+    result = await callOpenAiCompatible({ url: 'https://api.mistral.ai/v1/chat/completions', apiKey: key, model: usedModel, system, prompt, jsonMode, timeoutMs });
+  } else if (name === 'deepseek') {
+    usedModel = process.env.MANUSCRIPT_DEEPSEEK_MODEL || 'deepseek-chat';
+    result = await callOpenAiCompatible({ url: 'https://api.deepseek.com/chat/completions', apiKey: key, model: usedModel, system, prompt, jsonMode, timeoutMs });
+  } else if (name === 'qwen') {
+    usedModel = process.env.MANUSCRIPT_QWEN_MODEL || 'qwen-plus';
+    result = await callOpenAiCompatible({ url: 'https://dashscope-intl.aliyuncs.com/compatible-mode/v1/chat/completions', apiKey: key, model: usedModel, system, prompt, jsonMode, timeoutMs });
+  } else if (name === 'cohere') {
+    usedModel = process.env.MANUSCRIPT_COHERE_MODEL || 'command-a-03-2025';
+    result = await callCohere({ apiKey: key, model: usedModel, system, prompt, timeoutMs });
+  } else if (name === 'copilot') {
+    usedModel = process.env.MANUSCRIPT_COPILOT_MODEL || 'gpt-4o';
+    result = await callOpenAiCompatible({ url: 'https://models.inference.ai.azure.com/chat/completions', apiKey: key, model: usedModel, system, prompt, jsonMode, timeoutMs });
   } else if (name === 'groq') {
     usedModel = 'llama-3.3-70b-versatile';
     result = await callOpenAiCompatible({ url: 'https://api.groq.com/openai/v1/chat/completions', apiKey: key, model: usedModel, system, prompt, jsonMode, timeoutMs });
@@ -3408,6 +3518,367 @@ export async function generateProactiveAssistantInsights({
   };
 }
 
+export function extractManuscriptNotation(sourceText = '') {
+  const src = String(sourceText || '');
+  const mathChunks = [];
+  const blockRe = /\\begin\{(equation\*?|align\*?|gather\*?|multline\*?)\}([\s\S]*?)\\end\{\1\}/g;
+  const equations = [];
+  let m;
+  while ((m = blockRe.exec(src)) !== null) {
+    const eq = String(m[2] || '').replace(/\\label\{[^}]*\}/g, '').trim();
+    if (eq) {
+      mathChunks.push(eq);
+      if (equations.length < 8) equations.push(eq.slice(0, 260));
+    }
+  }
+  const inlineRe = /\\\(([\s\S]*?)\\\)|\\\[([\s\S]*?)\\\]|\$([^$\n]{1,180})\$/g;
+  while ((m = inlineRe.exec(src)) !== null) {
+    const expr = String(m[1] || m[2] || m[3] || '').trim();
+    if (expr) mathChunks.push(expr);
+  }
 
+  const symbolCounts = new Map();
+  const addSym = (sym) => {
+    const clean = String(sym || '').trim();
+    if (!clean || clean.length > 48) return;
+    if (/^\\(?:begin|end|left|right|frac|sqrt|text|mathrm|mathbf|label|nonumber|quad|qquad|cdot|times|leq|geq|neq|approx|sum|int|prod|lim|partial|mathrm|operatorname)$/i.test(clean)) return;
+    symbolCounts.set(clean, (symbolCounts.get(clean) || 0) + 1);
+  };
 
+  // Subscripted / accented variables e.g. \eta_{\mathrm{el}}, \dot{Q}_{\text{th}}, T_{in}, P_{\mathrm{el}}
+  const varRe = /(?:\\(?:dot|ddot|bar|hat|tilde|vec|overline)\{[A-Za-z\\]+\}|\\[a-zA-Z]+|[A-Za-z])(?:_(?:\{(?:[^{}]|\{[^{}]{1,18}\}){1,28}\}|[A-Za-z0-9]))+(?:\^(?:\{(?:[^{}]|\{[^{}]{1,12}\}){1,16}\}|[A-Za-z0-9*']))?/g;
+  const greekRe = /\\(?:alpha|beta|gamma|delta|epsilon|varepsilon|zeta|eta|theta|vartheta|iota|kappa|lambda|mu|nu|xi|pi|rho|sigma|tau|upsilon|phi|varphi|chi|psi|omega|Gamma|Delta|Theta|Lambda|Xi|Pi|Sigma|Phi|Psi|Omega)\b/g;
+
+  for (const chunk of mathChunks) {
+    let vm;
+    while ((vm = varRe.exec(chunk)) !== null) addSym(vm[0]);
+    let gm;
+    while ((gm = greekRe.exec(chunk)) !== null) addSym(gm[0]);
+  }
+
+  const units = new Set();
+  const unitRe = /\\(?:si|SI|unit)\{([^}]{1,24})\}|\b(\d+(?:[.,]\d+)?\s*(?:kW|MW|GW|kWh|MWh|GWh|kJ|MJ|GJ|kg|mg|bar|MPa|kPa|Pa|Hz|kHz|MHz|mol|°C|K|%))\b/g;
+  while ((m = unitRe.exec(src)) !== null) {
+    const u = String(m[1] || m[2] || '').replace(/^\d+(?:[.,]\d+)?\s*/, '').trim();
+    if (u) units.add(u);
+  }
+
+  const symbols = [...symbolCounts.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 32)
+    .map(([symbol, count]) => ({ symbol, count }));
+
+  return {
+    symbols,
+    equations,
+    units: [...units].slice(0, 20),
+  };
+}
+
+export async function assistFormulaWithAi({
+  prompt = '',
+  currentLatex = '',
+  sourceText = '',
+  mode = 'create',
+  model = '',
+} = {}) {
+  const cleanPrompt = String(prompt || '').trim();
+  const current = String(currentLatex || '').trim();
+  if (!cleanPrompt && !current) {
+    throw new Error('Bitte beschreibe die gewünschte Formel oder gib eine bestehende Formel an.');
+  }
+  const notation = extractManuscriptNotation(sourceText);
+  const symbolSummary = notation.symbols.length
+    ? notation.symbols.map((s) => `${s.symbol} (${s.count}×)`).join(', ')
+    : 'Noch keine Formelsymbole im Manuskript erkannt.';
+  const eqSummary = notation.equations.length
+    ? notation.equations.map((e, i) => `(${i + 1}) ${e}`).join('\n')
+    : 'Keine bisherigen Gleichungen im Manuskript.';
+  const unitSummary = notation.units.length ? notation.units.join(', ') : 'Keine spezifischen Einheiten erkannt.';
+
+  const system = [
+    'Du bist ein wissenschaftlicher Formel-Assistent für LaTeX-Manuskripte.',
+    'WICHTIGSTE REGEL: Halte alle Formelzeichen, Indizes (z. B. \\mathrm{el}, \\mathrm{th}), griechischen Buchstaben, Ableitungen (\\dot{m}, \\Delta) und Einheiten STRIKT konsistent zu den bereits im Manuskript verwendeten Bezeichnungen!',
+    'Gib AUSSCHLIESSLICH gültiges JSON im folgenden Schema zurück:',
+    '{"candidates":[{"label":"Kurzer Titel (max 6 Wörter)","latex":"Reiner LaTeX-Mathe-Code OHNE $ oder \\begin{equation}","explanation":"Kurze Erklärung auf Deutsch (1-2 Sätze)","reusedSymbols":["verwendetes Symbol 1"]}]}',
+    'Erstelle 2 bis 3 sinnvolle, sauber formatierte LaTeX-Varianten (z. B. Standardform, ausführliche Form, dimensionslose/kompakte Form).',
+  ].join('\n');
+
+  const userPrompt = [
+    `Aufgabe (${mode === 'refine' ? 'Bestehende Formel verfeinern' : 'Neue Formel erstellen'}): ${cleanPrompt || 'Formel konsistent formatieren und verbessern'}`,
+    current ? `Aktuelle Formel im Editor: ${current}` : '',
+    `Bereits im Manuskript genutzte Symbole (VORRANGIG wiederverwenden!):\n${symbolSummary}`,
+    `Einheiten im Manuskript: ${unitSummary}`,
+    `Bestehende Gleichungen im Manuskript (Notationsstil übernehmen):\n${eqSummary}`,
+  ]
+    .filter(Boolean)
+    .join('\n\n');
+
+  const res = await runModel(model, {
+    system,
+    prompt: userPrompt,
+    jsonMode: true,
+    timeoutMs: 35000,
+    actionLabel: 'Formel-Assistent',
+    actionType: 'formula_assist',
+  });
+
+  const parsed = extractJson(res.text);
+  const rawList = Array.isArray(parsed?.candidates) ? parsed.candidates : [];
+  const candidates = rawList
+    .slice(0, 4)
+    .map((item, idx) => ({
+      label: sanitizeModelOutputText(item?.label || `Variante ${idx + 1}`),
+      latex: String(item?.latex || '')
+        .replace(/^```(?:latex|tex)?\s*|```$/g, '')
+        .replace(/^\$\$?|\$\$?$/g, '')
+        .replace(/^\\begin\{equation\*?\}|\\end\{equation\*?\}$/g, '')
+        .trim(),
+      explanation: sanitizeModelOutputText(item?.explanation || ''),
+      reusedSymbols: Array.isArray(item?.reusedSymbols)
+        ? item.reusedSymbols.map((s) => String(s || '').trim()).filter(Boolean).slice(0, 8)
+        : [],
+    }))
+    .filter((c) => c.latex);
+
+  if (!candidates.length) {
+    throw new Error('Das KI-Modell konnte keine gültige Formel erzeugen. Bitte Formulierung präzisieren.');
+  }
+
+  return {
+    ok: true,
+    candidates,
+    detectedNotation: notation,
+    model: res.model || model || '',
+    provider: res.provider || '',
+  };
+}
+
+export async function reviseTableWithAnnotations({
+  table = null,
+  excerpt = '',
+  comment = '',
+  annotatedImage = '',
+  model = '',
+} = {}) {
+  if (!table || !Array.isArray(table.columns) || !Array.isArray(table.rows)) {
+    throw new Error('Keine gültige Ausgangstabelle zur Überarbeitung vorhanden.');
+  }
+  const cleanComment = String(comment || '').trim();
+  const hasSketch = typeof annotatedImage === 'string' && /^data:image\/(png|jpeg|webp);base64,/.test(annotatedImage);
+  if (!cleanComment && !hasSketch) {
+    throw new Error('Bitte zeichne Anmerkungen in die Vorschau oder gib einen Änderungswunsch ein.');
+  }
+
+  const system = [
+    'You are a scientific table editor refining a structured manuscript table based on the author’s review comments and visual sketch annotations.',
+    'STRICT ACCURACY RULES:',
+    '- Every number and factual value MUST remain strictly supported by the original manuscript excerpt.',
+    '- Keep every row’s "evidence" as an exact supporting quote from the manuscript excerpt, and keep only valid citation keys already present in the excerpt in "references".',
+    '- Apply the requested structural, wording, column-order, header, unit, or grouping changes cleanly.',
+    '- Return ONLY valid JSON matching: {"caption":"...","columns":["..."],"rows":[{"cells":["..."],"evidence":"...","references":["..."]}]}',
+  ].join('\n');
+
+  const promptText = [
+    `Original manuscript excerpt:\n${String(excerpt || '').slice(0, 6000)}`,
+    `Current table JSON:\n${JSON.stringify(table)}`,
+    cleanComment ? `Author comment / requested changes:\n${cleanComment}` : 'Apply the visual markups/annotations drawn on the attached table preview image.',
+  ].join('\n\n');
+
+  // If the user sketched on the preview AND Gemini is configured, send the annotated image multimodally!
+  const geminiKey = resolveGeminiApiKey();
+  if (hasSketch && geminiKey && (!model || model === 'gemini' || model === 'auto')) {
+    try {
+      const match = /^data:(image\/(?:png|jpeg|webp));base64,(.+)$/.exec(annotatedImage);
+      if (match) {
+        const ai = createGeminiClient(geminiKey);
+        const activeModel = resolveGeminiModel();
+        const response = await ai.models.generateContent({
+          model: activeModel,
+          contents: [
+            {
+              role: 'user',
+              parts: [
+                { text: `${system}\n\n${promptText}\n\nThe attached image shows the current table preview with colored hand-drawn annotations/circles/arrows from the author. Interpret the visual markups together with the comment.` },
+                { inlineData: { mimeType: match[1], data: match[2] } },
+              ],
+            },
+          ],
+          config: { responseMimeType: 'application/json' },
+        });
+        const rawText = String(response?.text || '').trim();
+        const parsed = extractJson(rawText);
+        if (parsed && Array.isArray(parsed.columns) && Array.isArray(parsed.rows)) {
+          return { ...parsed, model: activeModel, usedSketch: true };
+        }
+      }
+    } catch {
+      // Fall through cleanly to standard text model revision
+    }
+  }
+
+  const res = await runModel(model, {
+    system,
+    prompt: hasSketch
+      ? `${promptText}\n\n(Hinweis: Der Autor hat zusätzlich Stellen in der Vorschau visuell markiert — setze insbesondere den Kommentar präzise um.)`
+      : promptText,
+    jsonMode: true,
+    timeoutMs: 35000,
+    actionLabel: 'Tabelle überarbeiten',
+    actionType: 'table_revise',
+  });
+  const parsed = extractJson(res.text);
+  if (!parsed || !Array.isArray(parsed.columns) || !Array.isArray(parsed.rows)) {
+    throw new Error('Die überarbeitete Tabelle konnte nicht gelesen werden. Bitte erneut versuchen.');
+  }
+  return { ...parsed, model: res.model || model || '', usedSketch: false };
+}
+
+export async function translateNaturalLanguageToBoolean({ text = '', model = '' } = {}) {
+  const raw = String(text || '').trim();
+  if (raw.length < 3) {
+    throw new Error('Bitte beschreibe kurz in eigenen Worten, wonach du suchen möchtest.');
+  }
+
+  // Deterministic local fallback builder if no AI model is connected
+  const buildLocalBoolean = (input) => {
+    const yearMatch = /\b(?:ab|seit|from|after|since)\s*((?:19|20)\d{2})\b/i.exec(input);
+    const yearFrom = yearMatch ? Number(yearMatch[1]) : null;
+    const negParts = [];
+    let cleaned = input.replace(/\b(?:ab|seit|from|after|since)\s*(?:19|20)\d{2}\b/gi, '');
+    cleaned = cleaned.replace(/\b(?:aber\s+keine?n?|ohne|nicht|exclude|excluding|without|not)\s+([^,.;]+)/gi, (_m, exc) => {
+      const term = String(exc || '').trim();
+      if (term) negParts.push(term);
+      return '';
+    });
+    const stop = new Set(['ich', 'suche', 'studien', 'paper', 'papers', 'artikel', 'arbeiten', 'über', 'zu', 'zur', 'zum', 'und', 'mit', 'für', 'der', 'die', 'das', 'von', 'im', 'in', 'ein', 'eine', 'einer', 'the', 'and', 'for', 'with', 'about', 'papers', 'studies']);
+    const groups = cleaned
+      .split(/[,;]+|\b(?:und|sowie|mit|and|with)\b/i)
+      .map((g) => g.trim())
+      .filter((g) => g.length >= 2)
+      .map((g) => {
+        const words = g.split(/\s+/).filter((w) => w.length > 2 && !stop.has(w.toLowerCase()));
+        return words.join(' ').trim();
+      })
+      .filter(Boolean)
+      .slice(0, 5);
+    const posExpr = groups.length
+      ? groups.map((g) => (g.includes(' ') ? `"${g}"` : g)).join(' AND ')
+      : `"${raw.slice(0, 60)}"`;
+    const negExpr = negParts
+      .slice(0, 3)
+      .map((n) => `NOT ${n.includes(' ') ? `"${n}"` : n}`)
+      .join(' ');
+    const booleanQuery = [posExpr, negExpr].filter(Boolean).join(' ').trim();
+    const explanation = [
+      `Diese Suche findet Publikationen, die ${groups.length ? groups.map((g) => `„${g}“` ).join(' sowie ') : `„${raw}“` } gemeinsam behandeln`,
+      negParts.length ? `und schließt Arbeiten zu ${negParts.map((n) => `„${n}“` ).join(', ')} gezielt aus` : '',
+      yearFrom ? `(Zeitraum ab ${yearFrom})` : '',
+    ]
+      .filter(Boolean)
+      .join(' ') + '.';
+    return {
+      ok: true,
+      booleanQuery,
+      explanation,
+      yearFrom,
+      yearTo: null,
+      source: 'local',
+    };
+  };
+
+  try {
+    const provider = await pickProvider(model, { strict: false });
+    if (!provider) return buildLocalBoolean(raw);
+    const system = [
+      'Du bist ein wissenschaftlicher Recherche-Assistent.',
+      'Übersetze eine natürlichsprachliche Literatursuche in eine präzise englische Boolean-Abfrage für wissenschaftliche Datenbanken (OpenAlex, Crossref, Scopus, IEEE, PubMed) mit Operatoren AND, OR, NOT und Anführungszeichen für Mehrwortbegriffe.',
+      'Ergänze sinnvolle fachliche Synonyme in (A OR B)-Klammern, bleibe aber kompakt (max. 3–4 Hauptgruppen).',
+      'Gib AUSSCHLIESSLICH gültiges JSON zurück:',
+      '{"booleanQuery":"(...) AND (...) NOT (...)","explanation":"Verständliche Erklärung in 1-2 deutschen Sätzen, was genau gesucht und was ausgeschlossen wird","yearFrom":null,"yearTo":null}',
+    ].join('\n');
+    const res = await runModel(model || provider.name, {
+      system,
+      prompt: `Suchbeschreibung:\n${raw}`,
+      jsonMode: true,
+      timeoutMs: 25000,
+      actionLabel: 'Boolean-Suchanfrage',
+      actionType: 'literature_boolean',
+    });
+    const parsed = extractJson(res.text);
+    const booleanQuery = String(parsed?.booleanQuery || '').trim();
+    const explanation = sanitizeModelOutputText(parsed?.explanation || '');
+    if (booleanQuery) {
+      return {
+        ok: true,
+        booleanQuery,
+        explanation:
+          explanation ||
+          `Sucht gezielt nach der erzeugten Boolean-Kombination: ${booleanQuery}`,
+        yearFrom: Number.isFinite(Number(parsed?.yearFrom)) && Number(parsed.yearFrom) > 1900 ? Number(parsed.yearFrom) : null,
+        yearTo: Number.isFinite(Number(parsed?.yearTo)) && Number(parsed.yearTo) > 1900 ? Number(parsed.yearTo) : null,
+        source: 'ai',
+        model: res.model || '',
+      };
+    }
+  } catch {
+    // fall back cleanly to deterministic Boolean builder
+  }
+  return buildLocalBoolean(raw);
+}
+
+export async function auditManuscriptAgainstVerifiedGuidelines({
+  manuscriptText = '',
+  verifiedText = '',
+  sourceUrl = '',
+  journalName = '',
+  model = '',
+} = {}) {
+  const cleanGuide = String(verifiedText || '').trim();
+  if (cleanGuide.length < 80) {
+    throw new Error('Für den verifizierten KI-Abgleich fehlt der abgerufene Richtlinientext. Bitte zuerst die offizielle Website abrufen oder eine Richtliniendatei hochladen.');
+  }
+  const cleanMs = String(manuscriptText || '').trim();
+  if (!cleanMs) throw new Error('Kein Manuskripttext zum Prüfen vorhanden.');
+
+  const system = [
+    'Du bist ein streng faktenbasierter Journal-Compliance-Prüfer.',
+    'WICHTIGE REGEL: Prüfe das Manuskript AUSSCHLIESSLICH anhand des unten beigefügten, real abgerufenen Richtlinientexts. Erfinde KEINE Regeln, Wortlimits oder Anforderungen, die nicht wörtlich oder sinngemäß in diesem Richtlinientext stehen!',
+    'Gib AUSSCHLIESSLICH gültiges JSON zurück:',
+    '{"summary":"Kurzes Gesamtfazit (2 Sätze, Deutsch)","checks":[{"rule":"Anforderung laut abgerufener Richtlinie","quote":"Kurzes Belegzitat aus dem Richtlinientext","status":"pass|warn|fail","finding":"Konkreter Befund im Manuskript","action":"Konkrete Korrekturmaßnahme (falls nötig)"}]}',
+  ].join('\n');
+
+  const prompt = [
+    `Zieljournal: ${journalName || 'Offizielles Journal'}`,
+    `Verifizierte Quelle: ${sourceUrl || 'Hochgeladene Richtlinien'}`,
+    `--- VERIFIZIERTER RICHTLINIENTEXT (Auszug) ---\n${cleanGuide.slice(0, 12000)}`,
+    `--- AKTUELLES MANUSKRIPT (Auszug) ---\n${cleanMs.slice(0, 14000)}`,
+  ].join('\n\n');
+
+  const res = await runModel(model, {
+    system,
+    prompt,
+    jsonMode: true,
+    timeoutMs: 40000,
+    actionLabel: 'Verifizierter Richtlinien-Abgleich',
+    actionType: 'guideline_audit',
+  });
+  const parsed = extractJson(res.text);
+  const checks = Array.isArray(parsed?.checks)
+    ? parsed.checks.slice(0, 15).map((c) => ({
+        rule: sanitizeModelOutputText(c?.rule || ''),
+        quote: sanitizeModelOutputText(c?.quote || ''),
+        status: ['pass', 'warn', 'fail'].includes(c?.status) ? c.status : 'warn',
+        finding: sanitizeModelOutputText(c?.finding || ''),
+        action: sanitizeModelOutputText(c?.action || ''),
+      })).filter((c) => c.rule)
+    : [];
+  return {
+    ok: true,
+    summary: sanitizeModelOutputText(parsed?.summary || 'Abgleich gegen die verifizierten Richtlinien abgeschlossen.'),
+    checks,
+    sourceUrl,
+    model: res.model || '',
+  };
+}
 

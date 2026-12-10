@@ -1,7 +1,7 @@
-import {getDocument,GlobalWorkerOptions} from '/assets/build/pdf.min.mjs';
+import {getDocument,GlobalWorkerOptions} from '/assets/legacy/build/pdf.min.mjs';
 import {download} from './graphics.mjs';
 import {workDialog} from './planning.mjs';
-GlobalWorkerOptions.workerSrc='/assets/build/pdf.worker.min.mjs';
+GlobalWorkerOptions.workerSrc='/assets/legacy/build/pdf.worker.min.mjs';
 const roleNames={title:'Titel',heading:'Überschrift',subheading:'Unterüberschrift',body:'Fließtext',caption:'Beschriftung',citation:'Zitat'};
 async function response(path,body){
   const res=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json','X-Editor-Action':'layout-preview'},body:JSON.stringify(body)});

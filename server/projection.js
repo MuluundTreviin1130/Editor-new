@@ -4,9 +4,9 @@ import { projectMetaDir } from './projects.js';
 
 // Port of manuscript_projection.py and manuscript_styles.py to Node.js ESM
 
-const HEADING_RE = /^\\(section|subsection|subsubsection|paragraph)(\*)?(?:\[[^\]]*\])?\{/;
+const HEADING_RE = /^\\(chapter|section|subsection|subsubsection|paragraph)(\*)?(?:\[[^\]]*\])?\{/;
 const STYLE_MACRO_RE = /^\\(emph|textit|textbf|underline|sout|hl|textsubscript|textsuperscript|textsf|texttt|textrm|textsc)\{([^{}$\\]*)\}$/;
-const SIZE_GROUP_RE = /^\{\\(?:footnotesize|small|normalsize|large|Large|LARGE|huge|Huge)\s+([\s\S]*)\}$/;
+const SIZE_GROUP_RE = /^\{\\(?:(?:tiny|scriptsize|footnotesize|small|normalsize|large|Large|LARGE|huge|Huge|bfseries|mdseries|itshape|upshape|slshape|scshape|rmfamily|sffamily|ttfamily|normalfont|centering|raggedright|raggedleft)\s*)+([\s\S]*)\}$/;
 const FONTSIZE_GROUP_RE = /^\{\\fontsize\{[0-9.]+(?:pt)?\}\{[0-9.]+(?:pt)?\}\\selectfont\s+([\s\S]*)\}$/;
 const FONTFAMILY_GROUP_RE = /^\{\\fontfamily\{[a-z0-9]+\}\\selectfont\s+([\s\S]*)\}$/;
 const TOKEN_RE = new RegExp(
@@ -14,7 +14,7 @@ const TOKEN_RE = new RegExp(
     '\\\\begin\\{[^{}]+\\}(?:\\[[^\\]]*\\])*|\\\\end\\{[^{}]+\\}',
     '\\\\[A-Za-z]+\\*?(?:\\s*\\[[^\\]]*\\])*(?:\\s*\\{[^{}]*\\})*',
     '\\$[^$\\n]+\\$|\\\\\\([^\\n]+?\\\\\\)|\\\\\\[[^\\n]+?\\\\\\]',
-    '\\{\\\\(?:footnotesize|small|normalsize|large|Large|LARGE|huge|Huge)\\s+(?:[^{}]|\\{[^{}]*\\})*\\}',
+    '\\{\\\\(?:(?:tiny|scriptsize|footnotesize|small|normalsize|large|Large|LARGE|huge|Huge|bfseries|mdseries|itshape|upshape|slshape|scshape|rmfamily|sffamily|ttfamily|normalfont|centering|raggedright|raggedleft)\\s*)+(?:[^{}]|\\{[^{}]*\\})*\\}',
     '\\{\\\\fontfamily\\{[a-z0-9]+\\}\\\\selectfont\\s+(?:[^{}]|\\{[^{}]*\\})*\\}',
     '\\{\\\\fontsize\\{[0-9.]+(?:pt)?\\}\\{[0-9.]+(?:pt)?\\}\\\\selectfont\\s+(?:[^{}]|\\{[^{}]*\\})*\\}',
     '\\\\(?:textbackslash|textasciitilde|textasciicircum)\\{\\}|\\\\[,;!~_%&$#{}]|---|--|`|\\\'\\\'|``',
@@ -30,10 +30,14 @@ const OBJECT_ENVS = new Set([
 ]);
 
 const SKIP_COMMANDS = new Set([
-  'maketitle', 'newpage', 'clearpage', 'pagebreak', 'centering',
-  'noindent', 'label', 'vspace', 'hspace', 'bibliographystyle',
-  'bibliography', 'printbibliography', 'appendix', 'linenumbers',
-  'nolinenumbers', 'frontmatter', 'begin', 'end', 'setcounter',
+  'maketitle', 'newpage', 'clearpage', 'cleardoublepage', 'pagebreak', 'centering',
+  'noindent', 'label', 'vspace', 'hspace', 'vfill', 'hfill', 'smallskip', 'medskip', 'bigskip',
+  'bibliographystyle', 'bibliography', 'printbibliography', 'appendix', 'linenumbers',
+  'nolinenumbers', 'frontmatter', 'mainmatter', 'backmatter', 'begin', 'end', 'setcounter',
+  'pagestyle', 'thispagestyle', 'pagenumbering', 'phantomsection', 'addcontentsline',
+  'markboth', 'markright', 'fancyhead', 'fancyfoot', 'lhead', 'chead', 'rhead', 'lfoot', 'cfoot', 'rfoot',
+  'rule', 'FloatBarrier', 'geometry', 'newgeometry', 'restoregeometry', 'setstretch',
+  'selectlanguage', 'raggedbottom', 'flushbottom', 'sloppy', 'fussy', 'allowdisplaybreaks',
   'title', 'author', 'affiliation', 'ead', 'cortext', 'corref',
   'orcid', 'journal', 'date', 'thanks', 'fntext', 'nonumnote',
   'tnoteref', 'tnotetext', 'address', 'sep', 'inst', 'institute',
@@ -173,12 +177,13 @@ export function soften(raw) {
   if (raw === '``') return '“';
   if (raw === "''") return '”';
   if (raw === '\\sep') return ' · ';
-  if (/^\\(?:label|index|phantom|vphantom|hphantom|vspace|hspace|markboth|markright|pagestyle|thispagestyle)\*?\{[^{}]*\}$/.test(raw)) return '';
-  if (/^\\(?:noindent|centering|raggedright|raggedleft|smallskip|medskip|bigskip|newline|linebreak|pagebreak|clearpage|newpage|par|protect|relax)$/.test(raw)) return '';
+  if (/^\\(?:label|index|phantom|vphantom|hphantom|vspace|hspace|markboth|markright|pagestyle|thispagestyle|pagenumbering|setcounter|addcontentsline|selectlanguage|geometry|newgeometry|setstretch|rule)\*?(?:\[[^\]]*\])*(?:\{[^{}]*\})+$/.test(raw)) return '';
+  if (/^\\(?:noindent|centering|raggedright|raggedleft|smallskip|medskip|bigskip|vfill|hfill|newline|linebreak|pagebreak|clearpage|cleardoublepage|newpage|par|protect|relax|phantomsection|FloatBarrier|mainmatter|frontmatter|backmatter|tiny|scriptsize|footnotesize|small|normalsize|large|Large|LARGE|huge|Huge|bfseries|mdseries|itshape|upshape|slshape|scshape|rmfamily|sffamily|ttfamily|normalfont|parbox|leavevmode)$/.test(raw)) return '';
+  if (/^\\(?:begin|end)\{(?:titlepage|frontmatter|minipage|adjustwidth|sloppypar)\}$/.test(raw)) return '';
 
   // Unwrap font-size / font-family / size-macro / color / style groups recursively so Word view never leaks LaTeX
   let unwrapped = raw;
-  for (let guard = 0; guard < 6; guard++) {
+  for (let guard = 0; guard < 8; guard++) {
     const fsz = FONTSIZE_GROUP_RE.exec(unwrapped);
     if (fsz) {
       unwrapped = fsz[1];
@@ -212,7 +217,7 @@ export function soften(raw) {
     const inlineCleaned = unwrapped
       .replace(/\{\\fontsize\{[0-9.]+(?:pt)?\}\{[0-9.]+(?:pt)?\}\\selectfont\s+([^{}]*)\}/g, '$1')
       .replace(/\{\\fontfamily\{[a-z0-9]+\}\\selectfont\s+([^{}]*)\}/g, '$1')
-      .replace(/\{\\(?:tiny|scriptsize|footnotesize|small|normalsize|large|Large|LARGE|huge|Huge)\s+([^{}]*)\}/g, '$1')
+      .replace(/\{\\(?:(?:tiny|scriptsize|footnotesize|small|normalsize|large|Large|LARGE|huge|Huge|bfseries|mdseries|itshape|upshape|slshape|scshape|rmfamily|sffamily|ttfamily|normalfont|centering)\s*)+([^{}]*)\}/g, '$1')
       .replace(/\\(?:textcolor|colorbox)(?:\[[^\]]*\])?\{[^{}]*\}\{([^{}]*)\}/g, '$1')
       .replace(/\\(?:textbf|textit|emph|underline|uline|sout|hl|textsf|texttt|textrm|textsc|textsuperscript|textsubscript)\{([^{}]*)\}/g, '$1');
     if (inlineCleaned !== unwrapped) {
@@ -225,11 +230,13 @@ export function soften(raw) {
     return decodeLatexAccents(unwrapped)
       .replace(/\\(?:textcolor|colorbox)(?:\[[^\]]*\])?\{[^{}]*\}\{([^{}]*)\}/g, '$1')
       .replace(/\\(?:textbf|textit|emph|underline|uline|sout|hl|textsf|texttt|textrm|textsc|textsuperscript|textsubscript)\{([^{}]*)\}/g, '$1')
+      .replace(/\\(?:tiny|scriptsize|footnotesize|small|normalsize|large|Large|LARGE|huge|Huge|bfseries|mdseries|itshape|upshape|slshape|scshape|rmfamily|sffamily|ttfamily|normalfont|centering|raggedright|raggedleft|noindent|par|smallskip|medskip|bigskip|vfill|hfill|newline|linebreak|pagebreak|clearpage|newpage|FloatBarrier)\b/g, '')
       .replace(/\\,/g, '\u2009')
       .replace(/\\([%&_#$~{}])/g, '$1')
       .replace(/~/g, '\u00a0')
       .replace(/---/g, '—')
-      .replace(/--/g, '–');
+      .replace(/--/g, '–')
+      .trim();
   }
 
   const colorMatch = /^\\(?:textcolor|colorbox)(?:\[[^\]]*\])?\{[^{}]*\}\{([^{}]*)\}$/.exec(raw);
@@ -721,7 +728,7 @@ function expandList(source, start, end, citations, labelMap = {}) {
 
 export function extractHeadings(source) {
   const headings = [];
-  const re = /\\(section|subsection|subsubsection|paragraph)(\*)?(?:\[[^\]]*\])?\{/g;
+  const re = /\\(chapter|section|subsection|subsubsection|paragraph)(\*)?(?:\[[^\]]*\])?\{/g;
   let m;
   while ((m = re.exec(source)) !== null) {
     const open = m.index + m[0].length - 1;
@@ -731,7 +738,7 @@ export function extractHeadings(source) {
     const titleEnd = close - 1;
     const title = cleanPlainLatexText(source.slice(titleStart, titleEnd));
     headings.push({
-      kind: m[1],
+      kind: m[1] === 'chapter' ? 'section' : m[1],
       starred: Boolean(m[2]),
       title,
       start: titleStart,
@@ -1099,8 +1106,8 @@ export function browserBlocks(source, citations = {}) {
       continue;
     }
 
-    // Enter \begin{frontmatter} and ignore \end{frontmatter} cleanly so only abstract & keywords become blocks
-    const fmWrap = /^\\(?:begin|end)\{frontmatter\}/.exec(slice);
+    // Enter \begin{frontmatter} and \begin{titlepage} cleanly without leaking wrapper commands
+    const fmWrap = /^\\(?:begin|end)\{(?:frontmatter|titlepage|sloppypar)\}/.exec(slice);
     if (fmWrap) {
       cursor += fmWrap[0].length;
       continue;
@@ -1139,7 +1146,7 @@ export function browserBlocks(source, citations = {}) {
       const close = closeBrace(source, open);
       if (close > open) {
         blocks.push({
-          kind: headMatch[1],
+          kind: headMatch[1] === 'chapter' ? 'section' : headMatch[1],
           unnumbered: Boolean(headMatch[2]),
           start: open + 1,
           end: close - 1,

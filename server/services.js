@@ -23,6 +23,11 @@ const KEY_MAP = {
   grok: 'XAI_API_KEY',
   groq: 'GROQ_API_KEY',
   perplexity: 'PERPLEXITY_API_KEY',
+  mistral: 'MISTRAL_API_KEY',
+  deepseek: 'DEEPSEEK_API_KEY',
+  qwen: 'QWEN_API_KEY',
+  cohere: 'COHERE_API_KEY',
+  copilot: 'GITHUB_COPILOT_TOKEN',
   cursor: 'CURSOR_API_KEY',
   scopus: 'SCOPUS_API_KEY',
   elsevier_insttoken: 'ELSEVIER_INSTTOKEN',
@@ -32,6 +37,13 @@ const KEY_MAP = {
   slack: 'SLACK_WEBHOOK_URL',
   webhook: 'TEAM_WEBHOOK_URL',
   todoist: 'TODOIST_API_TOKEN',
+  notion: 'NOTION_API_KEY',
+  notion_client_id: 'NOTION_CLIENT_ID',
+  notion_client_secret: 'NOTION_CLIENT_SECRET',
+  orcid: 'ORCID_ACCESS_TOKEN',
+  orcid_id: 'ORCID_ID',
+  orcid_client_id: 'ORCID_CLIENT_ID',
+  orcid_client_secret: 'ORCID_CLIENT_SECRET',
   github: 'GITHUB_TOKEN',
   github_client_id: 'GITHUB_CLIENT_ID',
   github_client_secret: 'GITHUB_CLIENT_SECRET',
@@ -55,6 +67,8 @@ const KEY_MAP = {
   zotero_key: 'ZOTERO_API_KEY',
   zotero_user: 'ZOTERO_USER_ID',
   mendeley_token: 'MENDELEY_ACCESS_TOKEN',
+  mendeley_client_id: 'MENDELEY_CLIENT_ID',
+  mendeley_client_secret: 'MENDELEY_CLIENT_SECRET',
   ollama_host: 'OLLAMA_HOST',
   ollama_model: 'MANUSCRIPT_OLLAMA_MODEL',
   llm_base_url: 'LLM_BASE_URL',
@@ -70,6 +84,8 @@ const KEY_MAP = {
   idealens_lora_key: 'IDEALENS_LORA_KEY',
   zenodo_token: 'ZENODO_ACCESS_TOKEN',
   zenodo_sandbox: 'ZENODO_SANDBOX',
+  zenodo_client_id: 'ZENODO_CLIENT_ID',
+  zenodo_client_secret: 'ZENODO_CLIENT_SECRET',
 };
 
 const SECRET_ALIASES = {
@@ -2848,44 +2864,76 @@ export async function searchLiterature(query, options = {}) {
   };
 }
 
-// Resolve a legal Open Access PDF URL via Unpaywall & Europe PMC for any DOI
-export async function resolveOpenAccessPdf({ doi = '', url = '' } = {}) {
-  const cleanDoi = String(doi || '').replace(/^https?:\/\/doi\.org\//i, '').trim();
+// Resolve a legal Open Access PDF URL via Unpaywall, OpenAlex, arXiv & Europe PMC for any DOI or title
+export async function resolveOpenAccessPdf({ doi = '', url = '', title = '' } = {}) {
+  const cleanDoi = String(doi || '').replace(/^https?:\/\/(?:dx\.)?doi\.org\//i, '').trim();
+  const cleanTitle = String(title || '').trim();
   const directUrl = String(url || '').trim();
   if (directUrl && (/\.pdf(\?|$)/i.test(directUrl) || /arxiv\.org\/pdf\//i.test(directUrl))) {
     return { ok: true, pdfUrl: directUrl, source: 'direct' };
   }
-  if (!cleanDoi) {
-    return { ok: false, pdfUrl: '', message: 'Kein direktes Open-Access-PDF und keine DOI vorhanden.' };
+  const arxivMatch = /arxiv\.org\/abs\/([0-9]{4}\.[0-9]{4,5}(?:v\d+)?)/i.exec(directUrl)
+    || /^10\.48550\/arXiv\.([0-9]{4}\.[0-9]{4,5}(?:v\d+)?)$/i.exec(cleanDoi);
+  if (arxivMatch) {
+    return { ok: true, pdfUrl: `https://arxiv.org/pdf/${arxivMatch[1]}.pdf`, source: 'arxiv' };
   }
-  // 1. Unpaywall (official open-access PDF locator)
+  if (!cleanDoi && cleanTitle.length < 6) {
+    return { ok: false, pdfUrl: '', message: 'Kein direktes Open-Access-PDF und weder DOI noch ausreichender Titel vorhanden.' };
+  }
+  // 1. Unpaywall (official open-access PDF locator by DOI)
+  if (cleanDoi) {
+    try {
+      const data = await fetchJsonDetailed(
+        `https://api.unpaywall.org/v2/${encodeURIComponent(cleanDoi)}?email=research@manuskript-editor.org`,
+        {},
+        7000
+      );
+      const best = data?.best_oa_location;
+      const allLocs = Array.isArray(data?.oa_locations) ? data.oa_locations : [];
+      const pdfUrl =
+        best?.url_for_pdf ||
+        allLocs.find((l) => l.url_for_pdf)?.url_for_pdf ||
+        '';
+      if (pdfUrl) {
+        return {
+          ok: true,
+          pdfUrl,
+          landingUrl: best?.url_for_landing_page || `https://doi.org/${cleanDoi}`,
+          source: 'unpaywall',
+        };
+      }
+    } catch {
+      // fall through
+    }
+  }
+  // 2. OpenAlex (by DOI or title)
   try {
-    const data = await fetchJsonDetailed(
-      `https://api.unpaywall.org/v2/${encodeURIComponent(cleanDoi)}?email=research@manuskript-editor.org`,
-      {},
-      7000
-    );
-    const best = data?.best_oa_location;
-    const allLocs = Array.isArray(data?.oa_locations) ? data.oa_locations : [];
+    const oaEndpoint = cleanDoi
+      ? `https://api.openalex.org/works/https://doi.org/${encodeURIComponent(cleanDoi)}`
+      : `https://api.openalex.org/works?search=${encodeURIComponent(cleanTitle)}&per-page=3&mailto=research@4writing.app`;
+    const oaData = await fetchJsonDetailed(oaEndpoint, {}, 7000);
+    const work = cleanDoi ? oaData : oaData?.results?.[0];
     const pdfUrl =
-      best?.url_for_pdf ||
-      allLocs.find((l) => l.url_for_pdf)?.url_for_pdf ||
+      work?.best_oa_location?.pdf_url ||
+      work?.primary_location?.pdf_url ||
+      work?.open_access?.oa_url ||
       '';
-    if (pdfUrl) {
+    if (pdfUrl && (/\.pdf(\?|$)/i.test(pdfUrl) || /arxiv\.org|pmc|europepmc|hal\.|zenodo\.org/i.test(pdfUrl))) {
       return {
         ok: true,
         pdfUrl,
-        landingUrl: best?.url_for_landing_page || `https://doi.org/${cleanDoi}`,
-        source: 'unpaywall',
+        landingUrl: work?.primary_location?.landing_page_url || (cleanDoi ? `https://doi.org/${cleanDoi}` : ''),
+        source: 'openalex',
       };
     }
   } catch {
-    // fall through to Europe PMC
+    // fall through
   }
-  // 2. Europe PMC PMCID fallback
+  // 3. Europe PMC fallback (by DOI or title)
   try {
+    const q = cleanDoi ? `DOI:"${cleanDoi}"` : `TITLE:"${cleanTitle.replace(/"/g, '')}"`;
     const epmc = await fetchJsonDetailed(
-      `https://www.ebi.ac.uk/europepmc/webservices/rest/search?query=${encodeURIComponent(`DOI:"${cleanDoi}"`)}&format=json&resultType=core`,
+      `https://www.ebi.ac.uk/europepmc/webservices/rest/search?query=${encodeURIComponent(q)}&format=json&resultType=core&pageSize=2`,
       {},
       6000
     );
@@ -2907,7 +2955,7 @@ export async function resolveOpenAccessPdf({ doi = '', url = '' } = {}) {
   return {
     ok: false,
     pdfUrl: '',
-    landingUrl: `https://doi.org/${cleanDoi}`,
+    landingUrl: cleanDoi ? `https://doi.org/${cleanDoi}` : directUrl,
     message: 'Kein frei verfügbares Open-Access-PDF gefunden (möglicherweise Verlags-Paywall).',
   };
 }

@@ -107,25 +107,39 @@ export function tableToLatex(table, existingSource) {
   ].join('\n');
 }
 
+function cleanTableCellDisplay(text) {
+  const raw = String(text || '');
+  if (typeof window !== 'undefined' && typeof window.manuscriptLatexToWordDisplay === 'function') {
+    return window.manuscriptLatexToWordDisplay(raw);
+  }
+  return raw
+    .replace(/\\(?:textbf|textit|emph|textrm|text|mathrm)\{([^{}]*)\}/g, '$1')
+    .replace(/\\([%&$_#{}])/g, '$1')
+    .replace(/[{}]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 function tabularPreview(table) {
   const preview = document.createElement('table');
+  preview.className = 'table-preview-clean';
   const caption = document.createElement('caption');
-  caption.textContent = table.caption;
+  caption.textContent = cleanTableCellDisplay(table.caption);
   preview.append(caption);
   const header = preview.createTHead().insertRow();
   const bibliography = table.rows.some(row => row.references.length);
-  const headings = bibliography ? [...table.columns, 'Source'] : table.columns;
+  const headings = bibliography ? [...table.columns, 'Quelle'] : table.columns;
   for (const heading of headings) {
     const column = document.createElement('th');
     column.scope = 'col';
-    column.textContent = heading;
+    column.textContent = cleanTableCellDisplay(heading);
     header.append(column);
   }
   const body = preview.createTBody();
   for (const row of table.rows) {
     const entry = body.insertRow();
-    entry.title = row.evidence;
-    for (const cell of row.cells) entry.insertCell().textContent = cell;
+    entry.title = cleanTableCellDisplay(row.evidence);
+    for (const cell of row.cells) entry.insertCell().textContent = cleanTableCellDisplay(cell);
     if (bibliography) entry.insertCell().textContent = row.references.join(', ');
   }
   return preview;
@@ -194,21 +208,27 @@ export function installAuthoring({editor, hint, isSaved, citationKeys, addCitati
     active = {feature, snapshot, excerpt};
     preview.replaceChildren();
     response.value = '';
-    status.textContent = feature === 'style' ? 'Stilvorschläge werden erzeugt …' : 'Werkzeug wird geladen …';
+    status.textContent = feature === 'style'
+      ? 'Stilvorschläge werden erzeugt …'
+      : feature === 'table'
+        ? 'KI erstellt Tabellenvorschau …'
+        : 'Werkzeug wird geladen …';
     const isStyle = feature === 'style';
+    const isTable = feature === 'table';
+    const hideManualJson = isStyle || isTable;
     const resultLabel = dialog.querySelector('label[for="authoring-result"]');
     generate.hidden = true;
     localStyle.hidden = true;
     localStyle.disabled = true;
-    copy.hidden = isStyle;
+    copy.hidden = hideManualJson;
     copy.disabled = true;
-    response.hidden = isStyle;
-    if (resultLabel) resultLabel.hidden = isStyle;
+    response.hidden = hideManualJson;
+    if (resultLabel) resultLabel.hidden = hideManualJson;
     byId('authoring-title').textContent = title[feature];
     byId('authoring-model').hidden = feature === 'translation';
     byId('authoring-translation').hidden = feature !== 'translation';
     const displayClean = (raw) => typeof window.manuscriptLatexToWordDisplay === 'function' ? window.manuscriptLatexToWordDisplay(raw) : raw;
-    byId('authoring-excerpt').textContent = isStyle ? displayClean(excerpt) : excerpt;
+    byId('authoring-excerpt').textContent = (isStyle || isTable) ? displayClean(excerpt) : excerpt;
     if (feature === 'translation') {
       translationSource.value = excerpt;
       translationResult.value = '';
@@ -232,14 +252,14 @@ export function installAuthoring({editor, hint, isSaved, citationKeys, addCitati
       provider = anyReady ? anyReady : (available && available !== 'unavailable' ? {id:'browser',label:'Browser-KI'} : null);
       generate.hidden = !provider && !isStyle;
       generate.disabled = false;
-      copy.disabled = false;
+      copy.disabled = hideManualJson;
       generate.textContent = isStyle
         ? (provider ? `Neu formulieren (${provider.label})` : 'Neue Vorschläge')
-        : (provider ? (provider.id === 'browser' ? 'Auf diesem Gerät erzeugen' : `Direktvorschläge (${provider.label})`) : 'Vorschläge erzeugen');
+        : (provider ? (provider.id === 'browser' ? 'Tabelle lokal erzeugen' : `Tabelle neu erzeugen (${provider.label})`) : 'Tabelle erzeugen');
       if (provider) {
         status.textContent = isStyle
           ? `Erzeuge 3 Stilvarianten mit ${provider.label} …`
-          : `Erzeuge Vorschlag mit ${provider.label} …`;
+          : `Erzeuge strukturierte Tabellenvorschau mit ${provider.label} …`;
         generate.click();
       } else if (isStyle) {
         const localVariants = buildLocalStyleVariants(excerpt);
@@ -250,7 +270,7 @@ export function installAuthoring({editor, hint, isSaved, citationKeys, addCitati
           status.textContent = 'Für diese Stelle liegen aktuell keine stilistischen Änderungen vor. Wähle oben ein KI-Modell für freie Umformulierungen.';
         }
       } else {
-        status.textContent = 'Für direkte Vorschläge oben ein KI-Modell wählen – oder Anfrage kopieren.';
+        status.textContent = 'Für „KI-Tabelle aus Text“ bitte oben unter „Verbindungen“ ein KI-Modell verbinden.';
       }
     } catch (error) {
       if (token === version) status.textContent = error.message;
@@ -419,33 +439,199 @@ export function installAuthoring({editor, hint, isSaved, citationKeys, addCitati
       return;
     }
     const table = checkedTable(data, excerpt, citationKeys());
+
+    // Interactive sketch & comment annotation stage over the clean HTML table preview
+    const annotateBar = document.createElement('div');
+    annotateBar.className = 'table-annotate-bar';
+    let drawMode = false;
+    let penColor = '#dc2626';
+    const strokes = [];
+    let currentStroke = null;
+
+    const drawToggle = control('Auf Vorschau zeichnen: Aus', () => {
+      drawMode = !drawMode;
+      drawToggle.textContent = drawMode ? 'Auf Vorschau zeichnen: Ein' : 'Auf Vorschau zeichnen: Aus';
+      drawToggle.classList.toggle('is-active', drawMode);
+      overlay.style.pointerEvents = drawMode ? 'auto' : 'none';
+      stage.classList.toggle('is-drawing', drawMode);
+    });
+    drawToggle.className = 'table-draw-toggle';
+
+    const colorGroup = document.createElement('div');
+    colorGroup.className = 'table-pen-colors';
+    for (const [hex, label] of [['#dc2626', 'Rot (Korrektur)'], ['#2563eb', 'Blau (Umstellen)'], ['#ca8a04', 'Gelb (Markieren)']]) {
+      const dot = document.createElement('button');
+      dot.type = 'button';
+      dot.className = 'table-pen-dot' + (hex === penColor ? ' is-active' : '');
+      dot.style.background = hex;
+      dot.title = label;
+      dot.setAttribute('aria-label', label);
+      dot.onclick = () => {
+        penColor = hex;
+        colorGroup.querySelectorAll('.table-pen-dot').forEach(b => b.classList.toggle('is-active', b === dot));
+        if (!drawMode) drawToggle.click();
+      };
+      colorGroup.append(dot);
+    }
+
+    const stage = document.createElement('div');
+    stage.className = 'table-annotate-stage';
+    const tableEl = tabularPreview(table);
+    const overlay = document.createElement('canvas');
+    overlay.className = 'table-annotate-canvas';
+    overlay.style.pointerEvents = 'none';
+    stage.append(tableEl, overlay);
+
+    const redrawStrokes = () => {
+      const ctx = overlay.getContext('2d');
+      ctx.clearRect(0, 0, overlay.width, overlay.height);
+      for (const s of strokes) {
+        if (s.points.length < 2) continue;
+        ctx.save();
+        ctx.strokeStyle = s.color;
+        ctx.lineWidth = s.color === '#ca8a04' ? 10 : 3;
+        ctx.globalAlpha = s.color === '#ca8a04' ? 0.32 : 0.92;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.beginPath();
+        ctx.moveTo(s.points[0].x, s.points[0].y);
+        for (let i = 1; i < s.points.length; i++) ctx.lineTo(s.points[i].x, s.points[i].y);
+        ctx.stroke();
+        ctx.restore();
+      }
+    };
+
+    const syncCanvasSize = () => {
+      const rect = stage.getBoundingClientRect();
+      const w = Math.max(320, Math.round(rect.width));
+      const h = Math.max(140, Math.round(rect.height));
+      if (overlay.width !== w || overlay.height !== h) {
+        overlay.width = w;
+        overlay.height = h;
+        redrawStrokes();
+      }
+    };
+    requestAnimationFrame(syncCanvasSize);
+
+    const pointerPos = (ev) => {
+      const rect = overlay.getBoundingClientRect();
+      const scaleX = overlay.width / Math.max(1, rect.width);
+      const scaleY = overlay.height / Math.max(1, rect.height);
+      return { x: (ev.clientX - rect.left) * scaleX, y: (ev.clientY - rect.top) * scaleY };
+    };
+    overlay.addEventListener('pointerdown', (ev) => {
+      if (!drawMode) return;
+      syncCanvasSize();
+      overlay.setPointerCapture(ev.pointerId);
+      currentStroke = { color: penColor, points: [pointerPos(ev)] };
+      strokes.push(currentStroke);
+    });
+    overlay.addEventListener('pointermove', (ev) => {
+      if (!currentStroke) return;
+      currentStroke.points.push(pointerPos(ev));
+      redrawStrokes();
+    });
+    const endStroke = () => { currentStroke = null; };
+    overlay.addEventListener('pointerup', endStroke);
+    overlay.addEventListener('pointercancel', endStroke);
+
+    const undoBtn = control('Rückgängig', () => { strokes.pop(); redrawStrokes(); });
+    const clearBtn = control('Skizze löschen', () => { strokes.length = 0; redrawStrokes(); });
+    annotateBar.append(drawToggle, colorGroup, undoBtn, clearBtn);
+
+    const captureAnnotatedSnapshot = () => {
+      if (!strokes.length) return '';
+      syncCanvasSize();
+      const w = overlay.width, h = overlay.height;
+      const out = document.createElement('canvas');
+      out.width = w; out.height = h;
+      const ctx = out.getContext('2d');
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, w, h);
+      // Draw simplified table text grid under strokes so multimodal AI sees exact cell context
+      const stageRect = stage.getBoundingClientRect();
+      ctx.strokeStyle = '#cbd5e1';
+      ctx.fillStyle = '#0f172a';
+      ctx.font = '12px Inter, Arial, sans-serif';
+      for (const cell of tableEl.querySelectorAll('th, td')) {
+        const r = cell.getBoundingClientRect();
+        const x = (r.left - stageRect.left) * (w / Math.max(1, stageRect.width));
+        const y = (r.top - stageRect.top) * (h / Math.max(1, stageRect.height));
+        const cw = r.width * (w / Math.max(1, stageRect.width));
+        const ch = r.height * (h / Math.max(1, stageRect.height));
+        ctx.strokeRect(x, y, cw, ch);
+        ctx.fillText(String(cell.textContent || '').slice(0, 40), x + 6, y + Math.min(18, ch - 4));
+      }
+      ctx.drawImage(overlay, 0, 0);
+      return out.toDataURL('image/png');
+    };
+
+    const reviseBox = document.createElement('div');
+    reviseBox.className = 'table-revise-box';
+    const commentInput = document.createElement('textarea');
+    commentInput.rows = 2;
+    commentInput.placeholder = 'Kommentar zur Vorschau (z. B. „Spalte 2 und 3 tauschen, Einheiten in den Kopf, Einträge kürzer fassen“)';
+    const reviseBtn = control('Nach Anmerkungen überarbeiten', async () => {
+      const comment = commentInput.value.trim();
+      const sketchPng = captureAnnotatedSnapshot();
+      if (!comment && !sketchPng) {
+        status.textContent = 'Bitte zeichne eine Markierung in die Vorschau oder schreibe einen Kommentar.';
+        return;
+      }
+      reviseBtn.disabled = true;
+      status.textContent = sketchPng
+        ? 'KI wertet Skizze und Kommentar aus und überarbeitet die Tabelle …'
+        : 'KI überarbeitet die Tabelle nach deinem Kommentar …';
+      try {
+        const chosenModel = window.manuscriptAiModel?.get?.() || byId('ai-model')?.value || provider?.id || '';
+        const revised = await request('/authoring/table-revise', 'revise-table', {
+          table,
+          excerpt,
+          comment,
+          annotatedImage: sketchPng,
+          model: chosenModel === 'browser' ? '' : chosenModel,
+        });
+        render(revised);
+        status.textContent = 'Tabellenvorschau nach deinen Anmerkungen aktualisiert.';
+      } catch (error) {
+        status.textContent = error.message;
+      } finally {
+        reviseBtn.disabled = false;
+      }
+    });
+    reviseBox.append(commentInput, reviseBtn);
+
     if (word) {
-      preview.append(tabularPreview(table), control('Als Word-Tabelle nach dem Absatz einfügen', async event => {
+      const insertWordBtn = control('Als Word-Tabelle nach dem Absatz einfügen', async event => {
         const button = event.currentTarget;
         button.disabled = true;
         try { await word.table(snapshot,table); dialog.close(); }
         catch (error) { status.textContent = error.message; }
         finally { button.disabled = false; }
-      }));
+      });
+      insertWordBtn.className = 'primary';
+      preview.append(annotateBar, stage, reviseBox, insertWordBtn);
       return;
     }
     const latex = tableToLatex(table, snapshot.source);
     const buttons = document.createElement('div');
     buttons.className = 'actions';
+    const insertBtn = control('Tabelle nach dem Absatz einfügen', async () => {
+      const remainder = snapshot.source.slice(snapshot.end);
+      const boundary = remainder.search(/\n[ \t]*\n|\\end\{document\}/);
+      const index = boundary < 0 ? snapshot.end : snapshot.end+boundary;
+      if (await insert(snapshot, '\n\n'+latex+'\n', index, index)) dialog.close();
+      else status.textContent = 'Der Quelltext wurde geändert. Bitte die Stelle erneut markieren.';
+    });
+    insertBtn.className = 'primary';
     buttons.append(
+      insertBtn,
       control('LaTeX kopieren', async () => {
         try { await navigator.clipboard.writeText(latex); status.textContent = 'Tabellencode kopiert.'; }
         catch { status.textContent = 'Die Zwischenablage ist gerade nicht verfügbar.'; }
       }),
-      control('Nach dem Absatz einfügen', async () => {
-        const remainder = snapshot.source.slice(snapshot.end);
-        const boundary = remainder.search(/\n[ \t]*\n|\\end\{document\}/);
-        const index = boundary < 0 ? snapshot.end : snapshot.end+boundary;
-        if (await insert(snapshot, '\n\n'+latex+'\n', index, index)) dialog.close();
-        else status.textContent = 'Der Quelltext wurde geändert. Bitte die Stelle erneut markieren.';
-      }),
     );
-    preview.append(tabularPreview(table), buttons);
+    preview.append(annotateBar, stage, reviseBox, buttons);
   }
 
   const translationSource = byId('translation-source'), translationResult = byId('translation-result');

@@ -23,8 +23,8 @@ export const DEFAULT_SOURCE = path.join(ROOT, 'editing-qa-review', 'main.tex');
 export const DEFAULT_PROJECT_ID = 'bf2d932438bc2f3d669482ff';
 export const FALLBACK_ASSET_PROJECT_ID = 'a6d0af4a85e13920fe506dcd';
 
-const IMAGE_EXTS = new Set(['.png', '.jpg', '.jpeg', '.pdf']);
-const UPLOAD_ALLOWED_EXTS = new Set(['.tex', '.bib', '.png', '.jpg', '.jpeg', '.pdf', '.docx', '.cls', '.sty']);
+const IMAGE_EXTS = new Set(['.png', '.jpg', '.jpeg', '.pdf', '.svg', '.webp']);
+const UPLOAD_ALLOWED_EXTS = new Set(['.tex', '.bib', '.png', '.jpg', '.jpeg', '.pdf', '.svg', '.webp', '.docx', '.cls', '.sty']);
 
 // In-memory state for active source selection and transient build logs
 let activeSourcePath = fs.existsSync(DEFAULT_SOURCE) ? DEFAULT_SOURCE : '';
@@ -1063,12 +1063,24 @@ export function listProjectFigures(sourcePath) {
     text = '';
   }
 
+  // Track exact figure numbers (Abb. 1, Abb. 2, ...) and captions in manuscript order
   const inTextMap = new Map();
+  let figNum = 0;
   for (const m of text.matchAll(/\\includegraphics(?:\[[^\]]*\])?\{([^}]+)\}/g)) {
+    figNum += 1;
     const rawPath = m[1].trim();
-    const after = text.slice(m.index, m.index + 600);
-    const capMatch = after.match(/\\caption\{([^}]*)\}/);
-    inTextMap.set(rawPath, capMatch ? capMatch[1].trim() : '');
+    const after = text.slice(m.index, m.index + 700);
+    const capMatch = after.match(/\\caption(?:\[[^\]]*\])?\{([^}]*)\}/);
+    const baseName = path.basename(rawPath);
+    const entry = {
+      caption: capMatch ? capMatch[1].trim() : '',
+      figNumbers: [],
+    };
+    const prev = inTextMap.get(rawPath) || inTextMap.get(baseName) || entry;
+    prev.figNumbers.push(figNum);
+    if (entry.caption && !prev.caption) prev.caption = entry.caption;
+    inTextMap.set(rawPath, prev);
+    inTextMap.set(baseName, prev);
   }
 
   const images = [];
@@ -1083,15 +1095,43 @@ export function listProjectFigures(sourcePath) {
       } else {
         const ext = path.extname(entry.name).toLowerCase();
         if (!IMAGE_EXTS.has(ext)) continue;
+        // Skip SVG companion when a matching PNG already exists (we attach svgPath to the PNG card)
+        const baseNoExt = entry.name.slice(0, entry.name.length - ext.length);
+        if (ext === '.svg' && fs.existsSync(path.join(dir, `${baseNoExt}.png`))) continue;
         const rel = path.relative(base, full).replace(/\\/g, '/');
         if (seen.has(rel)) continue;
         seen.add(rel);
-        const inText = inTextMap.has(rel) || inTextMap.has(entry.name);
+        const usage = inTextMap.get(rel) || inTextMap.get(entry.name) || null;
+        const inText = Boolean(usage);
+        let stat = null;
+        try { stat = fs.statSync(full); } catch { stat = null; }
+        const studioJsonPath = path.join(dir, `${baseNoExt}.studio.json`);
+        const hasStudioConfig = fs.existsSync(studioJsonPath);
+        const svgCompanion = path.join(dir, `${baseNoExt}.svg`);
+        const svgRel = ext !== '.svg' && fs.existsSync(svgCompanion)
+          ? path.relative(base, svgCompanion).replace(/\\/g, '/')
+          : (ext === '.svg' ? rel : '');
+        let studioTitle = '';
+        if (hasStudioConfig) {
+          try {
+            const cfg = JSON.parse(fs.readFileSync(studioJsonPath, 'utf8'));
+            studioTitle = String(cfg?.title || cfg?.caption || '').trim();
+          } catch { /* ignore */ }
+        }
         images.push({
           name: rel,
+          displayName: entry.name,
           path: rel,
-          caption: inTextMap.get(rel) || inTextMap.get(entry.name) || '',
+          ext: ext.replace('.', '').toUpperCase(),
+          size: Number(stat?.size || 0),
+          updatedAt: stat?.mtime ? stat.mtime.toISOString() : '',
+          caption: usage?.caption || studioTitle || '',
           in_text: inText,
+          usageCount: usage ? usage.figNumbers.length : 0,
+          figureNumbers: usage ? usage.figNumbers : [],
+          hasStudioConfig,
+          svgPath: svgRel,
+          sourceKind: hasStudioConfig ? 'studio' : (rel.startsWith('figures/') ? 'upload' : 'project'),
           uploaded: !inText || rel.startsWith('figures/'),
         });
       }
@@ -1100,9 +1140,15 @@ export function listProjectFigures(sourcePath) {
 
   walk(path.join(base, 'Figures'));
   walk(path.join(base, 'figures'));
+  images.sort((a, b) => (Number(b.in_text) - Number(a.in_text)) || String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')));
 
   return {
+    project: getProjectName(sourcePath),
+    projectKey: projectKey(sourcePath),
     folder: path.relative(ROOT, folder) || folder,
+    inTextCount: images.filter((i) => i.in_text).length,
+    unusedCount: images.filter((i) => !i.in_text).length,
+    studioCount: images.filter((i) => i.hasStudioConfig).length,
     images,
   };
 }
@@ -1136,33 +1182,186 @@ export function resolveFigureFile(sourcePath, name) {
   return '';
 }
 
-export function saveUploadedFigure(sourcePath, base64Data) {
-  const clean = String(base64Data || '').replace(/^data:image\/[^;]+;base64,/, '');
+export function saveUploadedFigure(sourcePath, base64Data, customName = '') {
+  const raw = String(base64Data || '').trim();
+  const isSvgData = /^data:image\/svg\+xml/i.test(raw) || raw.startsWith('<svg');
+  const folder = figuresFolder(sourcePath);
+  fs.mkdirSync(folder, { recursive: true });
+
+  if (isSvgData) {
+    const svgText = raw.startsWith('<svg')
+      ? raw
+      : Buffer.from(raw.replace(/^data:image\/svg\+xml;base64,/, ''), 'base64').toString('utf8');
+    if (!svgText.includes('<svg') || svgText.length > 6_000_000) {
+      throw new Error('Ungültige oder zu große SVG-Datei.');
+    }
+    const slug = sanitizeSlug(customName || 'grafik', 'grafik');
+    const hash = crypto.createHash('sha256').update(svgText).digest('hex').slice(0, 8);
+    const fileName = `${slug}-${hash}.svg`;
+    const fullPath = path.resolve(folder, fileName);
+    assertPathWithin(folder, fullPath);
+    fs.writeFileSync(fullPath, svgText, 'utf8');
+    const rel = path.relative(path.dirname(sourcePath), fullPath).replace(/\\/g, '/');
+    return { figure: rel, name: rel };
+  }
+
+  const clean = raw.replace(/^data:image\/[^;]+;base64,/, '');
   const buf = Buffer.from(clean, 'base64');
   if (!buf.length || buf.length > 14_000_000) {
     throw new Error('Ungültige oder zu große Bilddatei (max. 14 MB).');
   }
   const isPng = buf.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
   const isJpg = buf[0] === 0xff && buf[1] === 0xd8;
-  if (!isPng && !isJpg) {
-    throw new Error('Bitte nur PNG- oder JPEG-Bilder hochladen.');
+  const isWebp = buf.subarray(0, 4).toString('ascii') === 'RIFF' && buf.subarray(8, 12).toString('ascii') === 'WEBP';
+  if (!isPng && !isJpg && !isWebp) {
+    throw new Error('Bitte nur PNG-, JPEG-, WEBP- oder SVG-Bilder hochladen.');
   }
-  const ext = isPng ? '.png' : '.jpg';
-  const hash = crypto.createHash('sha256').update(buf).digest('hex').slice(0, 12);
-  const folder = figuresFolder(sourcePath);
-  fs.mkdirSync(folder, { recursive: true });
-  const fileName = `fig-${hash}${ext}`;
-  const fullPath = path.join(folder, fileName);
+  const ext = isPng ? '.png' : isWebp ? '.webp' : '.jpg';
+  const hash = crypto.createHash('sha256').update(buf).digest('hex').slice(0, 10);
+  const slug = customName ? sanitizeSlug(path.basename(customName, path.extname(customName)), 'fig') : 'fig';
+  const fileName = `${slug}-${hash}${ext}`;
+  const fullPath = path.resolve(folder, fileName);
+  assertPathWithin(folder, fullPath);
   fs.writeFileSync(fullPath, buf);
   const rel = path.relative(path.dirname(sourcePath), fullPath).replace(/\\/g, '/');
   return { figure: rel, name: rel };
+}
+
+export function saveStudioFigure(sourcePath, { filename = 'bibliometrie-panel', pngBase64 = '', svgText = '', studioConfig = null, caption = '' } = {}) {
+  const folder = figuresFolder(sourcePath);
+  fs.mkdirSync(folder, { recursive: true });
+  const baseSlug = sanitizeSlug(path.basename(String(filename || 'bibliometrie-panel'), path.extname(String(filename || ''))), 'bibliometrie-panel');
+  const stamp = crypto.randomBytes(3).toString('hex');
+  const stem = `${baseSlug}-${stamp}`;
+
+  let primaryRel = '';
+  let svgRel = '';
+
+  if (pngBase64) {
+    const clean = String(pngBase64).replace(/^data:image\/[^;]+;base64,/, '');
+    const buf = Buffer.from(clean, 'base64');
+    if (!buf.length || buf.length > 14_000_000) {
+      throw new Error('Ungültige PNG-Daten (max. 14 MB).');
+    }
+    const pngPath = path.resolve(folder, `${stem}.png`);
+    assertPathWithin(folder, pngPath);
+    fs.writeFileSync(pngPath, buf);
+    primaryRel = path.relative(path.dirname(sourcePath), pngPath).replace(/\\/g, '/');
+  }
+
+  if (svgText && String(svgText).includes('<svg')) {
+    const svgPath = path.resolve(folder, `${stem}.svg`);
+    assertPathWithin(folder, svgPath);
+    fs.writeFileSync(svgPath, String(svgText), 'utf8');
+    svgRel = path.relative(path.dirname(sourcePath), svgPath).replace(/\\/g, '/');
+    if (!primaryRel) primaryRel = svgRel;
+  }
+
+  if (!primaryRel) {
+    throw new Error('Weder PNG noch SVG für das Grafik-Panel übergeben.');
+  }
+
+  if (studioConfig && typeof studioConfig === 'object') {
+    const cfgPath = path.resolve(folder, `${stem}.studio.json`);
+    assertPathWithin(folder, cfgPath);
+    fs.writeFileSync(
+      cfgPath,
+      JSON.stringify({ ...studioConfig, caption: caption || studioConfig.caption || '', savedAt: new Date().toISOString() }, null, 2),
+      'utf8'
+    );
+  }
+
+  const labelKey = `fig:${baseSlug.replace(/[^a-z0-9]+/gi, '_').toLowerCase()}`;
+  const cleanCaption = String(caption || baseSlug.replace(/[-_]+/g, ' ')).replace(/[{}]/g, '').trim();
+  const latexSnippet = [
+    '\\begin{figure}[t]',
+    '  \\centering',
+    `  \\includegraphics[width=\\linewidth]{${primaryRel}}`,
+    `  \\caption{${cleanCaption}.}`,
+    `  \\label{${labelKey}}`,
+    '\\end{figure}',
+  ].join('\n');
+
+  return {
+    ok: true,
+    figure: primaryRel,
+    relPath: primaryRel,
+    svgPath: svgRel,
+    labelKey,
+    latexSnippet,
+  };
+}
+
+export function getStudioFigureConfig(sourcePath, name) {
+  const file = resolveFigureFile(sourcePath, name);
+  if (!file) throw new Error('Abbildung nicht gefunden.');
+  assertPathWithin(path.dirname(sourcePath), file);
+  const ext = path.extname(file);
+  const cfgPath = `${file.slice(0, file.length - ext.length)}.studio.json`;
+  assertPathWithin(path.dirname(sourcePath), cfgPath);
+  if (!fs.existsSync(cfgPath)) throw new Error('Für diese Abbildung liegt keine Grafik-Studio-Konfiguration vor.');
+  return { ok: true, name, config: JSON.parse(fs.readFileSync(cfgPath, 'utf8')) };
+}
+
+export function renameProjectFigure(sourcePath, oldName, newBaseName, { updateManuscript = true } = {}) {
+  const file = resolveFigureFile(sourcePath, oldName);
+  if (!file) throw new Error('Abbildung nicht gefunden.');
+  const projBase = path.dirname(sourcePath);
+  assertPathWithin(projBase, file);
+  const dir = path.dirname(file);
+  const ext = path.extname(file);
+  const oldStem = path.basename(file, ext);
+  const newStem = sanitizeSlug(path.basename(String(newBaseName || ''), path.extname(String(newBaseName || ''))), '');
+  if (!newStem) throw new Error('Bitte einen gültigen neuen Dateinamen angeben.');
+
+  const nextFile = path.resolve(dir, `${newStem}${ext}`);
+  assertPathWithin(dir, nextFile);
+  if (nextFile !== file && fs.existsSync(nextFile)) {
+    throw new Error(`Eine Abbildung namens „${newStem}${ext}“ existiert bereits in diesem Projekt.`);
+  }
+  const oldRel = path.relative(projBase, file).replace(/\\/g, '/');
+  const newRel = path.relative(projBase, nextFile).replace(/\\/g, '/');
+  if (nextFile !== file) {
+    fs.renameSync(file, nextFile);
+    // Rename companion .svg and .studio.json if present
+    for (const sideExt of ['.svg', '.studio.json']) {
+      if (sideExt === ext) continue;
+      const sOld = path.resolve(dir, `${oldStem}${sideExt}`);
+      const sNew = path.resolve(dir, `${newStem}${sideExt}`);
+      if (fs.existsSync(sOld) && !fs.existsSync(sNew)) {
+        fs.renameSync(sOld, sNew);
+      }
+    }
+    if (updateManuscript && oldRel !== newRel) {
+      try {
+        const tex = readSourceText(sourcePath);
+        const updated = tex
+          .replaceAll(`{${oldRel}}`, `{${newRel}}`)
+          .replaceAll(`{${path.basename(oldRel)}}`, `{${path.basename(newRel)}}`);
+        if (updated !== tex) saveSourceText(sourcePath, updated);
+      } catch { /* ignore */ }
+    }
+  }
+  return { ok: true, oldName: oldRel, newName: newRel };
 }
 
 export function removeUploadedFigure(sourcePath, name) {
   const file = resolveFigureFile(sourcePath, name);
   if (!file) throw new Error('Abbildung nicht gefunden.');
   assertPathWithin(path.dirname(sourcePath), file);
+  const dir = path.dirname(file);
+  const ext = path.extname(file);
+  const stem = path.basename(file, ext);
   fs.unlinkSync(file);
+  // Clean companion .studio.json and .svg if deleting primary PNG
+  for (const sideExt of ['.studio.json', '.svg']) {
+    if (sideExt === ext) continue;
+    try {
+      const side = path.resolve(dir, `${stem}${sideExt}`);
+      assertPathWithin(dir, side);
+      if (fs.existsSync(side)) fs.unlinkSync(side);
+    } catch { /* ignore */ }
+  }
   return { ok: true };
 }
 

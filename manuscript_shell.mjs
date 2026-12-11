@@ -19,6 +19,9 @@ import {shouldPromptProjectPurpose} from './workspace_presets.mjs';
 import {createPwaInstallController} from './platform_bridge.mjs';
 import {installOfflineAndSyncController} from './offline.mjs';
 import {installMobileTouchShell} from './mobile.mjs';
+import {mountBibliometricsStudio} from './bibliometrics_studio.mjs';
+import {installLibraryManager} from './library.mjs';
+import {installFiguresManager} from './figures_manager.mjs';
 
 export const $=selector=>document.querySelector(selector);
 export function el(tag,props={},...kids){
@@ -740,6 +743,11 @@ export function installShell(ctx){
           {label:'Textmarke setzen',sub:'Sprungmarke (\\label)',action:openInsertBookmarkDialog},
         ],{id:'insert-link-dd',title:'Hyperlink oder Textmarke einfügen'})),
       group('Abbildungen',
+        button('Projekt-Bilderordner',()=>figuresManager.openFiguresFolder(),{id:'ribbon-figures-folder',title:'Alle Abbildungen dieses Projekts verwalten, einfügen, umbenennen oder im Studio bearbeiten'}),
+        button('Bibliometrie- & Grafik-Studio',async()=>{
+          try{const s=await get('/api/library');libraryManager.openStandaloneStudio(s.items||[]);}
+          catch{libraryManager.openStandaloneStudio([]);}
+        },{id:'ribbon-bib-studio',title:'12 Publikations-Grafiken & Multi-Panel-Komposition per Drag & Drop'}),
         button('Graphical Abstract Studio',()=>openGraphic(),{title:'KI-Generator (inkl. Manuskript-Grafiken) + Übergabe an BioRender, Inkscape & PowerPoint'})),
       group('Verzeichnisse',
         ribbonDropdown('Verzeichnis ▾',[
@@ -782,8 +790,9 @@ export function installShell(ctx){
     'Recherchieren & Zitieren':[
       group('Zitieren',take('#open-zotero','Zitat'),citeLabel,take('#open-references','Zitierte Quellen'),take('#refresh-bibliography','Literaturverzeichnis aktualisieren')),
       group('Recherche',
+        button('Meine Bibliothek',()=>libraryManager.openLibrary(),{id:'ribbon-my-library',title:'Integrierte Literaturverwaltung mit Ordnern, PDFs, Notizen, KI-PDF-Analyse, Review-Synthese & Massenexport'}),
         button('Leseliste',()=>readingList.open(),{id:'ribbon-reading-list'}),
-        button('Literatur suchen',()=>openLiterature(),{title:'Erweiterte Literatursuche mit Natürlichsprache-zu-Boolean-Übersetzer in OpenAlex, Crossref, Semantic Scholar, arXiv, PubMed u. a.'}),
+        button('Literatur suchen',()=>openLiterature(),{title:'Erweiterte Literatursuche mit Massenabruf (bis 10.000), Bibliometrie-Studio, Evidenz & PRISMA'}),
         button('Quelle suchen',()=>searchSources(),{title:'Markierten Satz auf passende Fachquellen prüfen'}),
         button('Literaturreview',()=>reviewData.openReview(),{title:'Screening, Evidenztabelle, PRISMA und Bibliometrie'}),
         button('Web-Recherche',()=>openWebResearch(),{id:'web-research-btn',title:'Internet-Recherche (DuckDuckGo, Wikipedia u. a.)'})),
@@ -3966,8 +3975,17 @@ export function installShell(ctx){
   const reviewData=installReviewData({el,button,projectId:ctx.projectId,readingList});
   const openGraphic=installGraphics({el,button,projectId:ctx.projectId,editor,setSource,post});
   const planning=installPlanning({el,button,hint,editor,shared,setSource,projectId:ctx.projectId,readingList,addHitToBib});
+  const libraryManager=installLibraryManager({el,button,get,post,hint,editor,setSource,projectId:ctx.projectId,openConnectionsHub,addHitToBib,openSearch:()=>openLiterature()});
+  const figuresManager=installFiguresManager({
+    el,button,get,post,hint,editor,setSource,
+    openStudioWithConfig:(cfg)=>get('/api/library')
+      .then(s=>libraryManager.openStandaloneStudio(s.items||[],cfg))
+      .catch(()=>libraryManager.openStandaloneStudio([],cfg)),
+  });
   window.manuscriptAddToReadingList=source=>readingList.add(source);
   window.manuscriptOpenGroundedEvidence=seed=>openGroundedEvidenceDialog(seed);
+  window.manuscriptOpenLibrary=opts=>libraryManager.openLibrary(opts);
+  window.manuscriptOpenFiguresFolder=()=>figuresManager.openFiguresFolder();
 
   function openLiterature(prefillQuery=''){
     document.getElementById('literature-dialog')?.remove();
@@ -4509,17 +4527,32 @@ export function installShell(ctx){
           }catch(error){bibBtn.disabled=false;hint(error.message);}
         });
 
-        const zoteroBtn=button('In Zotero',async()=>{
+        const myLibBtn=button('In Meine Bibliothek',async()=>{
+          myLibBtn.disabled=true;
+          try{
+            const res=await post('/api/library/items',{item:{
+              title:hit.title,authors:hit.authors,year:hit.year,journal:hit.journal,
+              publisher:hit.publisher,type:hit.type,doi:hit.doi,url:hit.url,pdfUrl:hit.pdfUrl,
+              abstract:hit.abstract,openAccess:hit.openAccess,cited_by_count:hit.cited_by_count,
+              database:hit.database,source:hit.source,countries:hit.countries,institutions:hit.institutions,keywords:hit.keywords,
+            }},'library-add-hit');
+            myLibBtn.textContent=res.duplicate?'Bereits in Bibliothek':'✓ In Bibliothek';
+            myLibBtn.classList.add('is-saved');
+            hint(res.duplicate?'Quelle ist bereits in „Meine Bibliothek“ vorhanden.':'Quelle in „Meine Bibliothek“ gespeichert.');
+          }catch(error){myLibBtn.disabled=false;hint(error.message);}
+        },{title:'In deine integrierte lokale Literaturverwaltung „Meine Bibliothek“ übernehmen'});
+
+        const zoteroBtn=button('Externe Literaturverwaltung',async()=>{
           zoteroBtn.disabled=true;
           try{
             const saved=await post('/zotero/save',{items:[{
               title:hit.title,authors:hit.authors,year:hit.year,journal:hit.journal,
               publisher:hit.publisher,type:hit.type,doi:hit.doi,url:hit.url,source:hit.source,
             }]},'save-zotero-sources');
-            zoteroBtn.textContent=saved.target==='zotero-web'?'In Zotero ✓':'Gespeichert ✓';
-            hint(saved.note||(saved.saved+' Quelle in Zotero abgelegt.'));
+            zoteroBtn.textContent=saved.target==='zotero-web'?'Gesendet ✓':'Gespeichert ✓';
+            hint(saved.note||(saved.saved+' Quelle an externe Literaturverwaltung übergeben.'));
           }catch(error){zoteroBtn.disabled=false;hint(error.message);}
-        });
+        },{title:'An verbundene externe Literaturverwaltung (z. B. Zotero Web API) übergeben'});
 
         const alreadySaved=Boolean(readingList.has?.(hit));
         const rlBtn=button(alreadySaved?'✓ In Leseliste':'Zur Leseliste',()=>{
@@ -4530,7 +4563,10 @@ export function installShell(ctx){
             rlBtn.disabled=true;
           }catch(error){hint(error.message);}
         },{class:alreadySaved?'is-saved':'',disabled:alreadySaved});
-        tools.append(citeBtn,bibBtn,zoteroBtn,rlBtn,button('Ähnliche Arbeiten',()=>{
+        if(hit.retracted){
+          titleRow.append(el('span',{class:'lit-retracted-note',text:'⚠ Retracted',title:'Diese Publikation wurde laut OpenAlex/Crossref zurückgezogen.'}));
+        }
+        tools.append(citeBtn,myLibBtn,bibBtn,zoteroBtn,rlBtn,button('Ähnliche Arbeiten',()=>{
           dialog.close();
           openGroundedEvidenceDialog(hit);
         },{title:'Zitationsbeziehungen und ähnliche Arbeiten zu diesem Treffer erkunden'}));
@@ -4773,22 +4809,459 @@ export function installShell(ctx){
       if(!allHits.length){hint('Zuerst eine Suche ausführen.');return;}saveReview.disabled=true;
       try{hint(await reviewData.importHits(allHits,lastTerm,Object.values(dbInfoMap).filter(db=>db.queried).map(db=>db.label)));}catch(e){hint(e.message);}finally{saveReview.disabled=false;}
     });
-    const panels=[el('section',{},searchHead,filterBar,summaryBar,list,loadMoreWrap,saveReview),
-      el('section',{},nlBoolBox,advTabsBar,advBody,pubQuickBar),
-      el('section',{},campus,el('h3',{text:'Datenbanken und Beiträge zur letzten Suche'}),dbBar,linksBar,keysDrawer)];
-    const tabs=['Suche & Treffer','Erweiterte Suche','Datenbanken & Zugang'].map((name,i)=>button(name,()=>showLiteratureTab(i),{role:'tab',id:'lit-tab-'+i,'aria-controls':'lit-panel-'+i}));
+
+    // ---- High-Volume Cursor-Paginated Batch Harvest (500 to 10,000+ papers) ----
+    let activeHarvestId='';
+    let harvestTimer=null;
+    const harvestLimitSel=el('select',{'aria-label':'Massenabruf Zielmenge'},
+      new Option('500 Treffer','500'),
+      new Option('1.000 Treffer','1000'),
+      new Option('2.500 Treffer','2500'),
+      new Option('5.000 Treffer','5000'),
+      new Option('10.000 Treffer','10000'));
+    harvestLimitSel.value='1000';
+    const harvestStatus=el('span',{class:'lit-harvest-status',text:''});
+    const harvestCancelBtn=button('Abbrechen',async()=>{
+      if(!activeHarvestId)return;
+      await post(`/api/literature/harvest/${encodeURIComponent(activeHarvestId)}/cancel`,{},'harvest-cancel').catch(()=>{});
+      harvestCancelBtn.hidden=true;
+    },{class:'quiet',hidden:true});
+    const harvestStartBtn=button('Massenabruf starten',async()=>{
+      const term=query.value.trim()||lastTerm;
+      if(term.length<2){hint('Bitte zuerst einen Suchbegriff eingeben.');query.focus();return;}
+      harvestStartBtn.disabled=true;
+      harvestCancelBtn.hidden=false;
+      harvestStatus.textContent='Starte Cursor-Massenabruf (OpenAlex + Crossref) …';
+      try{
+        const startRes=await post('/api/literature/harvest/start',{
+          query:term,
+          maxResults:Number(harvestLimitSel.value)||1000,
+          yearFrom:Number(yearFromIn.value)||undefined,
+          yearTo:Number(yearToIn.value)||undefined,
+          sort:sortSel.value,
+        },'harvest-start');
+        activeHarvestId=startRes.jobId;
+        const poll=async()=>{
+          if(!activeHarvestId)return;
+          try{
+            const st=await get(`/api/literature/harvest/${encodeURIComponent(activeHarvestId)}?includeHits=1`);
+            harvestStatus.textContent=`${fmtNum(st.fetched)} / ${fmtNum(st.target||st.maxResults||0)} Paper abgerufen (${st.pages||0} Seiten · ${st.status})`;
+            const incomingHits=Array.isArray(st.hits)?st.hits:(Array.isArray(st.items)?st.items:[]);
+            if(incomingHits.length){
+              const seen=new Set(allHits.map(h=>h.doi?('doi:'+h.doi.toLowerCase()):('t:'+String(h.title||'').toLowerCase().slice(0,64))));
+              for(const h of incomingHits){
+                const k=h.doi?('doi:'+h.doi.toLowerCase()):('t:'+String(h.title||'').toLowerCase().slice(0,64));
+                if(!seen.has(k)){seen.add(k);allHits.push(h);}
+              }
+              totalAvailable=Math.max(totalAvailable,st.totalAvailable||allHits.length);
+              rebuildFacetSelects();
+              paintDbBar();
+              paintPubQuickBar();
+              paintHits();
+            }
+            if(st.status==='running'){
+              harvestTimer=setTimeout(poll,900);
+            }else{
+              activeHarvestId='';
+              harvestStartBtn.disabled=false;
+              harvestCancelBtn.hidden=true;
+              hint(`Massenabruf abgeschlossen: ${fmtNum(allHits.length)} eindeutige Treffer geladen.`);
+            }
+          }catch(err){
+            activeHarvestId='';
+            harvestStartBtn.disabled=false;
+            harvestCancelBtn.hidden=true;
+            harvestStatus.textContent=err.message||'Abruf unterbrochen.';
+          }
+        };
+        harvestTimer=setTimeout(poll,700);
+      }catch(err){
+        harvestStartBtn.disabled=false;
+        harvestCancelBtn.hidden=true;
+        harvestStatus.textContent=err.message||'Massenabruf fehlgeschlagen.';
+      }
+    },{title:'Lädt bis zu 10.000 deduplizierte Treffer via Cursor-Pagination (ohne 500er-Grenze)'});
+
+    const bulkExportFmtSel=el('select',{'aria-label':'Exportformat'},
+      new Option('Export: BibTeX (.bib)','bibtex'),
+      new Option('Export: RIS (.ris)','ris'),
+      new Option('Export: CSL-JSON','csl-json'),
+      new Option('Export: CSV / Excel','csv'),
+      new Option('Export: VOSviewer-Netzwerk','vosviewer'));
+    const bulkActionsBar=el('div',{class:'lit-bulk-bar'},
+      el('div',{class:'lit-bulk-group'},
+        el('span',{class:'lit-bulk-lbl',text:'Massenabruf:'}),
+        harvestLimitSel,harvestStartBtn,harvestCancelBtn,harvestStatus),
+      el('div',{class:'lit-bulk-group'},
+        button('Alle in Meine Bibliothek',async()=>{
+          if(!allHits.length){hint('Keine Treffer geladen.');return;}
+          try{
+            const res=await post('/api/library/items',{items:allHits},'library-bulk-add');
+            hint(`${fmtNum(res.added)} neue Quellen in „Meine Bibliothek“ gespeichert (${fmtNum(res.updated||0)} aktualisiert).`);
+          }catch(e){hint(e.message);}
+        }),
+        button('PDFs als ZIP laden',async()=>{
+          if(!allHits.length){hint('Keine Treffer geladen.');return;}
+          hint('Erstelle PDF-ZIP-Paket inkl. library.bib, metadata.csv & Open-Access-Abruf …');
+          try{
+            const r=await fetch('/api/library/export-pdf-zip',{method:'POST',headers:{'Content-Type':'application/json','X-Editor-Action':'lit-pdf-zip'},body:JSON.stringify({items:allHits.slice(0,250),fetchMissingOa:true,maxOaFetch:40})});
+            if(!r.ok)throw Error('ZIP-Export fehlgeschlagen.');
+            const blob=await r.blob();
+            const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='literatur-pdfs-paket.zip';a.click();
+            setTimeout(()=>URL.revokeObjectURL(a.href),1500);
+            hint('PDF-ZIP-Paket heruntergeladen (inkl. BibTeX, CSV, VOSviewer & Report).');
+          }catch(e){hint(e.message);}
+        }),
+        bulkExportFmtSel,
+        button('Exportieren',async()=>{
+          if(!allHits.length){hint('Keine Treffer geladen.');return;}
+          try{
+            const data=await post('/api/library/export',{format:bulkExportFmtSel.value,items:allHits},'lit-bulk-export');
+            const ext=bulkExportFmtSel.value==='bibtex'?'bib':bulkExportFmtSel.value==='ris'?'ris':bulkExportFmtSel.value==='csv'?'csv':'json';
+            const blob=new Blob([data.content||''],{type:data.mime||'text/plain;charset=utf-8'});
+            const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=data.filename||`literatursuche.${ext}`;a.click();
+            setTimeout(()=>URL.revokeObjectURL(a.href),1500);
+            hint(`${fmtNum(allHits.length)} Treffer als ${data.filename||('.'+ext)} exportiert.`);
+          }catch(e){hint(e.message);}
+        }),
+        button('Meine Bibliothek öffnen',()=>{dialog.close();libraryManager.openLibrary();},{class:'quiet'}),
+        saveReview));
+
+    const dbAccessDrawer=el('details',{class:'lit-adv-drawer'},
+      el('summary',{text:'Datenbanken, Hochschulzugang & optionale Verlags-APIs'}),
+      el('div',{class:'lit-adv-body'},campus,el('h3',{text:'Datenbanken und Beiträge zur letzten Suche'}),dbBar,linksBar,keysDrawer));
+
+    // ---- Shared Review & PRISMA State across Tabs 2, 3, 4 ----
+    let latestReviewSynthesis=null;
+    let studioLibraryCache=[];
+    let studioSourceMode='search';
+    const prismaDecisions=new Map();
+    let prismaOrder=[];
+
+    const getCurrentPrismaCounts=()=>{
+      let included=0,excluded=0,maybe=0;
+      for(const v of prismaDecisions.values()){
+        if(v==='include')included++;
+        else if(v==='exclude')excluded++;
+        else if(v==='maybe')maybe++;
+      }
+      const identified=Math.max(allHits.length,totalAvailable>0?Math.min(totalAvailable,allHits.length):allHits.length);
+      const screened=allHits.length;
+      const assessed=included+maybe;
+      return {
+        identified,
+        duplicates:0,
+        screened,
+        excludedScreening:excluded,
+        assessed,
+        excludedFulltext:0,
+        included:included||Math.max(0,screened-excluded),
+      };
+    };
+
+    // ---- Tab 2: Grafiken (High-End 12-Chart Multi-Panel Bibliometrics Studio) ----
+    const studioSourceSel=el('select',{'aria-label':'Datenquelle für Grafiken'},
+      new Option('Datenquelle: Aktuelle Suchtreffer','search'),
+      new Option('Datenquelle: Meine Bibliothek','library'));
+    const studioHost=el('div',{class:'lit-studio-host'});
+    const studioBar=el('div',{class:'lit-tab-toolbar'},
+      studioSourceSel,
+      button('Projekt-Bilderordner öffnen',()=>figuresManager.openFiguresFolder(),{class:'quiet'}),
+      button('Review-Synthese für Gap-Map berechnen',()=>showLiteratureTab(2),{class:'quiet'}));
+    const studioCtrl=mountBibliometricsStudio(studioHost,{
+      el,button,post,hint,editor,setSource,
+      getItems:()=>studioSourceMode==='library'?studioLibraryCache:(allHits.length?allHits:studioLibraryCache),
+      getReviewData:()=>latestReviewSynthesis,
+      getPrismaCounts:()=>getCurrentPrismaCounts(),
+    });
+    studioSourceSel.onchange=async()=>{
+      studioSourceMode=studioSourceSel.value;
+      if(studioSourceMode==='library'){
+        const s=await get('/api/library').catch(()=>({items:[]}));
+        studioLibraryCache=s.items||[];
+      }
+      studioCtrl.refresh();
+    };
+
+    // ---- Tab 3: Evidenz (Consensus · Elicit · Review-Synthese · Graue Literatur) ----
+    const aiStatusBanner=el('div',{class:'lit-ai-status'},
+      el('span',{text:'Prüfe aktive KI- & Recherche-Verbindungen …'}),
+      button('Verbindungen konfigurieren',()=>{dialog.close();openConnectionsHub('lit');},{class:'quiet'}));
+    const consensusQ=el('input',{type:'text',placeholder:'Forschungsfrage für Evidenz-Barometer (z. B. „Erhöhen Wärmespeicher die Wirtschaftlichkeit von Biomasse-KWK?“)'});
+    const consensusOut=el('div',{class:'lit-ev-out'});
+    const consensusBtn=button('Consensus Evidenz prüfen',async()=>{
+      const items=allHits.length?allHits:studioLibraryCache;
+      if(!items.length){hint('Zuerst Literatur suchen oder aus Meine Bibliothek laden.');return;}
+      const q=consensusQ.value.trim()||query.value.trim();
+      if(!q){hint('Bitte eine Forschungsfrage eingeben.');return;}
+      consensusBtn.disabled=true;consensusBtn.textContent='Analysiere Evidenz …';
+      try{
+        const chosenModel=window.manuscriptAiModel?.get?.()||$('#ai-model')?.value||'';
+        const res=await post('/api/research/consensus',{question:q,items:items.slice(0,25),model:chosenModel},'research-consensus');
+        const t=Math.max(1,(res.support||0)+(res.mixed||0)+(res.contradict||0));
+        const pSup=Math.round((res.support||0)/t*100);
+        const pMix=Math.round((res.mixed||0)/t*100);
+        const pCon=Math.max(0,100-pSup-pMix);
+        consensusOut.replaceChildren(
+          el('div',{class:'lit-consensus-meter'},
+            el('div',{class:'lit-cm-seg is-sup',style:`width:${pSup}%`,title:`Unterstützt: ${pSup}%`}),
+            el('div',{class:'lit-cm-seg is-mix',style:`width:${pMix}%`,title:`Gemischt: ${pMix}%`}),
+            el('div',{class:'lit-cm-seg is-con',style:`width:${pCon}%`,title:`Widerspricht: ${pCon}%`})),
+          el('div',{class:'lit-cm-legend'},
+            el('span',{text:`Unterstützt: ${res.support||0} (${pSup} %)`}),
+            el('span',{text:`Gemischt / unklar: ${res.mixed||0} (${pMix} %)`}),
+            el('span',{text:`Widerspricht: ${res.contradict||0} (${pCon} %)`}),
+            el('span',{class:'muted',text:`Quelle: ${res.engine==='ai'?'KI-Modell':'Heuristik (ohne KI-Key)'}`})),
+          res.summary?el('p',{class:'lit-ev-summary',text:res.summary}):null,
+          el('div',{class:'lit-ev-rows'},...(res.papers||[]).slice(0,15).map(p=>el('div',{class:'lit-ev-row'},
+            el('strong',{text:`[${p.stance||'mixed'}] ${p.title||p.id}`}),
+            el('p',{class:'muted',text:p.rationale||''})))));
+      }catch(err){consensusOut.textContent=err.message;}
+      finally{consensusBtn.disabled=false;consensusBtn.textContent='Consensus Evidenz prüfen';}
+    },{class:'primary'});
+
+    const elicitColsIn=el('input',{type:'text',value:'Methode, Stichprobe / Datensatz, Hauptergebnis, Limitationen',placeholder:'Kommagetrennte Extraktions-Spalten …'});
+    const elicitOut=el('div',{class:'lit-ev-out'});
+    const elicitBtn=button('Elicit-Tabelle extrahieren',async()=>{
+      const items=allHits.length?allHits:studioLibraryCache;
+      if(!items.length){hint('Zuerst Literatur suchen.');return;}
+      const columns=elicitColsIn.value.split(',').map(s=>s.trim()).filter(Boolean);
+      elicitBtn.disabled=true;elicitBtn.textContent='Extrahiere Spalten …';
+      try{
+        const chosenModel=window.manuscriptAiModel?.get?.()||$('#ai-model')?.value||'';
+        const res=await post('/api/research/elicit',{items:items.slice(0,20),columns,model:chosenModel},'research-elicit');
+        const cols=res.columns||columns;
+        const tbl=el('table',{class:'lib-review-table'},
+          el('thead',{},el('tr',{},el('th',{text:'Paper'}),...cols.map(c=>el('th',{text:c})))),
+          el('tbody',{},...(res.rows||[]).map(row=>el('tr',{},
+            el('td',{},el('strong',{text:row.title||row.id}),el('div',{class:'muted',text:row.year||''})),
+            ...cols.map(c=>el('td',{text:row.values?.[c]||'–'}))))));
+        elicitOut.replaceChildren(tbl);
+      }catch(err){elicitOut.textContent=err.message;}
+      finally{elicitBtn.disabled=false;elicitBtn.textContent='Elicit-Tabelle extrahieren';}
+    });
+
+    const synthOut=el('div',{class:'lit-ev-out'});
+    const synthBtn=button('Korpus-Review-Synthese (Lücken, Fragen, Taxonomie)',async()=>{
+      const items=allHits.length?allHits:studioLibraryCache;
+      if(!items.length){hint('Zuerst Literatur suchen.');return;}
+      synthBtn.disabled=true;synthBtn.textContent='Synthetisiere Korpus …';
+      try{
+        const chosenModel=window.manuscriptAiModel?.get?.()||$('#ai-model')?.value||'';
+        const res=await post('/api/research/review-synthesis',{items:items.slice(0,120),researchFocus:query.value.trim(),model:chosenModel},'lit-review-synth');
+        latestReviewSynthesis=res;
+        synthOut.replaceChildren(
+          el('p',{class:'lit-ev-summary',text:res.narrative||`Synthese für ${items.length} Paper abgeschlossen.`}),
+          el('div',{class:'tools'},
+            button('Gap-Map & Taxonomie in Grafiken öffnen',()=>{showLiteratureTab(1);studioCtrl.refresh();},{class:'primary'}),
+            button('Vollständigen Synthese-Dialog öffnen',()=>libraryManager.openReviewSynthesisDialog(items),{class:'quiet'})),
+          res.researchGaps?.length?el('div',{class:'lit-ev-sub'},el('strong',{text:'Forschungslücken:'}),el('ul',{},...res.researchGaps.slice(0,5).map(g=>el('li',{text:typeof g==='string'?g:`${g.gap}: ${g.evidence||''}`})))):null,
+          res.researchQuestions?.length?el('div',{class:'lit-ev-sub'},el('strong',{text:'Vorgeschlagene Forschungsfragen:'}),el('ul',{},...res.researchQuestions.slice(0,4).map(q=>el('li',{text:typeof q==='string'?q:q.question})))):null);
+      }catch(err){synthOut.textContent=err.message;}
+      finally{synthBtn.disabled=false;synthBtn.textContent='Korpus-Review-Synthese (Lücken, Fragen, Taxonomie)';}
+    });
+
+    const greyQ=el('input',{type:'search',placeholder:'Graue Literatur & Reports (SearXNG / Perplexica / Exa / Tavily) …'});
+    const greyOut=el('div',{class:'lit-ev-out'});
+    const greyBtn=button('Graue Literatur suchen',async()=>{
+      const q=greyQ.value.trim()||query.value.trim();
+      if(q.length<2){hint('Bitte Suchbegriff eingeben.');return;}
+      greyBtn.disabled=true;greyBtn.textContent='Suche …';
+      try{
+        const res=await post('/api/research/grey-search',{query:q,limit:12},'lit-grey-search');
+        const hits=res.results||[];
+        greyOut.replaceChildren(
+          el('p',{class:'muted',text:`Quelle: ${res.provider||'Standard'} · ${hits.length} Treffer${res.answer?' · Antwort: '+res.answer.slice(0,220):''}`}),
+          ...hits.map(r=>el('div',{class:'lit-ev-row'},
+            el('a',{href:r.url,target:'_blank',rel:'noopener noreferrer',text:r.title||r.url}),
+            r.snippet?el('p',{class:'muted',text:r.snippet}):null)));
+      }catch(err){greyOut.textContent=err.message;}
+      finally{greyBtn.disabled=false;greyBtn.textContent='Graue Literatur suchen';}
+    });
+
+    const evidencePanel=el('section',{class:'lit-ev-panel'},
+      aiStatusBanner,
+      el('div',{class:'lit-ev-card'},
+        el('h3',{text:'Consensus Evidenz-Barometer'}),
+        el('div',{class:'tools'},consensusQ,consensusBtn),
+        consensusOut),
+      el('div',{class:'lit-ev-card'},
+        el('h3',{text:'Elicit Strukturierte Datenextraktion'}),
+        el('div',{class:'tools'},elicitColsIn,elicitBtn),
+        elicitOut),
+      el('div',{class:'lit-ev-card'},
+        el('h3',{text:'Korpus-Synthese (Gemeinsamkeiten, Forschungslücken & Forschungsfragen)'}),
+        el('div',{class:'tools'},synthBtn),
+        synthOut),
+      el('div',{class:'lit-ev-card'},
+        el('h3',{text:'Graue Literatur & Web-Reports (Open-Source SearXNG / Perplexica / Cloud-APIs)'}),
+        el('div',{class:'tools'},greyQ,greyBtn),
+        greyOut));
+
+    // ---- Tab 4: PRISMA (AI Criteria from Manuscript + ASReview Active Learning + AI Screening) ----
+    const prismaRqIn=el('input',{type:'text',placeholder:'Forschungsfrage / Review-Ziel …'});
+    const prismaIncIn=el('textarea',{rows:2,placeholder:'Einschlusskriterien (eine pro Zeile oder kommagetrennt) …'});
+    const prismaExcIn=el('textarea',{rows:2,placeholder:'Ausschlusskriterien (eine pro Zeile oder kommagetrennt) …'});
+    const prismaStatus=el('div',{class:'lit-prisma-summary',text:'Noch kein Screening gestartet.'});
+    const prismaList=el('div',{class:'lit-prisma-list'});
+
+    const paintPrismaList=()=>{
+      const counts=getCurrentPrismaCounts();
+      prismaStatus.textContent=`Identifiziert: ${fmtNum(counts.identified)} · Gescreent: ${fmtNum(counts.screened)} · Eingeschlossen: ${fmtNum(counts.included)} · Ausgeschlossen: ${fmtNum(counts.excludedScreening)} · Unklar: ${Math.max(0,counts.assessed-counts.included)}`;
+      const items=prismaOrder.length?prismaOrder:allHits;
+      if(!items.length){
+        prismaList.replaceChildren(el('p',{class:'empty',text:'Suche zuerst Literatur im Tab „Treffer“, um das PRISMA-Screening und Active Learning zu starten.'}));
+        return;
+      }
+      const frag=document.createDocumentFragment();
+      for(const item of items.slice(0,80)){
+        const id=item.id||item.doi||item.title;
+        const dec=prismaDecisions.get(id)||'';
+        const row=el('div',{class:'lit-prisma-row'+(dec?` is-${dec}`:'')});
+        const meta=el('div',{class:'lit-prisma-info'},
+          el('strong',{text:item.title||'Ohne Titel'}),
+          el('div',{class:'muted',text:`${item.authors||''} ${item.year?'('+item.year+')':''}${item._activePct!=null?' · Relevanz: '+item._activePct+' %':''}${item._aiReason?' · KI: '+item._aiReason:''}`}),
+          item.abstract?el('p',{class:'lit-prisma-abs',text:String(item.abstract).slice(0,260)+(String(item.abstract).length>260?' …':'')}):null);
+        const setDec=(next)=>{
+          prismaDecisions.set(id,dec===next?'':next);
+          paintPrismaList();
+        };
+        const acts=el('div',{class:'lit-prisma-acts'},
+          button('✓ Einschließen',()=>setDec('include'),{class:dec==='include'?'primary':'quiet'}),
+          button('? Unklar',()=>setDec('maybe'),{class:dec==='maybe'?'primary':'quiet'}),
+          button('✕ Ausschließen',()=>setDec('exclude'),{class:dec==='exclude'?'primary':'quiet'}));
+        row.append(meta,acts);
+        frag.append(row);
+      }
+      prismaList.replaceChildren(frag);
+    };
+
+    const derivePrismaBtn=button('Aus offenem Manuskript ableiten',async()=>{
+      derivePrismaBtn.disabled=true;derivePrismaBtn.textContent='Analysiere Manuskript …';
+      try{
+        const chosenModel=window.manuscriptAiModel?.get?.()||$('#ai-model')?.value||'';
+        const res=await post('/api/research/prisma/criteria',{manuscriptText:editor?.value||'',model:chosenModel},'prisma-criteria');
+        if(res.researchQuestion)prismaRqIn.value=res.researchQuestion;
+        const inc=res.inclusionCriteria||res.inclusion;
+        const exc=res.exclusionCriteria||res.exclusion;
+        if(Array.isArray(inc))prismaIncIn.value=inc.join('\n');
+        if(Array.isArray(exc))prismaExcIn.value=exc.join('\n');
+        hint('PRISMA-Kriterien aus dem offenen Manuskript abgeleitet.');
+      }catch(err){hint(err.message);}
+      finally{derivePrismaBtn.disabled=false;derivePrismaBtn.textContent='Aus offenem Manuskript ableiten';}
+    },{class:'primary'});
+
+    const activeRankBtn=button('Active-Learning neu sortieren (ASReview)',async()=>{
+      if(!allHits.length){hint('Keine Treffer vorhanden.');return;}
+      const decisions=Object.fromEntries(prismaDecisions.entries());
+      try{
+        const res=await post('/api/research/prisma/active-rank',{
+          items:allHits.map(h=>({id:h.id||h.doi||h.title,title:h.title,abstract:h.abstract,keywords:h.keywords})),
+          decisions,
+          researchQuestion:prismaRqIn.value,
+        },'prisma-active-rank');
+        const byId=new Map(allHits.map(h=>[h.id||h.doi||h.title,h]));
+        prismaOrder=(res.ranked||[]).map(r=>{const h=byId.get(r.id);return h?{...h,_activePct:r.relevancePct}:null;}).filter(Boolean);
+        paintPrismaList();
+        hint('Treffer per Active-Learning nach geschätzter Relevanz neu gereiht.');
+      }catch(err){hint(err.message);}
+    });
+
+    const aiScreenBtn=button('KI-Screening starten',async()=>{
+      if(!allHits.length){hint('Keine Treffer vorhanden.');return;}
+      aiScreenBtn.disabled=true;aiScreenBtn.textContent='KI screent …';
+      try{
+        const chosenModel=window.manuscriptAiModel?.get?.()||$('#ai-model')?.value||'';
+        const res=await post('/api/research/prisma/screen',{
+          items:allHits.slice(0,30).map(h=>({id:h.id||h.doi||h.title,title:h.title,abstract:h.abstract,year:h.year,journal:h.journal})),
+          researchQuestion:prismaRqIn.value,
+          inclusionCriteria:prismaIncIn.value.split(/\n+/).map(s=>s.trim()).filter(Boolean),
+          exclusionCriteria:prismaExcIn.value.split(/\n+/).map(s=>s.trim()).filter(Boolean),
+          model:chosenModel,
+        },'prisma-ai-screen');
+        const byId=new Map(allHits.map(h=>[h.id||h.doi||h.title,h]));
+        for(const d of res.decisions||[]){
+          if(d.id&&d.decision){
+            prismaDecisions.set(d.id,d.decision);
+            const item=byId.get(d.id);
+            if(item&&d.reason)item._aiReason=d.reason;
+          }
+        }
+        paintPrismaList();
+        hint(`KI-Screening abgeschlossen (${(res.decisions||[]).length} Paper bewertet — jederzeit manuell überstimmbar).`);
+      }catch(err){hint(err.message);}
+      finally{aiScreenBtn.disabled=false;aiScreenBtn.textContent='KI-Screening starten';}
+    });
+
+    const exportAsReviewBtn=button('ASReview-CSV exportieren',()=>{
+      if(!allHits.length){hint('Keine Treffer vorhanden.');return;}
+      const esc=v=>`"${String(v??'').replace(/"/g,'""')}"`;
+      const lines=[['title','abstract','doi','year','included'].join(',')];
+      for(const h of allHits){
+        const dec=prismaDecisions.get(h.id||h.doi||h.title)||'';
+        const inc=dec==='include'?'1':dec==='exclude'?'0':'';
+        lines.push([esc(h.title),esc(h.abstract),esc(h.doi),esc(h.year),esc(inc)].join(','));
+      }
+      const blob=new Blob([lines.join('\n')],{type:'text/csv;charset=utf-8'});
+      const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='asreview-screening.csv';a.click();
+      setTimeout(()=>URL.revokeObjectURL(a.href),1500);
+      hint('ASReview-kompatible CSV heruntergeladen.');
+    },{class:'quiet'});
+
+    const prismaPanel=el('section',{class:'lit-prisma-panel'},
+      el('div',{class:'lit-prisma-criteria'},
+        el('div',{class:'tools'},
+          derivePrismaBtn,
+          activeRankBtn,
+          aiScreenBtn,
+          exportAsReviewBtn,
+          button('PRISMA-Diagramm in Grafiken öffnen',()=>{showLiteratureTab(1);studioCtrl.refresh();},{class:'quiet'})),
+        el('div',{class:'lit-prisma-grid'},
+          el('label',{},'Forschungsfrage',prismaRqIn),
+          el('label',{},'Einschlusskriterien',prismaIncIn),
+          el('label',{},'Ausschlusskriterien',prismaExcIn))),
+      prismaStatus,
+      prismaList);
+
+    const panels=[
+      el('section',{},searchHead,pubQuickBar,filterBar,advDrawer,dbAccessDrawer,bulkActionsBar,summaryBar,list,loadMoreWrap),
+      el('section',{},studioBar,studioHost),
+      evidencePanel,
+      prismaPanel,
+    ];
+    const tabs=['Treffer','Grafiken','Evidenz','PRISMA'].map((name,i)=>button(name,()=>showLiteratureTab(i),{role:'tab',id:'lit-tab-'+i,'aria-controls':'lit-panel-'+i}));
     function showLiteratureTab(index){
       tabs.forEach((tab,i)=>{tab.setAttribute('aria-selected',String(index===i));tab.tabIndex=index===i?0:-1;panels[i].hidden=index!==i;});
+      if(index===1){
+        if(!allHits.length&&!studioLibraryCache.length){
+          get('/api/library').then(s=>{studioLibraryCache=s.items||[];studioCtrl.refresh();}).catch(()=>studioCtrl.refresh());
+        }else{
+          studioCtrl.refresh();
+        }
+      }
+      if(index===2){
+        get('/api/research/connectors').then(c=>{
+          const osActive=(c.openSource||[]).filter(x=>x.configured).map(x=>x.label);
+          const clActive=(c.cloud||[]).filter(x=>x.configured).map(x=>x.label);
+          const activeModel=window.manuscriptAiModel?.get?.()||$('#ai-model')?.value||'Standard-KI';
+          aiStatusBanner.firstChild.textContent=`KI-Modell: ${activeModel} · Open-Source-Stack: ${osActive.length?osActive.join(', '):'lokaler Fallback aktiv'}${clActive.length?' · Cloud-APIs: '+clActive.join(', '):''}`;
+        }).catch(()=>{});
+      }
+      if(index===3)paintPrismaList();
     }
     tabs.forEach((tab,i)=>{panels[i].id='lit-panel-'+i;panels[i].setAttribute('role','tabpanel');panels[i].setAttribute('aria-labelledby',tab.id);
-      tab.onkeydown=ev=>{const dest=({ArrowLeft:(i+2)%3,ArrowRight:(i+1)%3,Home:0,End:2})[ev.key];if(dest!==undefined){ev.preventDefault();showLiteratureTab(dest);tabs[dest].focus();}};});
+      tab.onkeydown=ev=>{const dest=({ArrowLeft:(i+3)%4,ArrowRight:(i+1)%4,Home:0,End:3})[ev.key];if(dest!==undefined){ev.preventDefault();showLiteratureTab(dest);tabs[dest].focus();}};});
     dialog.append(el('div',{class:'work-tabs',role:'tablist','aria-label':'Literatursuche'},...tabs),...panels,
       el('div',{class:'actions'},button('Schließen',()=>dialog.close(),{class:'primary'})));
     showLiteratureTab(0);
     query.addEventListener('input',()=>paintQuickLinks(query.value.trim()));
     query.addEventListener('keydown',event=>{if(event.key==='Enter'){event.preventDefault();advModeActive=false;run(1,false);}});
     document.body.append(dialog);
-    dialog.addEventListener('close',()=>dialog.remove());
+    dialog.addEventListener('close',()=>{
+      if(harvestTimer)clearTimeout(harvestTimer);
+      activeHarvestId='';
+      dialog.remove();
+    });
     dialog.showModal();
     query.focus();
     if(query.value.trim().length>=3)run(1,false);
@@ -7691,7 +8164,7 @@ export function installShell(ctx){
     const dlg=el('dialog',{id:'connections-dialog'});
     const aiTabBtn=button('KI-Modelle',()=>{connHubState.activeTab='ai';paintTabs();},{role:'tab'});
     const litTabBtn=button('Literaturdatenbanken',()=>{connHubState.activeTab='lit';paintTabs();},{role:'tab'});
-    const citTabBtn=button('Zitierprogramme',()=>{connHubState.activeTab='citations';paintTabs();},{role:'tab'});
+    const citTabBtn=button('Literaturverwaltung',()=>{connHubState.activeTab='citations';paintTabs();},{role:'tab'});
     const appsTabBtn=button('Repos & Apps',()=>{connHubState.activeTab='apps';paintTabs();},{role:'tab'});
     const cloudTabBtn=button('Cloud-Anbieter',()=>{connHubState.activeTab='cloud';paintTabs();},{role:'tab'});
     const tabsBar=el('div',{class:'conn-tabs',role:'tablist'},aiTabBtn,litTabBtn,citTabBtn,appsTabBtn,cloudTabBtn);
@@ -7709,15 +8182,18 @@ export function installShell(ctx){
     let snapshot=null;
     let citationManagersList=[];
     let openAiModelsData=null;
+    let researchConnectorsData=null;
     const loadSnapshot=async(forceOpenAi=false)=>{
-      const [snap,cm,oa]=await Promise.all([
+      const [snap,cm,oa,rc]=await Promise.all([
         refreshConnectionsBadge(),
         get('/svc/citation-managers').catch(()=>({managers:[]})),
         get('/api/openai/models'+(forceOpenAi?'?force=1':'')).catch(()=>null),
+        get('/api/research/connectors').catch(()=>null),
       ]);
       snapshot=snap||{ai:{},apps:{},cloud:{},appUrl:window.location.origin};
       citationManagersList=Array.isArray(cm?.managers)?cm.managers:[];
       if(oa)openAiModelsData=oa;
+      if(rc)researchConnectorsData=rc;
     };
 
     const runLiveTest=async(provider,msgBox)=>{
@@ -8287,8 +8763,18 @@ export function installShell(ctx){
         },{class:'primary',title:'Liest deine laufende Zotero-Desktop-Bibliothek direkt über Better BibTeX (Port 23119) – ohne User-ID und ohne API-Key'});
 
         const citGrid=el('div',{class:'conn-grid'},
-          makeCmCard('zotero','Zotero','1-Klick-Verbindung mit lokalem Zotero (Better BibTeX), geführter Zotero-Web-Key-Freigabe oder direktem .bib/.ris-Import. Speichert Quellen auch direkt in deine Zotero-Ordner.','.bib,.ris',{
+          makeCard({
+            title:'4writing — Meine Bibliothek (integriert · lokal)',
+            badgeText:'Lokal aktiv (unbegrenzt)',
+            badgeKind:'on',
             featured:true,
+            desc:'Deine eingebaute Vollwert-Literaturverwaltung mit Ordnern, Tags, PDF-Speicher, KI-PDF-Analyse, Review-Synthese, BibTeX/RIS/CSL-JSON/VOSviewer-Export und optionalem Sync in deine eigene Cloud (Dropbox, OneDrive, Nextcloud).',
+            connected:true,
+            extraActions:[
+              button('Meine Bibliothek öffnen',()=>{dlg.close();libraryManager.openLibrary();},{class:'primary'}),
+            ],
+          }),
+          makeCmCard('zotero','Zotero','1-Klick-Verbindung mit lokalem Zotero (Better BibTeX), geführter Zotero-Web-Key-Freigabe oder direktem .bib/.ris-Import. Speichert Quellen auch direkt in deine Zotero-Ordner.','.bib,.ris',{
             testId:'zotero',
             disconnectKeys:['zotero_key','zotero_user'],
             tokenLink:{url:'https://www.zotero.org/settings/keys/new?name=4writing&library_access=1&notes_access=1&write_access=1&all_groups=write',label:'Zotero Web-Key mit 1 Klick freigeben (inkl. Ordner-Schreibrecht)'},
@@ -8324,17 +8810,50 @@ export function installShell(ctx){
           makeCmCard('citavi','Citavi','Importiere dein Citavi-Projekt per BibTeX- oder RIS-Export für 1-Klick-Zitate im Editor.','.bib,.ris')
         );
         bodyWrap.replaceChildren(
-          el('p',{class:'muted',style:'margin:0 0 10px;font-size:12px',text:'Alle hier verbundenen Zitierprogramme werden beim Rechtsklick → „Passendes Zitat finden“ automatisch gemeinsam mit deiner Projekt-.bib durchsucht.'}),
+          el('p',{class:'muted',style:'margin:0 0 10px;font-size:12px',text:'Deine integrierte Bibliothek und alle optional verbundenen externen Literaturverwaltungen werden beim Zitieren gemeinsam mit deiner Projekt-.bib durchsucht.'}),
           citGrid);
       }else if(connHubState.activeTab==='lit'){
         const apps=snapshot.apps||{};
+        const rc=researchConnectorsData||{openSource:[],cloud:[]};
+        const makeConnectorCard=(item)=>{
+          const msg=el('p',{class:'conn-test-msg',hidden:true});
+          const testBtn=button('Verbindung testen',async()=>{
+            msg.className='conn-test-msg ok';msg.textContent='Prüfe Dienst …';msg.hidden=false;
+            try{
+              const r=await post('/api/research/connectors/test',{provider:item.id},'connector-test');
+              msg.className='conn-test-msg '+(r.ok?'ok':'err');
+              msg.textContent=r.message+(r.latencyMs?` (${r.latencyMs} ms)`:'');
+            }catch(e){msg.className='conn-test-msg err';msg.textContent=e.message;}
+          });
+          const fields=[];
+          if(item.urlKey){
+            fields.push({key:item.urlKey,label:`${item.label} URL`,placeholder:item.defaultUrl||'http://127.0.0.1:8080',type:'url',value:item.url||'',required:true});
+          }
+          if(item.secretKey){
+            fields.push({key:item.secretKey,label:item.urlKey?`${item.label} Token / API-Key (optional)`:`${item.label} API-Key / E-Mail`,placeholder:item.secretPlaceholder||'API-Key oder Token',type:item.secretKey==='unpaywall_email'?'email':'password',required:!item.urlKey});
+          }
+          const card=makeCard({
+            title:item.label,
+            badgeText:item.configured?'Verbunden':'Optional',
+            badgeKind:item.configured?'on':'off',
+            desc:item.description||'',
+            connected:Boolean(item.configured),
+            disconnectKeys:[item.urlKey,item.secretKey].filter(Boolean),
+            extraActions:item.configured?[testBtn]:[],
+            apiFoldLabel:item.configured?`${item.label} bearbeiten`:`${item.label} einrichten`,
+            apiFields:fields,
+          });
+          card.append(msg);
+          return card;
+        };
+
         const litGrid=el('div',{class:'conn-grid'},
           makeCard({
             title:'OpenAlex + Crossref + 8 weitere freie Datenbanken',
             badgeText:'Kostenlos & dauerhaft aktiv',
             badgeKind:'on',
             featured:true,
-            desc:'OpenAlex, Crossref (inkl. IEEE Xplore, ScienceDirect, Springer Nature, Wiley, ACM, MDPI), Semantic Scholar, DBLP, Europe PMC, DOAJ, arXiv, HAL, DOAB eBooks & Open Library sind dauerhaft 100 % kostenlos aktiv — kein Konto und kein Verbinden nötig.',
+            desc:'OpenAlex (inkl. Cursor-Massenabruf bis 10.000+ Treffer), Crossref, Semantic Scholar, OpenCitations, Unpaywall, DBLP, Europe PMC, DOAJ, arXiv, HAL, DOAB & Open Library sind dauerhaft kostenlos aktiv.',
             connected:true,
             extraActions:[
               button('Literatursuche öffnen',()=>{dlg.close();openLiterature();},{class:'primary'}),
@@ -8360,7 +8879,7 @@ export function installShell(ctx){
             title:'Springer Nature (optional)',
             badgeText:apps.springer?.connected?'Verbunden':'Optional (API-Key)',
             badgeKind:apps.springer?.connected?'on':'off',
-            desc:'SpringerLink-, Nature- und eBook-Metadaten sind bereits kostenlos über Crossref & OpenAlex durchsuchbar. Optional kannst du hier deinen Springer Nature Meta-API-Key (dev.springernature.com) ergänzen.',
+            desc:'SpringerLink-, Nature- und eBook-Metadaten sind bereits kostenlos über Crossref & OpenAlex durchsuchbar. Optional kannst du hier deinen Springer Nature Meta-API-Key ergänzen.',
             connected:Boolean(apps.springer?.connected),
             disconnectKeys:['springer'],
             apiFoldLabel:'Springer Nature API-Key hinterlegen',
@@ -8370,16 +8889,44 @@ export function installShell(ctx){
             title:'IEEE Xplore Direkt-API (optional)',
             badgeText:apps.ieee?.connected?'Verbunden':'Optional (API-Key)',
             badgeKind:apps.ieee?.connected?'on':'off',
-            desc:'Alle IEEE-Xplore-Journals & Konferenzen sind bereits kostenlos mit voller Trefferzahl über Crossref (10.1109) & OpenAlex durchsuchbar. Optional kannst du hier zusätzlich einen direkten IEEE API-Key (developer.ieee.org) hinterlegen.',
+            desc:'Alle IEEE-Xplore-Journals & Konferenzen sind bereits kostenlos mit voller Trefferzahl über Crossref (10.1109) & OpenAlex durchsuchbar. Optional kannst du hier einen direkten IEEE API-Key hinterlegen.',
             connected:Boolean(apps.ieee?.connected),
             disconnectKeys:['ieee'],
             apiFoldLabel:'IEEE Xplore API-Key hinterlegen',
             apiFields:[{key:'ieee',label:'IEEE Xplore API-Key',placeholder:'API-Key von developer.ieee.org',type:'password',required:true}],
           })
         );
+
+        const osHeader=el('div',{class:'conn-section-head'},
+          el('div',{},
+            el('h3',{text:'Open-Source Research-Stack (Self-Hosted · 0 € API-Kosten)'}),
+            el('p',{class:'muted',text:'Optional lokal oder per Docker startbar: Docling (PDF-Tabellen/Formeln), GROBID (Referenzen & Snowballing), Crawl4AI (Web-zu-Markdown), SearXNG & Perplexica (Graue Literatur), Qdrant (Vektor-Suche). Ohne Einrichtung greift automatisch der eingebaute lokale Fallback.'})),
+          button('docker-compose.research.yml laden',async()=>{
+            try{
+              const r=await fetch('/api/research/docker-compose');
+              if(!r.ok)throw Error('Vorlage nicht verfügbar.');
+              const txt=await r.text();
+              const blob=new Blob([txt],{type:'text/yaml;charset=utf-8'});
+              const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='docker-compose.research.yml';a.click();
+              setTimeout(()=>URL.revokeObjectURL(a.href),1500);
+              hint('docker-compose.research.yml heruntergeladen.');
+            }catch(e){hint(e.message);}
+          },{class:'quiet'}));
+        const osGrid=el('div',{class:'conn-grid'},...(rc.openSource||[]).map(makeConnectorCard));
+
+        const cloudHeader=el('div',{class:'conn-section-head'},
+          el('div',{},
+            el('h3',{text:'Optionale Cloud- & Wissenschafts-APIs'}),
+            el('p',{class:'muted',text:'Optionale Schlüssel für Semantic Scholar (höhere Limits), CORE, Unpaywall, Firecrawl, Exa, Parallel AI und Tavily.'})));
+        const cloudGrid=el('div',{class:'conn-grid'},...(rc.cloud||[]).map(makeConnectorCard));
+
         bodyWrap.replaceChildren(
-          el('p',{class:'muted',style:'margin:0 0 10px;font-size:12px',text:'Freie Literaturdatenbanken (OpenAlex, Crossref, arXiv, Semantic Scholar, DBLP, Europe PMC, DOAJ, HAL, DOAB, Open Library) sind immer sofort aktiv. Optionale Verlags-Keys sind nur für erweiterte Institutionszugänge nötig.'}),
-          litGrid);
+          el('p',{class:'muted',style:'margin:0 0 10px;font-size:12px',text:'Freie Literaturdatenbanken sind immer sofort aktiv. Open-Source Self-Hosted-Dienste und optionale APIs erweitern PDF-Parsing, Zitations-Snowballing, Web-Crawling und graue Literatur.'}),
+          litGrid,
+          osHeader,
+          osGrid,
+          cloudHeader,
+          cloudGrid);
       }else if(connHubState.activeTab==='apps'){
         const apps=snapshot.apps||{};
         const ghCbDev=apps.github?.callbackUrl||`${window.location.origin}/auth/callback/github`;

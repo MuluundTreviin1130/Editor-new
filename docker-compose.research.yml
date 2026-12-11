@@ -1,0 +1,59 @@
+# 4writing — Optional Self-Hosted Open-Source Research Stack (0 EUR API Costs)
+# Start selected or all services locally:
+#   docker compose -f docker-compose.research.yml up -d
+# Then enter the corresponding local URLs in 4writing -> Verbindungen -> Literaturdatenbanken.
+# Every service is optional: if not running, 4writing automatically uses its built-in local fallbacks.
+
+services:
+  docling:
+    image: ghcr.io/docling-project/docling-serve:latest
+    container_name: 4writing-docling
+    ports:
+      - "127.0.0.1:5001:5001"
+    environment:
+      - DOCLING_SERVE_ENABLE_UI=0
+    restart: unless-stopped
+
+  grobid:
+    image: lfoppiano/grobid:0.8.1
+    container_name: 4writing-grobid
+    ports:
+      - "127.0.0.1:8070:8070"
+    restart: unless-stopped
+
+  crawl4ai:
+    image: unclecode/crawl4ai:latest
+    container_name: 4writing-crawl4ai
+    ports:
+      - "127.0.0.1:11235:11235"
+    restart: unless-stopped
+
+  searxng:
+    image: searxng/searxng:latest
+    container_name: 4writing-searxng
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment:
+      - SEARXNG_BASE_URL=http://127.0.0.1:8080/
+    restart: unless-stopped
+
+  perplexica:
+    image: itzcrazykns1337/perplexica:latest
+    container_name: 4writing-perplexica
+    ports:
+      - "127.0.0.1:3001:3000"
+    depends_on:
+      - searxng
+    restart: unless-stopped
+
+  qdrant:
+    image: qdrant/qdrant:latest
+    container_name: 4writing-qdrant
+    ports:
+      - "127.0.0.1:6333:6333"
+    volumes:
+      - qdrant_data:/qdrant/storage
+    restart: unless-stopped
+
+volumes:
+  qdrant_data:

@@ -1,7 +1,49 @@
 import os from 'node:os';
 import {createTemplateFixture} from './server/template_fixture.js';
 import {registerDocumentLayouts,applySelectedWordLayout} from './server/document_layouts.js';
-import {relatedPublications,explainSourceRelation,buildGroundedWritingAnswer} from './server/services.js';
+import {
+  relatedPublications,
+  explainSourceRelation,
+  buildGroundedWritingAnswer,
+  startLiteratureHarvest,
+  getLiteratureHarvestJob,
+  cancelLiteratureHarvestJob,
+  fetchSemanticScholarEnrichment,
+  fetchOpenCitations,
+} from './server/services.js';
+import {
+  getLibrarySnapshot,
+  createLibraryFolder,
+  renameLibraryFolder,
+  deleteLibraryFolder,
+  upsertLibraryItems,
+  updateLibraryItem,
+  deleteLibraryItems,
+  attachLibraryPdf,
+  createLibraryItemFromPdf,
+  getLibraryPdfFile,
+  exportLibraryData,
+  enrichLibraryItemsFromOpenAlex,
+  buildLibraryPdfZip,
+  syncLibraryToCloud,
+} from './server/library.js';
+import {
+  getResearchConnectorsStatus,
+  testResearchConnector,
+  extractPdfWithConnectors,
+  extractReferencesFromPdfBuffer,
+  searchGreyLiteratureAndWeb,
+  crawlUrlCleanMarkdown,
+  analyzeLibraryPdf,
+  askLibraryPdfs,
+  synthesizeReviewCorpus,
+  runConsensusEvidence,
+  runElicitExtraction,
+  derivePrismaCriteriaFromManuscript,
+  rankPrismaActiveLearning,
+  screenPrismaWithAi,
+  generateJenniGroundedDraft,
+} from './server/research_ai.js';
 import { registerResearchGraphics } from './server/research_graphics.js';
 import { registerWorkspace } from './server/project_workspace.js';
 import { getDownloadsCatalog, buildDownloadPackageZip } from './server/downloads.js';
@@ -55,6 +97,9 @@ import {
   listProjectFigures,
   resolveFigureFile,
   saveUploadedFigure,
+  saveStudioFigure,
+  getStudioFigureConfig,
+  renameProjectFigure,
   removeUploadedFigure,
   readReviewData,
   writeReviewData,
@@ -340,6 +385,9 @@ const WRITING_FILES = {
   'references.mjs': path.join(ROOT, 'manuscript_references.mjs'),
   'layout_import.mjs': path.join(ROOT,'manuscript_layout_import.mjs'),
   'graphics.mjs': path.join(ROOT,'manuscript_graphics.mjs'),
+  'bibliometrics_studio.mjs': path.join(ROOT,'manuscript_bibliometrics_studio.mjs'),
+  'library.mjs': path.join(ROOT,'manuscript_library.mjs'),
+  'figures_manager.mjs': path.join(ROOT,'manuscript_figures_manager.mjs'),
   'review_data.mjs': path.join(ROOT,'manuscript_review_data.mjs'),
   'planning.mjs': path.join(ROOT,'manuscript_planning.mjs'),
   'meaning.mjs': path.join(ROOT,'manuscript_meaning.mjs'),
@@ -515,7 +563,7 @@ function getUiAssetVersion() {
     'manuscript_shell.css',
     'manuscript_shell.mjs',
     'manuscript_reading_list.mjs',
-    'manuscript_planning.mjs','manuscript_meaning.mjs','manuscript_graphics.mjs','manuscript_review_data.mjs','manuscript_layout_import.mjs','manuscript_shell_dialogs.mjs',
+    'manuscript_planning.mjs','manuscript_meaning.mjs','manuscript_graphics.mjs','manuscript_bibliometrics_studio.mjs','manuscript_library.mjs','manuscript_figures_manager.mjs','manuscript_review_data.mjs','manuscript_layout_import.mjs','manuscript_shell_dialogs.mjs',
     'manuscript_references.mjs',
     'manuscript_shared.mjs',
     'manuscript_workspace.mjs',
@@ -1069,7 +1117,7 @@ app.get('/project/image', requireAuthIfEnabled, (req, res) => {
 app.post('/project/figure', requireAuthIfEnabled, (req, res) => {
   try {
     const sourcePath = getProjectForRequest(req);
-    res.json(saveUploadedFigure(sourcePath, req.body?.data));
+    res.json(saveUploadedFigure(sourcePath, req.body?.data, req.body?.filename || ''));
   } catch (error) {
     res.status(400).json({ message: error.message });
   }
@@ -4107,6 +4155,399 @@ app.get('/api/downloads/package/:platform', async (req, res) => {
     res.send(buffer);
   } catch (error) {
     res.status(400).json({ ok: false, message: error.message || 'Installationspaket konnte nicht erstellt werden.' });
+  }
+});
+
+// ---------------- Project Figures Studio & Folder Management ----------------
+app.post('/api/project/figures/save-studio', requireAuthIfEnabled, (req, res) => {
+  try {
+    const sourcePath = getProjectForRequest(req);
+    res.json(saveStudioFigure(sourcePath, req.body || {}));
+  } catch (error) {
+    res.status(400).json({ ok: false, message: error.message });
+  }
+});
+
+app.get('/api/project/figures/studio-config', requireAuthIfEnabled, (req, res) => {
+  try {
+    const sourcePath = getProjectForRequest(req);
+    res.json(getStudioFigureConfig(sourcePath, String(req.query?.name || '')));
+  } catch (error) {
+    res.status(404).json({ ok: false, message: error.message });
+  }
+});
+
+app.post('/api/project/figures/rename', requireAuthIfEnabled, (req, res) => {
+  try {
+    const sourcePath = getProjectForRequest(req);
+    res.json(renameProjectFigure(sourcePath, req.body?.oldName, req.body?.newName, {
+      updateManuscript: req.body?.updateManuscript !== false,
+    }));
+  } catch (error) {
+    res.status(400).json({ ok: false, message: error.message });
+  }
+});
+
+// ---------------- Local Literature Manager ("Meine Bibliothek") ----------------
+app.get('/api/library', requireAuthIfEnabled, (req, res) => {
+  try {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(getLibrarySnapshot({
+      folderId: String(req.query?.folderId || ''),
+      projectKey: String(req.query?.projectKey || ''),
+      tag: String(req.query?.tag || ''),
+      readStatus: String(req.query?.readStatus || ''),
+      query: String(req.query?.query || ''),
+      onlyWithPdf: req.query?.onlyWithPdf === '1' || req.query?.onlyWithPdf === 'true',
+    }));
+  } catch (error) {
+    res.status(500).json({ ok: false, message: error.message });
+  }
+});
+
+app.post('/api/library/folders', requireAuthIfEnabled, (req, res) => {
+  try {
+    res.json(createLibraryFolder(req.body || {}));
+  } catch (error) {
+    res.status(400).json({ ok: false, message: error.message });
+  }
+});
+
+app.post('/api/library/folders/:id/rename', requireAuthIfEnabled, (req, res) => {
+  try {
+    res.json(renameLibraryFolder(req.params.id, req.body?.name));
+  } catch (error) {
+    res.status(400).json({ ok: false, message: error.message });
+  }
+});
+
+app.post('/api/library/folders/:id/delete', requireAuthIfEnabled, (req, res) => {
+  try {
+    res.json(deleteLibraryFolder(req.params.id));
+  } catch (error) {
+    res.status(400).json({ ok: false, message: error.message });
+  }
+});
+
+app.post('/api/library/items', requireAuthIfEnabled, (req, res) => {
+  try {
+    const sourcePath = getProjectForRequest(req);
+    const items = Array.isArray(req.body?.items) ? req.body.items : req.body?.item ? [req.body.item] : [];
+    res.json(upsertLibraryItems(items, {
+      folderId: String(req.body?.folderId || ''),
+      projectKey: String(req.body?.projectKey || (sourcePath ? projectKey(sourcePath) : '')),
+      tags: Array.isArray(req.body?.tags) ? req.body.tags : [],
+    }));
+  } catch (error) {
+    res.status(400).json({ ok: false, message: error.message });
+  }
+});
+
+app.post('/api/library/items/delete', requireAuthIfEnabled, (req, res) => {
+  try {
+    res.json(deleteLibraryItems(req.body?.ids || []));
+  } catch (error) {
+    res.status(400).json({ ok: false, message: error.message });
+  }
+});
+
+app.post('/api/library/items/:id', requireAuthIfEnabled, (req, res) => {
+  try {
+    res.json(updateLibraryItem(req.params.id, req.body || {}));
+  } catch (error) {
+    res.status(400).json({ ok: false, message: error.message });
+  }
+});
+
+app.get('/api/library/items/:id/pdf', requireAuthIfEnabled, (req, res) => {
+  try {
+    const info = getLibraryPdfFile(req.params.id);
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `inline; filename="${info.filename}"`);
+    res.sendFile(info.filePath);
+  } catch (error) {
+    res.status(404).json({ ok: false, message: error.message });
+  }
+});
+
+app.post('/api/library/items/:id/pdf', requireAuthIfEnabled, async (req, res) => {
+  try {
+    res.json(await attachLibraryPdf(req.params.id, {
+      filename: String(req.body?.filename || 'paper.pdf'),
+      base64: String(req.body?.base64 || ''),
+      extractorFn: extractPdfWithConnectors,
+    }));
+  } catch (error) {
+    res.status(400).json({ ok: false, message: error.message });
+  }
+});
+
+app.post('/api/library/upload-pdf', requireAuthIfEnabled, async (req, res) => {
+  try {
+    const sourcePath = getProjectForRequest(req);
+    res.json(await createLibraryItemFromPdf({
+      filename: String(req.body?.filename || 'paper.pdf'),
+      base64: String(req.body?.base64 || ''),
+      folderId: String(req.body?.folderId || ''),
+      projectKey: String(req.body?.projectKey || (sourcePath ? projectKey(sourcePath) : '')),
+      extractorFn: extractPdfWithConnectors,
+    }));
+  } catch (error) {
+    res.status(400).json({ ok: false, message: error.message });
+  }
+});
+
+app.post('/api/library/items/:id/extract-references', requireAuthIfEnabled, async (req, res) => {
+  try {
+    const info = getLibraryPdfFile(req.params.id);
+    const buf = fs.readFileSync(info.filePath);
+    res.json(await extractReferencesFromPdfBuffer(buf));
+  } catch (error) {
+    res.status(400).json({ ok: false, message: error.message });
+  }
+});
+
+app.post('/api/library/export', requireAuthIfEnabled, (req, res) => {
+  try {
+    res.json(exportLibraryData({
+      ids: req.body?.ids || [],
+      folderId: String(req.body?.folderId || ''),
+      projectKey: String(req.body?.projectKey || ''),
+      format: String(req.body?.format || 'bibtex'),
+      itemsOverride: Array.isArray(req.body?.items) ? req.body.items : null,
+    }));
+  } catch (error) {
+    res.status(400).json({ ok: false, message: error.message });
+  }
+});
+
+app.post('/api/library/export-pdf-zip', requireAuthIfEnabled, async (req, res) => {
+  try {
+    const result = await buildLibraryPdfZip({
+      ids: req.body?.ids || [],
+      folderId: String(req.body?.folderId || ''),
+      projectKey: String(req.body?.projectKey || ''),
+      itemsOverride: Array.isArray(req.body?.items) ? req.body.items : null,
+      fetchMissingOa: req.body?.fetchMissingOa !== false,
+      maxOaFetch: Math.min(80, Math.max(1, Number(req.body?.maxOaFetch || 30))),
+    });
+    res.setHeader('Content-Type', 'application/zip');
+    res.setHeader('Content-Disposition', `attachment; filename="${result.filename}"`);
+    res.setHeader('Content-Length', String(result.buffer.length));
+    res.setHeader('Cache-Control', 'no-store');
+    res.send(result.buffer);
+  } catch (error) {
+    res.status(400).json({ ok: false, message: error.message });
+  }
+});
+
+app.post('/api/library/enrich', requireAuthIfEnabled, async (req, res) => {
+  try {
+    res.json(await enrichLibraryItemsFromOpenAlex(req.body?.ids || []));
+  } catch (error) {
+    res.status(500).json({ ok: false, message: error.message });
+  }
+});
+
+app.post('/api/library/sync-cloud', requireAuthIfEnabled, async (req, res) => {
+  try {
+    res.json(await syncLibraryToCloud(req.body?.provider, { folder: req.body?.folder || '4writing-Bibliothek' }));
+  } catch (error) {
+    res.status(400).json({ ok: false, message: error.message });
+  }
+});
+
+// ---------------- High-Volume Cursor-Paginated Literature Harvest (up to 10,000+) ----------------
+app.post('/api/literature/harvest/start', requireAuthIfEnabled, (req, res) => {
+  try {
+    res.json(startLiteratureHarvest(req.body || {}));
+  } catch (error) {
+    res.status(400).json({ ok: false, message: error.message });
+  }
+});
+
+app.get('/api/literature/harvest/:jobId', requireAuthIfEnabled, (req, res) => {
+  try {
+    const includeHits = req.query?.includeHits === '1' || req.query?.includeHits === 'true';
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(getLiteratureHarvestJob(req.params.jobId, { includeHits }));
+  } catch (error) {
+    res.status(404).json({ ok: false, message: error.message });
+  }
+});
+
+app.post('/api/literature/harvest/:jobId/cancel', requireAuthIfEnabled, (req, res) => {
+  res.json(cancelLiteratureHarvestJob(req.params.jobId));
+});
+
+// ---------------- AI Research Suite, Review Synthesis, Active-Learning PRISMA & Open-Source Connectors ----------------
+app.get('/api/research/connectors', requireAuthIfEnabled, async (_req, res) => {
+  try {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(await getResearchConnectorsStatus());
+  } catch (error) {
+    res.status(500).json({ ok: false, message: error.message });
+  }
+});
+
+app.post('/api/research/connectors/test', requireAuthIfEnabled, async (req, res) => {
+  try {
+    res.json(await testResearchConnector(req.body?.provider));
+  } catch (error) {
+    res.status(400).json({ ok: false, message: error.message });
+  }
+});
+
+app.get('/api/research/docker-compose', requireAuthIfEnabled, (_req, res) => {
+  const file = path.join(ROOT, 'docker-compose.research.yml');
+  if (!fs.existsSync(file)) return res.status(404).json({ ok: false, message: 'docker-compose.research.yml nicht gefunden.' });
+  res.setHeader('Content-Type', 'application/x-yaml; charset=utf-8');
+  res.setHeader('Content-Disposition', 'attachment; filename="docker-compose.research.yml"');
+  res.sendFile(file);
+});
+
+app.get('/api/research/semantic-scholar', requireAuthIfEnabled, async (req, res) => {
+  res.json(await fetchSemanticScholarEnrichment(String(req.query?.doi || req.query?.id || '')));
+});
+
+app.get('/api/research/opencitations', requireAuthIfEnabled, async (req, res) => {
+  res.json(await fetchOpenCitations(String(req.query?.doi || '')));
+});
+
+app.post('/api/research/grey-search', requireAuthIfEnabled, async (req, res) => {
+  try {
+    res.json(await searchGreyLiteratureAndWeb(req.body || {}));
+  } catch (error) {
+    res.status(400).json({ ok: false, message: error.message });
+  }
+});
+
+app.post('/api/research/crawl', requireAuthIfEnabled, async (req, res) => {
+  try {
+    res.json(await crawlUrlCleanMarkdown(req.body?.url));
+  } catch (error) {
+    res.status(400).json({ ok: false, message: error.message });
+  }
+});
+
+app.post('/api/research/analyze-pdf', requireAuthIfEnabled, async (req, res) => {
+  try {
+    const sourcePath = getProjectForRequest(req);
+    const manuscriptText = typeof req.body?.manuscriptText === 'string' && req.body.manuscriptText.trim()
+      ? req.body.manuscriptText
+      : (sourcePath ? readSourceText(sourcePath) : '');
+    res.json(await analyzeLibraryPdf({
+      itemId: String(req.body?.itemId || ''),
+      manuscriptText,
+      model: String(req.body?.model || ''),
+    }));
+  } catch (error) {
+    res.status(400).json({ ok: false, message: error.message });
+  }
+});
+
+app.post('/api/research/ask-pdfs', requireAuthIfEnabled, async (req, res) => {
+  try {
+    const sourcePath = getProjectForRequest(req);
+    const manuscriptText = typeof req.body?.manuscriptText === 'string' && req.body.manuscriptText.trim()
+      ? req.body.manuscriptText
+      : (sourcePath ? readSourceText(sourcePath) : '');
+    res.json(await askLibraryPdfs({
+      itemIds: req.body?.itemIds || [],
+      question: String(req.body?.question || ''),
+      manuscriptText,
+      model: String(req.body?.model || ''),
+    }));
+  } catch (error) {
+    res.status(400).json({ ok: false, message: error.message });
+  }
+});
+
+app.post('/api/research/review-synthesis', requireAuthIfEnabled, async (req, res) => {
+  try {
+    res.json(await synthesizeReviewCorpus({
+      items: Array.isArray(req.body?.items) ? req.body.items : [],
+      researchFocus: String(req.body?.researchFocus || ''),
+      model: String(req.body?.model || ''),
+    }));
+  } catch (error) {
+    res.status(400).json({ ok: false, message: error.message });
+  }
+});
+
+app.post('/api/research/consensus', requireAuthIfEnabled, async (req, res) => {
+  try {
+    res.json(await runConsensusEvidence({
+      question: String(req.body?.question || ''),
+      items: Array.isArray(req.body?.items) ? req.body.items : [],
+      model: String(req.body?.model || ''),
+    }));
+  } catch (error) {
+    res.status(400).json({ ok: false, message: error.message });
+  }
+});
+
+app.post('/api/research/elicit', requireAuthIfEnabled, async (req, res) => {
+  try {
+    res.json(await runElicitExtraction({
+      items: Array.isArray(req.body?.items) ? req.body.items : [],
+      columns: Array.isArray(req.body?.columns) ? req.body.columns : undefined,
+      persistToLibrary: req.body?.persistToLibrary !== false,
+      model: String(req.body?.model || ''),
+    }));
+  } catch (error) {
+    res.status(400).json({ ok: false, message: error.message });
+  }
+});
+
+app.post('/api/research/prisma/criteria', requireAuthIfEnabled, async (req, res) => {
+  try {
+    const sourcePath = getProjectForRequest(req);
+    const manuscriptText = typeof req.body?.manuscriptText === 'string' && req.body.manuscriptText.trim()
+      ? req.body.manuscriptText
+      : (sourcePath ? readSourceText(sourcePath) : '');
+    res.json(await derivePrismaCriteriaFromManuscript({
+      manuscriptText,
+      model: String(req.body?.model || ''),
+    }));
+  } catch (error) {
+    res.status(400).json({ ok: false, message: error.message });
+  }
+});
+
+app.post('/api/research/prisma/active-rank', requireAuthIfEnabled, (req, res) => {
+  try {
+    res.json(rankPrismaActiveLearning(req.body || {}));
+  } catch (error) {
+    res.status(400).json({ ok: false, message: error.message });
+  }
+});
+
+app.post('/api/research/prisma/screen', requireAuthIfEnabled, async (req, res) => {
+  try {
+    res.json(await screenPrismaWithAi({
+      items: Array.isArray(req.body?.items) ? req.body.items : [],
+      researchQuestion: String(req.body?.researchQuestion || ''),
+      inclusionCriteria: Array.isArray(req.body?.inclusionCriteria) ? req.body.inclusionCriteria : [],
+      exclusionCriteria: Array.isArray(req.body?.exclusionCriteria) ? req.body.exclusionCriteria : [],
+      model: String(req.body?.model || ''),
+    }));
+  } catch (error) {
+    res.status(400).json({ ok: false, message: error.message });
+  }
+});
+
+app.post('/api/research/jenni-draft', requireAuthIfEnabled, async (req, res) => {
+  try {
+    const sourcePath = getProjectForRequest(req);
+    res.json(await generateJenniGroundedDraft({
+      prompt: String(req.body?.prompt || ''),
+      manuscriptExcerpt: String(req.body?.manuscriptExcerpt || ''),
+      projectKey: String(req.body?.projectKey || (sourcePath ? projectKey(sourcePath) : '')),
+      model: String(req.body?.model || ''),
+    }));
+  } catch (error) {
+    res.status(400).json({ ok: false, message: error.message });
   }
 });
 

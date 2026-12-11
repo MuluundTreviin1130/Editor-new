@@ -5624,3 +5624,584 @@ button.is-saved{background:#e6f4ee !important;border-color:#2f855a !important;co
 .review-step-num{display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;border-radius:999px;background:var(--accent);color:#fff;font-size:11px;font-weight:700}
 .review-step-arrow{color:var(--muted);font-size:12px}
 
+/* =========================================================================
+   INTEGRATED LITERATURE MANAGER, PROJECT FIGURES FOLDER, 12-CHART MULTI-PANEL
+   BIBLIOMETRICS STUDIO & 4-TAB LITERATURE WORKSPACE (4writing Editorial System)
+   ========================================================================= */
+
+#literature-dialog{
+  width:min(1260px,96vw);
+  max-height:92vh;
+}
+.lit-bulk-bar{
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  justify-content:space-between;
+  gap:8px 12px;
+  padding:8px 10px;
+  margin:6px 0 8px;
+  border:1px solid var(--line);
+  border-radius:8px;
+  background:var(--panel);
+}
+.lit-bulk-group{
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  gap:6px;
+}
+.lit-bulk-lbl{
+  font-size:11.5px;
+  font-weight:600;
+  color:var(--muted);
+}
+.lit-harvest-status{
+  font-size:11.5px;
+  color:var(--accent);
+  font-weight:600;
+  font-variant-numeric:tabular-nums;
+}
+.lit-retracted-note{
+  display:inline-flex;
+  align-items:center;
+  padding:1px 6px;
+  border-radius:4px;
+  background:#fef2f2;
+  color:#b42318;
+  border:1px solid #f7c7c4;
+  font-size:11px;
+  font-weight:600;
+  margin-left:6px;
+}
+.lit-tab-toolbar{
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  gap:8px;
+  margin-bottom:10px;
+}
+.lit-studio-host{
+  min-height:480px;
+}
+.lit-ai-status{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:10px;
+  padding:8px 12px;
+  border:1px solid var(--line);
+  border-radius:8px;
+  background:var(--panel);
+  font-size:12px;
+  color:var(--muted);
+  margin-bottom:10px;
+}
+.lit-ev-panel,.lit-prisma-panel{
+  display:flex;
+  flex-direction:column;
+  gap:12px;
+}
+.lit-ev-card{
+  border:1px solid var(--line);
+  border-radius:9px;
+  background:var(--paper);
+  padding:12px 14px;
+  display:flex;
+  flex-direction:column;
+  gap:8px;
+}
+.lit-ev-card h3{
+  margin:0;
+  font-size:13.5px;
+  font-weight:600;
+  color:var(--ink);
+}
+.lit-ev-card .tools input[type="text"],
+.lit-ev-card .tools input[type="search"]{
+  flex:1;
+  min-width:260px;
+}
+.lit-consensus-meter{
+  display:flex;
+  height:12px;
+  border-radius:6px;
+  overflow:hidden;
+  background:var(--panel);
+  border:1px solid var(--line);
+}
+.lit-cm-seg.is-sup{background:#16665b}
+.lit-cm-seg.is-mix{background:#d97706}
+.lit-cm-seg.is-con{background:#be123c}
+.lit-cm-legend{
+  display:flex;
+  flex-wrap:wrap;
+  gap:12px;
+  font-size:12px;
+  font-variant-numeric:tabular-nums;
+  margin:6px 0;
+}
+.lit-ev-summary{
+  margin:4px 0;
+  font-size:12.5px;
+  line-height:1.5;
+  color:var(--ink);
+}
+.lit-ev-rows{
+  display:flex;
+  flex-direction:column;
+  gap:6px;
+  max-height:240px;
+  overflow-y:auto;
+}
+.lit-ev-row{
+  border:1px solid var(--line);
+  border-radius:7px;
+  padding:7px 10px;
+  background:var(--panel);
+  font-size:12px;
+}
+.lit-ev-row p{margin:3px 0 0;font-size:11.5px;line-height:1.4}
+.lit-ev-sub ul{margin:4px 0 0;padding-left:18px;font-size:12px;line-height:1.45}
+
+.lit-prisma-criteria{
+  border:1px solid var(--line);
+  border-radius:9px;
+  padding:12px;
+  background:var(--panel);
+  display:flex;
+  flex-direction:column;
+  gap:10px;
+}
+.lit-prisma-grid{
+  display:grid;
+  grid-template-columns:1fr 1fr 1fr;
+  gap:10px;
+}
+.lit-prisma-grid label{
+  display:flex;
+  flex-direction:column;
+  gap:4px;
+  font-size:11.5px;
+  font-weight:600;
+  color:var(--muted);
+}
+.lit-prisma-grid input,.lit-prisma-grid textarea{
+  width:100%;
+  font-weight:400;
+}
+.lit-prisma-summary{
+  padding:7px 11px;
+  border:1px solid var(--line);
+  border-radius:7px;
+  background:var(--paper);
+  font-size:12px;
+  font-weight:600;
+  font-variant-numeric:tabular-nums;
+  color:var(--accent);
+}
+.lit-prisma-list{
+  display:flex;
+  flex-direction:column;
+  gap:8px;
+  max-height:420px;
+  overflow-y:auto;
+}
+.lit-prisma-row{
+  display:flex;
+  align-items:flex-start;
+  justify-content:space-between;
+  gap:12px;
+  border:1px solid var(--line);
+  border-radius:8px;
+  padding:9px 11px;
+  background:var(--paper);
+}
+.lit-prisma-row.is-include{border-color:#16665b;background:#f2faf7}
+.lit-prisma-row.is-exclude{border-color:#e5b4b4;background:#fdf6f6;opacity:.82}
+.lit-prisma-row.is-maybe{border-color:#d97706;background:#fffbf0}
+.lit-prisma-info{min-width:0;flex:1;font-size:12.5px}
+.lit-prisma-abs{margin:4px 0 0;font-size:11.5px;color:var(--muted);line-height:1.4}
+.lit-prisma-acts{display:flex;flex-direction:column;gap:4px;flex:none}
+.lit-prisma-acts button{font-size:11.5px;padding:4px 8px;white-space:nowrap}
+
+/* Connections Hub: Open-Source & Cloud Section Headers */
+.conn-section-head{
+  display:flex;
+  align-items:flex-start;
+  justify-content:space-between;
+  gap:12px;
+  margin:18px 0 10px;
+  padding-top:14px;
+  border-top:1px solid var(--line);
+}
+.conn-section-head h3{margin:0 0 3px;font-size:13.5px;color:var(--ink)}
+.conn-section-head p{margin:0;font-size:11.5px;line-height:1.45}
+
+/* ---- Project Figures Folder Dialog (.pfm-*) ---- */
+dialog.pfm-dialog{
+  width:min(1040px,94vw);
+  max-height:88vh;
+  padding:16px 18px;
+  border:1px solid var(--line);
+  border-radius:12px;
+  background:var(--paper);
+  color:var(--ink);
+  display:flex;
+  flex-direction:column;
+  gap:10px;
+}
+.pfm-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+.pfm-head h2{margin:0;font-size:16px}
+.pfm-sub{margin:3px 0 0;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+.pfm-toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--panel)}
+.pfm-toolbar input[type="search"]{flex:1;min-width:200px}
+.pfm-grid{
+  display:grid;
+  grid-template-columns:repeat(auto-fill,minmax(250px,1fr));
+  gap:12px;
+  overflow-y:auto;
+  max-height:60vh;
+  padding:2px;
+}
+.pfm-card{
+  border:1px solid var(--line);
+  border-radius:9px;
+  background:var(--paper);
+  display:flex;
+  flex-direction:column;
+  overflow:hidden;
+}
+.pfm-thumb-box{
+  position:relative;
+  height:146px;
+  background:var(--panel);
+  border-bottom:1px solid var(--line);
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  padding:8px;
+}
+.pfm-thumb-box img{max-width:100%;max-height:100%;object-fit:contain}
+.pfm-studio-tag{
+  position:absolute;
+  top:6px;
+  right:6px;
+  padding:1px 6px;
+  border-radius:4px;
+  background:var(--accent-soft);
+  color:var(--accent);
+  font-size:10.5px;
+  font-weight:600;
+  border:1px solid color-mix(in srgb,var(--accent) 30%,transparent);
+}
+.pfm-body{padding:10px;display:flex;flex-direction:column;gap:5px;flex:1}
+.pfm-name{font-size:12.5px;font-weight:600;color:var(--ink);word-break:break-word}
+.pfm-meta{font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}
+.pfm-status{font-size:11.5px;font-weight:600}
+.pfm-status.is-used{color:#16665b}
+.pfm-status.is-unused{color:var(--muted)}
+.pfm-caption{margin:0;font-size:11.5px;color:var(--muted);line-height:1.35}
+.pfm-actions{display:flex;flex-wrap:wrap;gap:5px;margin-top:auto;padding-top:6px}
+.pfm-actions button{font-size:11px;padding:4px 7px}
+.pfm-rename-row{display:flex;gap:4px;align-items:center}
+.pfm-rename-row input{flex:1;min-width:0;font-size:11.5px}
+
+/* ---- 12-Chart Multi-Panel Bibliometrics & Graphics Studio (.bib-studio-*) ---- */
+.bib-studio-root{
+  display:flex;
+  flex-direction:column;
+  gap:10px;
+}
+.bib-studio-topbar{
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  gap:6px 8px;
+  padding:8px 10px;
+  border:1px solid var(--line);
+  border-radius:8px;
+  background:var(--panel);
+}
+.bib-studio-body{
+  display:grid;
+  grid-template-columns:minmax(0,1fr) 310px;
+  gap:12px;
+  align-items:start;
+}
+.bib-studio-stage-col{
+  display:flex;
+  flex-direction:column;
+  gap:8px;
+  min-width:0;
+}
+.bib-studio-slots-strip{
+  display:flex;
+  flex-wrap:wrap;
+  gap:6px;
+}
+.bib-slot-chip{
+  display:inline-flex;
+  align-items:center;
+  gap:6px;
+  padding:5px 9px;
+  border:1px solid var(--line);
+  border-radius:6px;
+  background:var(--paper);
+  font-size:11.5px;
+  cursor:grab;
+  user-select:none;
+}
+.bib-slot-chip.is-selected{
+  border-color:var(--accent);
+  background:var(--accent-soft);
+  color:var(--accent);
+  font-weight:600;
+}
+.bib-slot-chip.is-dragover{
+  outline:2px dashed var(--accent);
+  outline-offset:1px;
+}
+.bib-slot-grip{color:var(--muted);font-weight:700}
+.bib-studio-canvas-wrap{
+  border:1px solid var(--line);
+  border-radius:9px;
+  background:#fff;
+  padding:10px;
+  overflow:auto;
+  min-height:380px;
+}
+.bib-studio-canvas-wrap svg{
+  width:100%;
+  height:auto;
+  display:block;
+}
+.bib-studio-editor-col{
+  border:1px solid var(--line);
+  border-radius:9px;
+  background:var(--panel);
+  padding:10px 12px;
+  display:flex;
+  flex-direction:column;
+  gap:8px;
+  max-height:66vh;
+  overflow-y:auto;
+}
+.bib-ed-section{
+  display:flex;
+  flex-direction:column;
+  gap:6px;
+  padding-bottom:8px;
+  border-bottom:1px solid var(--line);
+}
+.bib-ed-section:last-child{border-bottom:none;padding-bottom:0}
+.bib-ed-section h4{margin:0;font-size:12px;font-weight:700;color:var(--ink)}
+.bib-ed-label{
+  display:flex;
+  flex-direction:column;
+  gap:3px;
+  font-size:11.5px;
+  color:var(--muted);
+}
+.bib-ed-label input,.bib-ed-label select,.bib-ed-label textarea{
+  width:100%;
+  font-size:12px;
+}
+.bib-ed-row{display:flex;gap:6px;align-items:center}
+.bib-ed-check{
+  display:inline-flex;
+  align-items:center;
+  gap:6px;
+  font-size:11.5px;
+  color:var(--ink);
+  cursor:pointer;
+}
+
+/* ---- Integrated Literature Manager "Meine Bibliothek" (.lib-*) ---- */
+dialog.lib-dialog{
+  width:min(1320px,96vw);
+  height:min(88vh,860px);
+  max-height:92vh;
+  padding:14px 16px;
+  border:1px solid var(--line);
+  border-radius:12px;
+  background:var(--paper);
+  color:var(--ink);
+  display:flex;
+  flex-direction:column;
+  gap:10px;
+}
+dialog.lib-modal-dialog{
+  width:min(1080px,94vw);
+  max-height:88vh;
+  padding:16px 18px;
+  border:1px solid var(--line);
+  border-radius:12px;
+  background:var(--paper);
+  color:var(--ink);
+  display:flex;
+  flex-direction:column;
+  gap:10px;
+}
+.lib-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.lib-head h2{margin:0;font-size:16px}
+.lib-head-actions{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.lib-shell{
+  display:grid;
+  grid-template-columns:230px minmax(0,1fr) 360px;
+  gap:12px;
+  flex:1;
+  min-height:0;
+}
+.lib-sidebar,.lib-list-col,.lib-inspector{
+  border:1px solid var(--line);
+  border-radius:9px;
+  background:var(--paper);
+  display:flex;
+  flex-direction:column;
+  min-height:0;
+  overflow:hidden;
+}
+.lib-sidebar{background:var(--panel);padding:10px;gap:8px;overflow-y:auto}
+.lib-folder-list{display:flex;flex-direction:column;gap:3px}
+.lib-folder-btn{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  width:100%;
+  text-align:left;
+  padding:6px 8px;
+  border:1px solid transparent;
+  border-radius:6px;
+  background:transparent;
+  color:var(--ink);
+  font-size:12px;
+  cursor:pointer;
+}
+.lib-folder-btn:hover{background:var(--paper)}
+.lib-folder-btn.is-active{
+  background:var(--accent-soft);
+  border-color:color-mix(in srgb,var(--accent) 35%,transparent);
+  color:var(--accent);
+  font-weight:600;
+}
+.lib-storage-card{
+  margin-top:auto;
+  padding:9px;
+  border:1px solid var(--line);
+  border-radius:8px;
+  background:var(--paper);
+  font-size:11.5px;
+  display:flex;
+  flex-direction:column;
+  gap:5px;
+}
+.lib-storage-card strong{font-size:12px;color:var(--ink)}
+.lib-list-toolbar{
+  padding:8px 10px;
+  border-bottom:1px solid var(--line);
+  background:var(--panel);
+  display:flex;
+  flex-wrap:wrap;
+  gap:6px;
+  align-items:center;
+}
+.lib-list-toolbar input[type="search"]{flex:1;min-width:160px}
+.lib-items-scroll{
+  flex:1;
+  overflow-y:auto;
+  padding:6px;
+  display:flex;
+  flex-direction:column;
+  gap:4px;
+}
+.lib-item-row{
+  display:flex;
+  align-items:flex-start;
+  gap:8px;
+  padding:8px 9px;
+  border:1px solid var(--line);
+  border-radius:7px;
+  background:var(--paper);
+  cursor:pointer;
+}
+.lib-item-row:hover{border-color:color-mix(in srgb,var(--accent) 45%,var(--line))}
+.lib-item-row.is-selected{border-color:var(--accent);background:var(--accent-soft)}
+.lib-item-main{min-width:0;flex:1}
+.lib-item-title{font-size:12.5px;font-weight:600;color:var(--ink);line-height:1.35}
+.lib-item-meta{font-size:11px;color:var(--muted);margin-top:2px;font-variant-numeric:tabular-nums}
+.lib-inspector{background:var(--panel)}
+.lib-insp-tabs{
+  display:flex;
+  border-bottom:1px solid var(--line);
+  background:var(--paper);
+  padding:6px 8px 0;
+  gap:4px;
+}
+.lib-insp-tabs button{
+  padding:6px 9px;
+  font-size:11.5px;
+  border:1px solid transparent;
+  border-bottom:none;
+  border-radius:6px 6px 0 0;
+  background:transparent;
+  color:var(--muted);
+}
+.lib-insp-tabs button[aria-selected="true"]{
+  background:var(--panel);
+  border-color:var(--line);
+  color:var(--accent);
+  font-weight:600;
+}
+.lib-insp-body{
+  flex:1;
+  overflow-y:auto;
+  padding:10px 12px;
+  display:flex;
+  flex-direction:column;
+  gap:9px;
+  font-size:12px;
+}
+.lib-ai-banner{
+  padding:8px 10px;
+  border:1px solid var(--line);
+  border-radius:7px;
+  background:var(--panel);
+  font-size:12px;
+  color:var(--ink);
+}
+.lib-synth-out{
+  display:flex;
+  flex-direction:column;
+  gap:10px;
+  overflow-y:auto;
+  max-height:62vh;
+}
+.lib-synth-card{
+  border:1px solid var(--line);
+  border-radius:8px;
+  background:var(--paper);
+  padding:10px 12px;
+}
+.lib-synth-card h4{margin:0 0 6px;font-size:13px;color:var(--ink)}
+.lib-review-table{
+  width:100%;
+  border-collapse:collapse;
+  font-size:11.5px;
+  background:#fff;
+}
+.lib-review-table th,.lib-review-table td{
+  border:1px solid var(--line);
+  padding:6px 8px;
+  text-align:left;
+  vertical-align:top;
+}
+.lib-review-table th{background:var(--panel);font-weight:600}
+
+@media (max-width: 1020px){
+  .lib-shell{grid-template-columns:1fr;overflow-y:auto}
+  .bib-studio-body{grid-template-columns:1fr}
+  .lit-prisma-grid{grid-template-columns:1fr}
+}
+
+

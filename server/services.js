@@ -86,6 +86,24 @@ const KEY_MAP = {
   zenodo_sandbox: 'ZENODO_SANDBOX',
   zenodo_client_id: 'ZENODO_CLIENT_ID',
   zenodo_client_secret: 'ZENODO_CLIENT_SECRET',
+  // Open-Source Self-Hosted Research Stack
+  docling_url: 'DOCLING_URL',
+  docling_token: 'DOCLING_API_KEY',
+  grobid_url: 'GROBID_URL',
+  crawl4ai_url: 'CRAWL4AI_URL',
+  crawl4ai_token: 'CRAWL4AI_API_TOKEN',
+  searxng_url: 'SEARXNG_URL',
+  perplexica_url: 'PERPLEXICA_URL',
+  qdrant_url: 'QDRANT_URL',
+  qdrant_key: 'QDRANT_API_KEY',
+  // Optional Free / Cloud Research APIs
+  semanticscholar_key: 'SEMANTIC_SCHOLAR_API_KEY',
+  core_key: 'CORE_API_KEY',
+  unpaywall_email: 'UNPAYWALL_EMAIL',
+  firecrawl_key: 'FIRECRAWL_API_KEY',
+  exa_key: 'EXA_API_KEY',
+  parallel_key: 'PARALLEL_API_KEY',
+  tavily_key: 'TAVILY_API_KEY',
 };
 
 const SECRET_ALIASES = {
@@ -103,6 +121,12 @@ const URL_PROVIDERS = {
   languagetool_url: { allowLoopback: true },
   nextcloud_url: { httpsOnly: true, allowLoopback: true },
   turnitin_url: { httpsOnly: true, allowLoopback: false, turnitinOnly: true },
+  docling_url: { allowLoopback: true },
+  grobid_url: { allowLoopback: true },
+  crawl4ai_url: { allowLoopback: true },
+  searxng_url: { allowLoopback: true },
+  perplexica_url: { allowLoopback: true },
+  qdrant_url: { allowLoopback: true },
 };
 
 function resolveUrlProviderOpts(key) {
@@ -3421,4 +3445,284 @@ export async function searchWebMultiEngine({ query = '', engines = ['google', 'd
     ],
   };
 }
+
+// ---------------- High-Volume Cursor-Paginated Literature Harvest (100 to 10,000+ Papers) ----------------
+
+const harvestJobs = new Map();
+const MAX_HARVEST_LIMIT = 10000;
+
+function sweepHarvestJobs() {
+  const cutoff = Date.now() - 30 * 60 * 1000;
+  for (const [id, job] of harvestJobs.entries()) {
+    if ((job.updatedAt || job.startedAt) < cutoff && job.status !== 'running') {
+      harvestJobs.delete(id);
+    }
+  }
+}
+
+function reconstructOpenAlexAbstract(inverted) {
+  if (!inverted || typeof inverted !== 'object') return '';
+  const words = [];
+  for (const [word, positions] of Object.entries(inverted)) {
+    if (!Array.isArray(positions)) continue;
+    for (const pos of positions) {
+      if (Number.isInteger(pos) && pos >= 0 && pos < 3000) words[pos] = word;
+    }
+  }
+  return words.filter(Boolean).join(' ').trim();
+}
+
+function mapOpenAlexHarvestWork(w) {
+  const doi = String(w?.doi || '').replace(/^https?:\/\/(?:dx\.)?doi\.org\//i, '').trim();
+  const authorships = Array.isArray(w?.authorships) ? w.authorships : [];
+  const authorList = authorships.slice(0, 25).map((a) => ({
+    name: String(a?.author?.display_name || '').trim(),
+    orcid: String(a?.author?.orcid || '').trim(),
+    affiliation: String(a?.institutions?.[0]?.display_name || '').trim(),
+    country: String(a?.countries?.[0] || a?.institutions?.[0]?.country_code || '').trim().toUpperCase(),
+  })).filter((a) => a.name);
+  const countries = [...new Set(authorList.map((a) => a.country).filter(Boolean))];
+  const institutions = [...new Set(authorList.map((a) => a.affiliation).filter(Boolean))];
+  const keywords = [...new Set([
+    ...(Array.isArray(w?.keywords) ? w.keywords.map((k) => k?.display_name || k?.keyword) : []),
+    ...(Array.isArray(w?.topics) ? w.topics.map((t) => t?.display_name) : []),
+    ...(Array.isArray(w?.concepts) ? w.concepts.slice(0, 6).map((c) => c?.display_name) : []),
+  ].filter(Boolean))].slice(0, 20);
+  const topics = [...new Set((Array.isArray(w?.topics) ? w.topics.map((t) => t?.display_name) : []).filter(Boolean))].slice(0, 10);
+  const src = w?.primary_location?.source || {};
+  const pdfUrl = w?.best_oa_location?.pdf_url || w?.open_access?.oa_url || w?.primary_location?.pdf_url || '';
+  const typeRaw = String(w?.type || 'article').toLowerCase();
+  const type = typeRaw.includes('book-chapter') ? 'chapter' : typeRaw.includes('book') ? 'book' : typeRaw.includes('proceeding') ? 'conference' : typeRaw.includes('preprint') ? 'preprint' : 'article';
+  return {
+    title: String(w?.display_name || w?.title || 'Ohne Titel').trim(),
+    authors: authorList.map((a) => a.name).join(', '),
+    authorList,
+    year: Number(w?.publication_year) || null,
+    journal: String(src?.display_name || '').trim(),
+    publisher: String(src?.host_organization_name || '').trim(),
+    doi,
+    url: doi ? `https://doi.org/${doi}` : String(w?.primary_location?.landing_page_url || w?.id || ''),
+    pdfUrl: String(pdfUrl || '').trim(),
+    openAccess: Boolean(w?.open_access?.is_oa || pdfUrl),
+    retracted: Boolean(w?.is_retracted),
+    retractionNote: w?.is_retracted ? 'Laut OpenAlex als zurückgezogen (Retracted) markiert.' : '',
+    cited_by_count: Number(w?.cited_by_count || 0),
+    type,
+    typeLabel: type === 'conference' ? 'Konferenzbeitrag' : type === 'book' ? 'Buch' : type === 'chapter' ? 'Buchkapitel' : type === 'preprint' ? 'Preprint' : 'Zeitschriftenartikel',
+    abstract: reconstructOpenAlexAbstract(w?.abstract_inverted_index).slice(0, 6000),
+    keywords,
+    topics,
+    countries,
+    institutions,
+    openalexId: String(w?.id || ''),
+    referenced_works: Array.isArray(w?.referenced_works) ? w.referenced_works.slice(0, 35) : [],
+    database: 'openalex',
+    databaseLabel: 'OpenAlex (Cursor-Batch)',
+    databases: ['openalex'],
+  };
+}
+
+export function startLiteratureHarvest({ query = '', targetCount = 1000, yearFrom = '', yearTo = '', sort = 'relevance', oaOnly = false } = {}) {
+  sweepHarvestJobs();
+  const cleanQuery = String(query || '').trim();
+  if (cleanQuery.length < 2) throw new Error('Suchbegriff für die Massenrecherche fehlt.');
+  const limit = Math.max(100, Math.min(MAX_HARVEST_LIMIT, Number(targetCount) || 1000));
+  const id = `harv_${crypto.randomBytes(6).toString('hex')}`;
+  const job = {
+    id,
+    query: cleanQuery,
+    targetCount: limit,
+    status: 'running',
+    fetched: 0,
+    totalAvailable: 0,
+    pagesLoaded: 0,
+    cancelled: false,
+    error: '',
+    hits: [],
+    startedAt: Date.now(),
+    updatedAt: Date.now(),
+  };
+  harvestJobs.set(id, job);
+
+  // Run cursor pagination asynchronously in background so UI can poll progress smoothly
+  (async () => {
+    const apiKey = getSecret('openalex');
+    const seen = new Set();
+    let cursor = '*';
+    const filters = [];
+    if (Number(yearFrom) >= 1800) filters.push(`from_publication_date:${Number(yearFrom)}-01-01`);
+    if (Number(yearTo) >= 1800) filters.push(`to_publication_date:${Number(yearTo)}-12-31`);
+    if (oaOnly) filters.push('open_access.is_oa:true');
+    const sortMap = {
+      newest: 'publication_year:desc',
+      oldest: 'publication_year:asc',
+      citations: 'cited_by_count:desc',
+    };
+
+    try {
+      while (!job.cancelled && job.hits.length < limit && cursor) {
+        const remaining = limit - job.hits.length;
+        const perPage = Math.min(200, Math.max(50, remaining));
+        const params = new URLSearchParams({
+          search: cleanQuery,
+          'per-page': String(perPage),
+          cursor,
+          select: 'id,doi,display_name,publication_year,cited_by_count,is_retracted,type,abstract_inverted_index,open_access,best_oa_location,primary_location,authorships,keywords,topics,concepts,referenced_works',
+        });
+        if (filters.length) params.set('filter', filters.join(','));
+        if (sortMap[sort]) params.set('sort', sortMap[sort]);
+        if (apiKey) params.set('api_key', apiKey);
+
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 16000);
+        const res = await fetch(`https://api.openalex.org/works?${params.toString()}`, {
+          headers: {
+            Accept: 'application/json',
+            'User-Agent': '4writing-editor/1.0 (mailto:support@4writing.app)',
+          },
+          signal: controller.signal,
+        });
+        clearTimeout(timer);
+        if (!res.ok) {
+          throw new Error(`OpenAlex Cursor-API HTTP ${res.status}`);
+        }
+        const data = await res.json().catch(() => ({}));
+        if (data?.meta?.count) job.totalAvailable = Number(data.meta.count);
+        const rows = Array.isArray(data.results) ? data.results : [];
+        if (!rows.length) break;
+
+        for (const w of rows) {
+          if (job.hits.length >= limit) break;
+          const mapped = mapOpenAlexHarvestWork(w);
+          const dedupKey = mapped.doi ? `doi:${mapped.doi.toLowerCase()}` : `t:${mapped.title.toLowerCase().slice(0, 72)}:${mapped.year || ''}`;
+          if (seen.has(dedupKey)) continue;
+          seen.add(dedupKey);
+          job.hits.push(mapped);
+        }
+        job.fetched = job.hits.length;
+        job.pagesLoaded += 1;
+        job.updatedAt = Date.now();
+        cursor = data?.meta?.next_cursor || '';
+        if (!cursor || rows.length < perPage) break;
+        // Polite small pause to respect OpenAlex rate limits
+        await new Promise((r) => setTimeout(r, 120));
+      }
+      job.status = job.cancelled ? 'cancelled' : 'done';
+      job.updatedAt = Date.now();
+    } catch (err) {
+      job.status = job.hits.length ? 'done' : 'error';
+      job.error = String(err?.message || 'Massenrecherche unterbrochen.');
+      job.updatedAt = Date.now();
+    }
+  })();
+
+  return { ok: true, jobId: id, targetCount: limit, status: 'running' };
+}
+
+export function getLiteratureHarvestJob(jobId, { includeHits = false } = {}) {
+  const job = harvestJobs.get(String(jobId || ''));
+  if (!job) throw new Error('Massenrecherche-Job nicht gefunden oder abgelaufen.');
+  return {
+    ok: true,
+    jobId: job.id,
+    query: job.query,
+    status: job.status,
+    fetched: job.fetched,
+    targetCount: job.targetCount,
+    totalAvailable: job.totalAvailable,
+    pagesLoaded: job.pagesLoaded,
+    error: job.error,
+    hits: includeHits ? job.hits : undefined,
+  };
+}
+
+export function cancelLiteratureHarvestJob(jobId) {
+  const job = harvestJobs.get(String(jobId || ''));
+  if (!job) return { ok: true, status: 'not_found' };
+  job.cancelled = true;
+  job.updatedAt = Date.now();
+  return { ok: true, jobId: job.id, status: 'cancelling', fetched: job.fetched };
+}
+
+// ---------------- Semantic Scholar (TL;DR & Recommendations) + OpenCitations ----------------
+
+export async function fetchSemanticScholarEnrichment(doiOrId = '') {
+  const clean = String(doiOrId || '').trim().replace(/^https?:\/\/(?:dx\.)?doi\.org\//i, '');
+  if (!clean) return { ok: false, tldr: '', recommendations: [] };
+  const s2Key = getSecret('semanticscholar_key');
+  const headers = {
+    Accept: 'application/json',
+    'User-Agent': '4writing-editor/1.0',
+    ...(s2Key ? { 'x-api-key': s2Key } : {}),
+  };
+  try {
+    const paperId = clean.startsWith('10.') ? `DOI:${clean}` : clean;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 9000);
+    const res = await fetch(
+      `https://api.semanticscholar.org/graph/v1/paper/${encodeURIComponent(paperId)}?fields=paperId,title,tldr,citationCount,influentialCitationCount,openAccessPdf,citations.title,citations.year,citations.intents`,
+      { headers, signal: controller.signal }
+    );
+    clearTimeout(timer);
+    if (!res.ok) return { ok: false, tldr: '', recommendations: [] };
+    const data = await res.json().catch(() => ({}));
+    let recommendations = [];
+    if (data?.paperId) {
+      const recRes = await fetch(
+        `https://api.semanticscholar.org/recommendations/v1/papers/forpaper/${encodeURIComponent(data.paperId)}?limit=8&fields=title,year,authors,citationCount,externalIds,openAccessPdf,venue`,
+        { headers }
+      ).catch(() => null);
+      if (recRes?.ok) {
+        const recJson = await recRes.json().catch(() => ({}));
+        recommendations = (Array.isArray(recJson.recommendedPapers) ? recJson.recommendedPapers : []).map((p) => ({
+          title: p.title || '',
+          year: p.year || null,
+          authors: (p.authors || []).map((a) => a.name).filter(Boolean).join(', '),
+          journal: p.venue || '',
+          cited_by_count: Number(p.citationCount || 0),
+          doi: p.externalIds?.DOI || '',
+          pdfUrl: p.openAccessPdf?.url || '',
+        }));
+      }
+    }
+    return {
+      ok: true,
+      tldr: String(data?.tldr?.text || '').trim(),
+      influentialCitationCount: Number(data?.influentialCitationCount || 0),
+      openAccessPdf: String(data?.openAccessPdf?.url || ''),
+      citationIntents: (Array.isArray(data?.citations) ? data.citations : []).slice(0, 10).map((c) => ({
+        title: c.title || '',
+        year: c.year || null,
+        intents: Array.isArray(c.intents) ? c.intents : [],
+      })),
+      recommendations,
+    };
+  } catch {
+    return { ok: false, tldr: '', recommendations: [] };
+  }
+}
+
+export async function fetchOpenCitations(doi = '') {
+  const clean = String(doi || '').trim().replace(/^https?:\/\/(?:dx\.)?doi\.org\//i, '');
+  if (!clean || !clean.startsWith('10.')) return { ok: false, citingCount: 0, referenceCount: 0 };
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 7000);
+    const [citRes, refRes] = await Promise.all([
+      fetch(`https://opencitations.net/index/api/v2/citation-count/doi:${encodeURIComponent(clean)}`, { signal: controller.signal }).catch(() => null),
+      fetch(`https://opencitations.net/index/api/v2/reference-count/doi:${encodeURIComponent(clean)}`, { signal: controller.signal }).catch(() => null),
+    ]);
+    clearTimeout(timer);
+    const citData = citRes?.ok ? await citRes.json().catch(() => []) : [];
+    const refData = refRes?.ok ? await refRes.json().catch(() => []) : [];
+    return {
+      ok: Boolean(citRes?.ok || refRes?.ok),
+      citingCount: Number(citData?.[0]?.count || 0),
+      referenceCount: Number(refData?.[0]?.count || 0),
+    };
+  } catch {
+    return { ok: false, citingCount: 0, referenceCount: 0 };
+  }
+}
+
 

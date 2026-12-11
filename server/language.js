@@ -923,7 +923,7 @@ async function pickProvider(preferred, { strict = false } = {}) {
   return null;
 }
 
-async function runModel(preferred, { system, prompt, jsonMode = false, useGoogleSearch = false, timeoutMs = 35000, actionLabel = 'KI-Anfrage', actionType = 'chat_standard' }) {
+export async function runModel(preferred, { system, prompt, jsonMode = false, useGoogleSearch = false, timeoutMs = 35000, actionLabel = 'KI-Anfrage', actionType = 'chat_standard' }) {
   if (useGoogleSearch) {
     const gKey = resolveGeminiApiKey();
     if (!gKey) {

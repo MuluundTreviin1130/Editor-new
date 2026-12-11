@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "storageMode": "local",
+  "cloudSync": {
+    "provider": "",
+    "folder": "4writing-Bibliothek",
+    "lastSyncedAt": ""
+  },
+  "folders": [
+    {
+      "id": "inbox",
+      "name": "Eingang / Ungelesen",
+      "parentId": "",
+      "color": "#16665b",
+      "createdAt": "2026-12-11T11:08:07.629Z"
+    },
+    {
+      "id": "core",
+      "name": "Kernliteratur",
+      "parentId": "",
+      "color": "#2b59c3",
+      "createdAt": "2026-12-11T11:08:07.629Z"
+    }
+  ],
+  "items": []
+}

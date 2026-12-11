@@ -1,0 +1,4 @@
+\documentclass{article}
+\begin{document}
+\begin{figure}\includegraphics{figures/panel-renamed.png}\end{figure}
+\end{document}

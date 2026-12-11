@@ -3050,6 +3050,15 @@ test('cloud import: Leerzeichen, Bibliographie und Dropbox-Umlaute', async () =>
   }
 });
 
+test('Startseite: gebautes dist, nie Vite-Quell-index (weiße Seite)', () => {
+  const built = fs.readFileSync(path.join('starting-page', 'dist', 'index.html'), 'utf8');
+  assert.match(built, /\/start\/assets\/index-[^"]+\.js/);
+  assert.doesNotMatch(built, /\/src\/main\.tsx/);
+  const server = fs.readFileSync('server.js', 'utf8');
+  assert.match(server, /Vite-Quell-index\.html hat nur leeres #root/);
+  assert.match(server, /return res\.redirect\(302, '\/editor'\)/);
+});
+
 
 
 

@@ -622,10 +622,13 @@ function renderEditorHtml(req, res) {
 
 function sendStartingPage(res) {
   const built = path.join(startingPageDist, 'index.html');
-  const landingHtml = fs.existsSync(built) ? built : path.join(startingPageDir, 'index.html');
   res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
   res.setHeader('Pragma', 'no-cache');
-  return res.sendFile(landingHtml);
+  if (fs.existsSync(built)) {
+    return res.sendFile(built);
+  }
+  // Vite-Quell-index.html hat nur leeres #root + /src/main.tsx — das ist eine weiße Seite.
+  return res.redirect(302, '/editor');
 }
 
 // Startseite (strictly separated in starting-page/) & Editor entry points

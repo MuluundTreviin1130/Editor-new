@@ -1,4 +1,5 @@
 import os from 'node:os';
+import crypto from 'node:crypto';
 import {createTemplateFixture} from './server/template_fixture.js';
 import {registerDocumentLayouts,applySelectedWordLayout} from './server/document_layouts.js';
 import {
@@ -445,11 +446,46 @@ registerResearchGraphics(app);
 registerDocumentLayouts(app);
 
 // Health check for Docker / reverse proxies
+function readDeployIdentity() {
+  const fromEnv = String(process.env.COMMIT_SHA || process.env.GIT_COMMIT || process.env.GITHUB_SHA || '').trim();
+  let fromGit = '';
+  if (!fromEnv) {
+    try {
+      const head = fs.readFileSync(path.join(ROOT, '.git', 'HEAD'), 'utf8').trim();
+      if (head.startsWith('ref:')) {
+        fromGit = fs.readFileSync(path.join(ROOT, '.git', head.slice(4).trim()), 'utf8').trim();
+      } else {
+        fromGit = head;
+      }
+    } catch {
+      fromGit = '';
+    }
+  }
+  let compilerStamp = '';
+  try {
+    const native = fs.readFileSync(path.join(ROOT, 'server', 'native_latex.js'));
+    compilerStamp = crypto.createHash('sha256').update(native).digest('hex').slice(0, 12);
+  } catch {
+    compilerStamp = '';
+  }
+  return {
+    git: (fromEnv || fromGit).slice(0, 40),
+    revision: String(process.env.K_REVISION || '').trim(),
+    compiler_stamp: compilerStamp,
+    unicode_pdflatex: true,
+  };
+}
+
 app.get('/health', (_req, res) => {
+  const deploy = readDeployIdentity();
   res.json({
     ok: true,
     compiler: DETECTED_COMPILER || 'prebuilt',
     native_tex: Boolean(NATIVE_TEX_COMPILER),
+    git: deploy.git,
+    revision: deploy.revision,
+    compiler_stamp: deploy.compiler_stamp,
+    unicode_pdflatex: deploy.unicode_pdflatex,
   });
 });
 

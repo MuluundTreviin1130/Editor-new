@@ -104,7 +104,7 @@ export function createPwaInstallController() {
       if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return null;
       if (runtime.isDesktop || runtime.isMobileNative) return null;
       const host = typeof location !== 'undefined' ? String(location.hostname || '') : '';
-      if (/^ais-(?:dev|pre)-.*\.run\.app$/i.test(host)) {
+      if (/\.run\.app$/i.test(host) || /^ais-(?:dev|pre)-/.test(host)) {
         try {
           const regs = await navigator.serviceWorker.getRegistrations();
           await Promise.all(regs.map((r) => r.unregister().catch(() => false)));

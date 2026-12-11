@@ -2154,9 +2154,10 @@ export function installShell(ctx){
     syncColumnsUi();
     if(initialPdfLoaded||livePreviewMode||!healthKnown)return;
     initialPdfLoaded=true;
+    const hasRawUnicode=/[\u00B1\u00B5\u00B7\u00D7\u0370-\u03FF\u1D400-\u1D7FF\u2013\u2014\u2018-\u201D\u2212\u2260\u2264\u2265]/.test(editor.value||'');
     try{
       const st=await get('/status');
-      if(st?.pdf_ready && (!hasLocalLatex || !st?.stale)){
+      if(st?.pdf_ready && (!hasLocalLatex || !st?.stale) && !hasRawUnicode){
         const rev=String(st.revision||Date.now());
         await ctx.showPdf(rev,ctx.scoped('/preview.pdf?v='+encodeURIComponent(rev)),true);
         return;
@@ -2181,6 +2182,17 @@ export function installShell(ctx){
   let healthKnown=false;
   get('/health').then(h=>{
     hasLocalLatex=Boolean(h?.native_tex ?? (h?.compiler&&h.compiler!=='prebuilt'&&h.compiler!=='built-in-pdf'));
+    const ver=String(h?.git||h?.revision||h?.compiler_stamp||'').replace(/^.*-/,'');
+    const short=ver.slice(0,12);
+    if(short){
+      const pane=ensurePdfPaneStructure();
+      let chip=document.getElementById('build-ver-chip');
+      if(!chip){
+        chip=el('span',{id:'build-ver-chip',class:'build-ver-chip',title:'Server-Stand dieser Cloud-Run-Instanz'});
+        pane?.bar?.append?.(chip);
+      }
+      if(chip)chip.textContent='Build '+short;
+    }
     healthKnown=true;
     ensureInitialPdf();
   }).catch(()=>{

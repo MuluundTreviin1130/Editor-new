@@ -508,7 +508,41 @@ const PDFLATEX_UNICODE_MATH = {
   '\u223C': '\\sim',
   '\u2192': '\\rightarrow',
   '\u2208': '\\in',
+  '\u2202': '\\partial',
+  '\u2207': '\\nabla',
+  '\u2211': '\\sum',
+  '\u220F': '\\prod',
+  '\u221A': '\\sqrt',
 };
+
+(function addMathItalicGreek(map) {
+  // Word/Google-Docs equations often insert Mathematical Italic Greek (U+1D6FC…).
+  const small = [
+    'alpha', 'beta', 'gamma', 'delta', 'varepsilon', 'zeta', 'eta', 'theta',
+    'iota', 'kappa', 'lambda', 'mu', 'nu', 'xi', '', 'pi', 'rho', 'varsigma',
+    'sigma', 'tau', 'upsilon', 'varphi', 'chi', 'psi', 'omega',
+  ];
+  small.forEach((cmd, i) => {
+    if (!cmd) return;
+    map[String.fromCodePoint(0x1D6FC + i)] = `\\${cmd}`;
+  });
+  map[String.fromCodePoint(0x1D718)] = '\\epsilon';
+  const capital = [
+    '', '', 'Gamma', 'Delta', '', '', '', 'Theta', '', '', 'Lambda', '', '',
+    'Xi', '', 'Pi', '', 'Sigma', '', '', '', 'Phi', '', 'Psi', 'Omega',
+  ];
+  capital.forEach((cmd, i) => {
+    if (!cmd) return;
+    map[String.fromCodePoint(0x1D6E2 + i)] = `\\${cmd}`;
+  });
+}(PDFLATEX_UNICODE_MATH));
+
+const PDFLATEX_UNICODE_DECL_MARKER = '% 4writing-pdflatex-unicode';
+
+function mapUnicodeOutsideUrls(text, mapper) {
+  const parts = String(text || '').split(/(\\url\{[^}]*\}|\\href\{[^{}]*\}\{[^{}]*\})/g);
+  return parts.map((part, i) => (i % 2 === 1 ? part : mapper(part))).join('');
+}
 
 export function sanitizeTexForEngine(text, engine = 'pdflatex') {
   let out = String(text || '');
@@ -516,7 +550,7 @@ export function sanitizeTexForEngine(text, engine = 'pdflatex') {
   out = out.replace(/\r\n/g, '\n');
   if (engine === 'pdflatex') {
     // Fix common Unicode traps in real manuscripts (e.g. "city´s" U+00B4 in MES main.tex line 56!)
-    out = out
+    out = mapUnicodeOutsideUrls(out, (chunk) => chunk
       .replace(/\u00B4/g, "'")
       .replace(/\u2018/g, '`')
       .replace(/\u2019/g, "'")
@@ -527,12 +561,46 @@ export function sanitizeTexForEngine(text, engine = 'pdflatex') {
       .replace(/\u2014/g, '---')
       .replace(/\u2026/g, '\\ldots{}')
       .replace(/\u2212/g, '-')
-      .replace(/\u200B/g, '');
-    for (const [ch, cmd] of Object.entries(PDFLATEX_UNICODE_MATH)) {
-      if (out.includes(ch)) out = out.split(ch).join(`\\ensuremath{${cmd}}`);
-    }
+      .replace(/\u200B/g, ''));
+    out = mapUnicodeOutsideUrls(out, (chunk) => {
+      let next = chunk;
+      for (const [ch, cmd] of Object.entries(PDFLATEX_UNICODE_MATH)) {
+        if (next.includes(ch)) next = next.split(ch).join(`\\ensuremath{${cmd}}`);
+      }
+      return next;
+    });
   }
   return out;
+}
+
+function texHasMappedBmpUnicode(tex) {
+  const src = String(tex || '');
+  return Object.keys(PDFLATEX_UNICODE_MATH).some((ch) => ch.codePointAt(0) <= 0xFFFF && src.includes(ch));
+}
+
+/** BMP Greek only — operators like \sqrt take arguments and must not be declared here. */
+export function injectPdfLatexUnicodeDeclarations(tex) {
+  const src = String(tex || '');
+  if (!src || src.includes(PDFLATEX_UNICODE_DECL_MARKER)) return src;
+  if (/\\usepackage\{fontspec\}/.test(src)) return src;
+  if (!texHasMappedBmpUnicode(src)) return src;
+  const decls = Object.entries(PDFLATEX_UNICODE_MATH)
+    .filter(([ch, cmd]) => {
+      const cp = ch.codePointAt(0);
+      if (cp > 0xFFFF || cp < 0x0370 || cp > 0x03FF) return false;
+      if (!src.includes(ch)) return false;
+      return /^\\[A-Za-z]+$/.test(cmd);
+    })
+    .map(([ch, cmd]) => {
+      const cp = ch.codePointAt(0).toString(16).toUpperCase().padStart(4, '0');
+      return `\\DeclareUnicodeCharacter{${cp}}{\\ensuremath{${cmd}}}`;
+    });
+  if (!decls.length) return src;
+  const block = `\n${PDFLATEX_UNICODE_DECL_MARKER}\n\\ifdefined\\DeclareUnicodeCharacter\n${decls.join('\n')}\n\\fi\n`;
+  if (/\\usepackage\[utf8\]\{inputenc\}/.test(src)) {
+    return src.replace(/\\usepackage\[utf8\]\{inputenc\}/, (m) => `${m}${block}`);
+  }
+  return src.replace(/(\\begin\{document\})/, `${block}$1`);
 }
 
 function ensureSafeMicrotype(tex) {
@@ -1859,6 +1927,33 @@ function stageBuildDirectory(buildDir, sourcePath, assetInfo) {
   }
 }
 
+function sanitizeStagedTextFiles(buildDir, engine, skipPath = '') {
+  if (engine !== 'pdflatex' || !buildDir || !fs.existsSync(buildDir)) return;
+  const skip = skipPath ? path.resolve(skipPath) : '';
+  for (const name of fs.readdirSync(buildDir)) {
+    if (!/\.(bib|tex)$/i.test(name)) continue;
+    const full = path.join(buildDir, name);
+    if (skip && path.resolve(full) === skip) continue;
+    let stat;
+    try {
+      stat = fs.lstatSync(full);
+    } catch {
+      continue;
+    }
+    if (!stat.isFile() && !stat.isSymbolicLink()) continue;
+    let raw;
+    try {
+      raw = fs.readFileSync(full, 'utf8');
+    } catch {
+      continue;
+    }
+    const next = sanitizeTexForEngine(raw, engine);
+    if (next === raw) continue;
+    if (stat.isSymbolicLink()) fs.unlinkSync(full);
+    fs.writeFileSync(full, next, 'utf8');
+  }
+}
+
 function stageBibliographyCompatibility(buildDir, templateId, assetInfo) {
   const file = {
     'nature-portfolio': 'sn-nature.bst',
@@ -2137,8 +2232,12 @@ export async function compileNativeTemplatePdf({
     finalTex = adapted.tex;
     adaptMeta = adapted.meta;
   }
+  if (engine === 'pdflatex') {
+    finalTex = injectPdfLatexUnicodeDeclarations(finalTex);
+  }
 
   fs.writeFileSync(texPath, finalTex, 'utf8');
+  sanitizeStagedTextFiles(buildDir, engine, texPath);
 
   // Wiley bundles listings.sty without its companion files. Use the complete
   // TeX Live listings package so LaTeX does not mix incompatible versions.

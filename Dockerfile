@@ -35,6 +35,8 @@ COPY container-welcome.tex editing-qa-review/main.tex
 RUN cd latex-publisher-packages && sha256sum --strict --quiet -c SHA256SUMS
 RUN cd starting-page && npm ci && npm run build
 
+ARG GIT_COMMIT=
+ENV GIT_COMMIT=$GIT_COMMIT
 ENV NODE_ENV=production
 ENV STANDALONE=1
 ENV HOST=0.0.0.0

@@ -1,7 +1,7 @@
-const CACHE_STATIC = '4writing-static-v3';
-const CACHE_RUNTIME = '4writing-runtime-v3';
+const CACHE_STATIC = '4writing-static-v4';
+const CACHE_RUNTIME = '4writing-runtime-v4';
 
-const IS_PREVIEW_PROXY = /^ais-(?:dev|pre)-.*\.run\.app$/i.test(self.location.hostname || '');
+const IS_PREVIEW_PROXY = /\.run\.app$/i.test(self.location.hostname || '');
 
 const PRECACHE_URLS = [
   '/start',

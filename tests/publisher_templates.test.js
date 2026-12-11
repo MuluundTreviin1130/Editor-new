@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { compileNativeTemplatePdf, officialClassMatches, officialPublisherPdfPath, sanitizeTexForEngine } from '../server/native_latex.js';
+import { compileNativeTemplatePdf, injectPdfLatexUnicodeDeclarations, officialClassMatches, officialPublisherPdfPath, sanitizeTexForEngine } from '../server/native_latex.js';
 import { TEMPLATES } from '../server/templates.js';
 import { compileProjectPdf } from '../server/projects.js';
 import { OFFICIAL_TEMPLATE_BRANCH, OFFICIAL_TEMPLATE_PREFIX, OFFICIAL_TEMPLATE_REPO, officialSiblingPdfName } from '../server/journal_guidelines.js';
@@ -95,6 +95,16 @@ test('pdflatex compile copy maps Unicode ε, publisher class files stay byte-ide
   assert.match(mapped, /\\ensuremath\{\\Delta\}/);
   assert.doesNotMatch(mapped, /\u03B5/);
   assert.equal(sanitizeTexForEngine('\\varepsilon', 'pdflatex'), '\\varepsilon');
+  const italicEpsilon = String.fromCodePoint(0x1D700);
+  const italicMapped = sanitizeTexForEngine(`augmented $${italicEpsilon}$-constraint`, 'pdflatex');
+  assert.match(italicMapped, /\\ensuremath\{\\varepsilon\}/);
+  assert.equal(italicMapped.includes(italicEpsilon), false);
+  const urlKept = sanitizeTexForEngine('see \\url{https://example.com/μ-test}', 'pdflatex');
+  assert.match(urlKept, /\\url\{https:\/\/example\.com\/μ-test\}/);
+  const decls = injectPdfLatexUnicodeDeclarations('\\documentclass{elsarticle}\n\\usepackage[utf8]{inputenc}\n\\begin{document}augmented $ε$\\end{document}');
+  assert.match(decls, /DeclareUnicodeCharacter\{03B5\}\{\\ensuremath\{\\varepsilon\}\}/);
+  const mdpiClean = injectPdfLatexUnicodeDeclarations('\\documentclass{mdpi}\n\\begin{document}\\Title{Title}\\end{document}');
+  assert.doesNotMatch(mdpiClean, /4writing-pdflatex-unicode/);
   const cls = path.join('latex-publisher-packages', 'Elsevier-elsarticle', 'elsarticle.cls');
   const shaListed = fs.readFileSync('latex-publisher-packages/SHA256SUMS', 'utf8')
     .split('\n')

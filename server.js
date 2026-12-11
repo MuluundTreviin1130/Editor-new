@@ -341,6 +341,11 @@ import {
   clearSessionCookie,
   requireAuthIfEnabled,
 } from './server/security.js';
+
+/** In-memory compile jobs are per process; Cloud Run poll hits another instance. */
+function wantBackgroundCompile(req) {
+  return Boolean(req.body?.async) && !process.env.K_SERVICE;
+}
 import {
   getOfflineCapabilitiesStatus,
   installOfflinePackageLocal,
@@ -638,7 +643,7 @@ function renderEditorHtml(req, res) {
     `  window.fetch=function(input,init){`,
     `    const urlStr=typeof input==='string'?input:(input&&typeof input.url==='string'?input.url:'');`,
     `    const sameOrigin=urlStr.startsWith('/')||urlStr.startsWith(window.location.origin);`,
-    `    if(sameOrigin&&(window.__SESSION_TOKEN__||init?.method)){`,
+    `    if(sameOrigin){`,
     `      const nextInit=Object.assign({},init||{});`,
     `      const headers=new Headers(nextInit.headers||(typeof input!=='string'&&input?.headers?input.headers:undefined));`,
     `      if(window.__SESSION_TOKEN__&&!headers.has('Authorization')){headers.set('Authorization','Bearer '+window.__SESSION_TOKEN__);}`,
@@ -921,7 +926,7 @@ app.post('/update', requireAuthIfEnabled, async (req, res) => {
     const template = typeof req.body?.template === 'string' ? req.body.template.trim() : '';
     const columns = req.body?.columns ? Number(req.body.columns) : undefined;
     const journalOption = String(req.body?.journalOption || req.body?.journal || '').trim();
-    const runAsync = Boolean(req.body?.async);
+    const runAsync = wantBackgroundCompile(req);
     const templateObj = template ? findTemplateById(sourcePath, template) : null;
     if (DETECTED_COMPILER || template) {
       if (runAsync) {
@@ -1181,7 +1186,7 @@ const templateTestJobs = new Map();
 app.post('/project/template-test', requireAuthIfEnabled, async (req, res) => {
   const template = findTemplateById(getProjectForRequest(req), String(req.body?.template || ''));
   if (!template) return res.status(404).json({ message: 'Vorlage nicht gefunden.' });
-  const runAsync = Boolean(req.body?.async);
+  const runAsync = wantBackgroundCompile(req);
 
   const runTest = async (onPhase = null) => {
     let root;
@@ -1296,7 +1301,7 @@ app.post('/project/template-preview', requireAuthIfEnabled, async (req, res) => 
     const columnsOverride = req.body?.columns ? Number(req.body.columns) : undefined;
     const journalOption = String(req.body?.journalOption || req.body?.journal || '').trim();
     const persistPreview = Boolean(req.body?.persistPreview);
-    const runAsync = Boolean(req.body?.async);
+    const runAsync = wantBackgroundCompile(req);
     const entry = createTemplatePreview(sourcePath, text, templateId, columnsOverride, journalOption);
     const controller = registerActiveProjectCompile(sourcePath, entry.token);
     const isStrictPublisher = Boolean(entry.template && !String(entry.template).startsWith('current:') && !entry.templateObj?.current);

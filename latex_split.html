@@ -995,7 +995,15 @@ async function pollCompileStatus(started,baseLabel,mySeq,signal){
     const sec=Math.max(1,Math.round((Date.now()-t0)/1000));
     let resp,data;
     try{
-      resp=await directFetch(scoped('/project/template-status?v='+encodeURIComponent(token)),{credentials:'same-origin',cache:'no-store',signal});
+      resp=await directFetch(scoped('/project/template-status?v='+encodeURIComponent(token)),{
+        credentials:'same-origin',
+        cache:'no-store',
+        signal,
+        headers:{
+          'X-Requested-With':'4writing-editor',
+          ...(window.__SESSION_TOKEN__?{Authorization:'Bearer '+window.__SESSION_TOKEN__}:{}),
+        },
+      });
       data=await readJsonSafe(resp);
       transientErrs=0;
     }catch(netErr){
@@ -1064,7 +1072,14 @@ window.manuscriptCompileTemplateTest=async(templateId,onProgress=null)=>{
     const sec=Math.max(1,Math.round((Date.now()-t0)/1000));
     let resp,data;
     try{
-      resp=await directFetch(scoped('/project/template-test-status?v='+encodeURIComponent(token)),{credentials:'same-origin',cache:'no-store'});
+      resp=await directFetch(scoped('/project/template-test-status?v='+encodeURIComponent(token)),{
+        credentials:'same-origin',
+        cache:'no-store',
+        headers:{
+          'X-Requested-With':'4writing-editor',
+          ...(window.__SESSION_TOKEN__?{Authorization:'Bearer '+window.__SESSION_TOKEN__}:{}),
+        },
+      });
       data=await readJsonSafe(resp);
       transientErrs=0;
     }catch(netErr){

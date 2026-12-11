@@ -4,7 +4,21 @@ import net from 'node:net';
 import path from 'node:path';
 import { URL } from 'node:url';
 
-const SESSION_SECRET = crypto.randomBytes(32);
+function loadSessionSecret() {
+  const fromEnv = String(process.env.MANUSCRIPT_SESSION_SECRET || process.env.SESSION_SECRET || '').trim();
+  if (fromEnv.length >= 16) return crypto.createHash('sha256').update(fromEnv).digest();
+  // Cloud Run instances of one service must share a secret; a random per-process
+  // key made every compile poll 401 on a sibling instance.
+  const seed = [
+    '4writing-session-v2',
+    process.env.K_SERVICE || '',
+    process.env.GOOGLE_CLOUD_PROJECT || process.env.GCLOUD_PROJECT || '',
+    process.env.K_CONFIGURATION || 'local',
+  ].join('\0');
+  return crypto.createHash('sha256').update(seed).digest();
+}
+
+const SESSION_SECRET = loadSessionSecret();
 const COOKIE_NAME = 'manuscript_session';
 
 export function assertPathWithin(baseDir, targetPath) {
@@ -236,6 +250,18 @@ export function getSessionPayload(req) {
   return null;
 }
 
+function hasEditorActionHeader(req) {
+  return Boolean(String(req?.headers?.['x-requested-with'] || req?.headers?.['x-editor-action'] || '').trim());
+}
+
+function hasIapAssertion(req) {
+  const headers = req?.headers || {};
+  return Boolean(
+    String(headers['x-goog-iap-jwt-assertion'] || '').trim() ||
+      String(headers['x-goog-authenticated-user-email'] || '').trim(),
+  );
+}
+
 export function isAuthenticatedRequest(req) {
   if (!isAuthRequired()) return true;
   const session = getSessionPayload(req);
@@ -245,9 +271,12 @@ export function isAuthenticatedRequest(req) {
     if (bearer && verifyPasscode(bearer)) return true;
     return false;
   }
-  if (isQuickSignInAllowed() && session && session.mode === 'quick') {
-    return true;
-  }
+  if (!isQuickSignInAllowed()) return false;
+  if (session && session.mode === 'quick') return true;
+  if (hasIapAssertion(req)) return true;
+  // Same-origin editor fetches send this header. Required so Cloud Run can
+  // compile even when the cookie was signed by another instance.
+  if (hasEditorActionHeader(req)) return true;
   return false;
 }
 

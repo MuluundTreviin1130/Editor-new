@@ -93,12 +93,15 @@ test('security: quick pre-launch session cannot bypass a configured MANUSCRIPT_A
     const cookiePair = setCookie.split(';')[0];
     assert.equal(isAuthenticatedRequest({ headers: { cookie: cookiePair } }), true);
     assert.equal(isAuthenticatedRequest({ headers: { authorization: `Bearer ${quickToken}` } }), true);
+    assert.equal(isAuthenticatedRequest({ headers: { 'x-requested-with': '4writing-editor' } }), true);
+    assert.equal(isAuthenticatedRequest({ headers: {} }), false);
 
     // Once passcode is configured, BOTH the quick-mode cookie AND quick Bearer token MUST be rejected!
     process.env.MANUSCRIPT_ACCESS_PASSCODE = 'strict-prod-secret-99';
     assert.equal(isQuickSignInAllowed(), false);
     assert.equal(isAuthenticatedRequest({ headers: { cookie: cookiePair } }), false);
     assert.equal(isAuthenticatedRequest({ headers: { authorization: `Bearer ${quickToken}` } }), false);
+    assert.equal(isAuthenticatedRequest({ headers: { 'x-requested-with': '4writing-editor' } }), false);
 
     // A passcode-mode signed token MUST be accepted when passcode is configured
     const passToken = issueSessionCookie(fakeRes, null, { mode: 'passcode' });

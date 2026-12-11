@@ -452,6 +452,64 @@ function formatAffiliationText(affil) {
     .trim();
 }
 
+/**
+ * pdflatex cannot digest raw Unicode Greek/math (U+03B5 ε etc.). Map only the
+ * compile copy — never rewrite publisher .cls/.sty from latex-publisher-packages.
+ * Inverse of the HTML projection that shows \\varepsilon as ε.
+ */
+const PDFLATEX_UNICODE_MATH = {
+  '\u03B1': '\\alpha',
+  '\u03B2': '\\beta',
+  '\u03B3': '\\gamma',
+  '\u03B4': '\\delta',
+  '\u03B5': '\\varepsilon',
+  '\u03F5': '\\epsilon',
+  '\u03B6': '\\zeta',
+  '\u03B7': '\\eta',
+  '\u03B8': '\\theta',
+  '\u03D1': '\\vartheta',
+  '\u03B9': '\\iota',
+  '\u03BA': '\\kappa',
+  '\u03BB': '\\lambda',
+  '\u03BC': '\\mu',
+  '\u00B5': '\\mu',
+  '\u03BD': '\\nu',
+  '\u03BE': '\\xi',
+  '\u03C0': '\\pi',
+  '\u03C1': '\\rho',
+  '\u03C3': '\\sigma',
+  '\u03C4': '\\tau',
+  '\u03C5': '\\upsilon',
+  '\u03C6': '\\varphi',
+  '\u03D5': '\\phi',
+  '\u03C7': '\\chi',
+  '\u03C8': '\\psi',
+  '\u03C9': '\\omega',
+  '\u0393': '\\Gamma',
+  '\u0394': '\\Delta',
+  '\u0398': '\\Theta',
+  '\u039B': '\\Lambda',
+  '\u039E': '\\Xi',
+  '\u03A0': '\\Pi',
+  '\u03A3': '\\Sigma',
+  '\u03A6': '\\Phi',
+  '\u03A8': '\\Psi',
+  '\u03A9': '\\Omega',
+  '\u00B1': '\\pm',
+  '\u00D7': '\\times',
+  '\u00B7': '\\cdot',
+  '\u2219': '\\cdot',
+  '\u22C5': '\\cdot',
+  '\u2264': '\\leq',
+  '\u2265': '\\geq',
+  '\u2260': '\\neq',
+  '\u221E': '\\infty',
+  '\u2248': '\\approx',
+  '\u223C': '\\sim',
+  '\u2192': '\\rightarrow',
+  '\u2208': '\\in',
+};
+
 export function sanitizeTexForEngine(text, engine = 'pdflatex') {
   let out = String(text || '');
   // Normalize line endings
@@ -470,6 +528,9 @@ export function sanitizeTexForEngine(text, engine = 'pdflatex') {
       .replace(/\u2026/g, '\\ldots{}')
       .replace(/\u2212/g, '-')
       .replace(/\u200B/g, '');
+    for (const [ch, cmd] of Object.entries(PDFLATEX_UNICODE_MATH)) {
+      if (out.includes(ch)) out = out.split(ch).join(`\\ensuremath{${cmd}}`);
+    }
   }
   return out;
 }

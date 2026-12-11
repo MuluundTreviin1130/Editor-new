@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { compileNativeTemplatePdf, officialClassMatches, officialPublisherPdfPath } from '../server/native_latex.js';
+import { compileNativeTemplatePdf, officialClassMatches, officialPublisherPdfPath, sanitizeTexForEngine } from '../server/native_latex.js';
 import { TEMPLATES } from '../server/templates.js';
 import { compileProjectPdf } from '../server/projects.js';
 import { OFFICIAL_TEMPLATE_BRANCH, OFFICIAL_TEMPLATE_PREFIX, OFFICIAL_TEMPLATE_REPO, officialSiblingPdfName } from '../server/journal_guidelines.js';
@@ -85,6 +85,55 @@ test('official MDPI GitHub template compiles with Definitions/mdpi.cls, never Ch
   assert.match(String(native.loadedClassPath), /mdpi\.cls/i);
   assert.ok(fs.existsSync(outPdf));
   assert.ok(fs.statSync(outPdf).size > 1000);
+  fs.rmSync(tmp, { recursive: true, force: true });
+});
+
+test('pdflatex compile copy maps Unicode ε, publisher class files stay byte-identical', () => {
+  const mapped = sanitizeTexForEngine('augmented $ε$-constraint with ρ and Δ', 'pdflatex');
+  assert.match(mapped, /\\ensuremath\{\\varepsilon\}/);
+  assert.match(mapped, /\\ensuremath\{\\rho\}/);
+  assert.match(mapped, /\\ensuremath\{\\Delta\}/);
+  assert.doesNotMatch(mapped, /\u03B5/);
+  assert.equal(sanitizeTexForEngine('\\varepsilon', 'pdflatex'), '\\varepsilon');
+  const cls = path.join('latex-publisher-packages', 'Elsevier-elsarticle', 'elsarticle.cls');
+  const shaListed = fs.readFileSync('latex-publisher-packages/SHA256SUMS', 'utf8')
+    .split('\n')
+    .find((line) => line.endsWith('Elsevier-elsarticle/elsarticle.cls'));
+  assert.ok(shaListed, 'elsarticle.cls must stay in the official GitHub SHA256SUMS');
+  const sha = crypto.createHash('sha256').update(fs.readFileSync(cls)).digest('hex');
+  assert.equal(sha, shaListed.split(/\s+/)[0]);
+});
+
+test('Elsevier elsarticle compiles Unicode ε with official elsarticle.cls, never Chromium', async () => {
+  const els = TEMPLATES.find((t) => t.id === 'elsarticle-num');
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'els-unicode-'));
+  const texPath = path.join(tmp, 'main.tex');
+  const outPdf = path.join(tmp, 'preview.pdf');
+  const source = [
+    '\\documentclass[preprint,12pt,times,numbers]{elsarticle}',
+    '\\usepackage[utf8]{inputenc}',
+    '\\usepackage{amsmath,amssymb}',
+    '\\begin{document}',
+    '\\title{Unicode epsilon}',
+    '\\author{Test}',
+    '\\begin{abstract}Test.\\end{abstract}',
+    '\\maketitle',
+    'Multi-objective MILP with augmented $ε$-constraint method.',
+    '\\end{document}',
+    '',
+  ].join('\n');
+  fs.writeFileSync(texPath, source);
+  const result = await compileProjectPdf(texPath, {
+    sourceText: source,
+    template: 'elsarticle-num',
+    templateObj: els,
+    outPdfPath: outPdf,
+  });
+  assert.equal(result.ok, true, result.errorSummary || result.log?.slice(-500));
+  assert.notEqual(result.engine, 'built-in-pdf');
+  assert.match(String(result.loadedClassPath), /elsarticle\.cls/i);
+  assert.ok(officialClassMatches(els, result.loadedClassPath));
+  assert.ok(fs.existsSync(outPdf));
   fs.rmSync(tmp, { recursive: true, force: true });
 });
 

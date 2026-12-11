@@ -705,7 +705,7 @@ export function installDialogs(api){
     );
     const step3El=el('div',{class:'wizard-step-pane'},
       el('h3',{text:isNew?'Schritt 3 von 3 — Bestehende Datei hochladen (optional)':'Dokument hochladen (.tex, .docx, .pdf, .zip)',style:'margin:0 0 6px'}),
-      el('p',{class:'muted',text:'Lade eine LaTeX- (.tex samt .bib/Bildern), Word- (.docx) oder PDF-Datei (.pdf) hoch — alles wird sauber für die Word- und LaTeX-Ansicht aufbereitet. Oder starte direkt ohne Upload.'}),
+      el('p',{class:'muted',text:'Lade eine .tex-Datei, besser ein ZIP mit Figures-Ordner, oder mehrere Dateien inkl. PNGs. Einzelne .tex-Uploads bekommen fehlende Vienna-MES-Abbildungen aus dem Editor, sofern der Dateiname übereinstimmt. Oder starte direkt ohne Upload.'}),
       el('div',{class:'wizard-upload-box',style:'border:1px dashed var(--line);border-radius:10px;padding:14px;margin:10px 0;background:var(--surface-subtle,#f8faf9)'},
         fileInput,
         selectedFilesSummary
@@ -727,7 +727,7 @@ export function installDialogs(api){
           const files=[];
           for(const f of chosenFiles){
             const dataUrl=await readAsDataUrl(f);
-            files.push({name:f.name,base64:dataUrl});
+            files.push({name:f.webkitRelativePath||f.name,base64:dataUrl});
           }
           const uploaded=await post('/project/upload',{
             name,

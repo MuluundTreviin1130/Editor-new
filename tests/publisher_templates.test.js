@@ -4,7 +4,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { compileNativeTemplatePdf, injectPdfLatexUnicodeDeclarations, officialClassMatches, officialPublisherPdfPath, sanitizeTexForEngine } from '../server/native_latex.js';
+import { compileNativeTemplatePdf, injectPdfLatexUnicodeDeclarations, officialClassMatches, officialPublisherPdfPath, sanitizeTexForEngine, stageReferencedGraphics } from '../server/native_latex.js';
+import { attachReferencedFigures } from '../server/projects.js';
 import { TEMPLATES } from '../server/templates.js';
 import { compileProjectPdf } from '../server/projects.js';
 import { OFFICIAL_TEMPLATE_BRANCH, OFFICIAL_TEMPLATE_PREFIX, OFFICIAL_TEMPLATE_REPO, officialSiblingPdfName } from '../server/journal_guidelines.js';
@@ -172,5 +173,29 @@ test('publisher compile never writes a Chromium stand-in PDF', async () => {
   } else {
     assert.equal(fs.existsSync(outPdf), false, 'failed publisher compile must not leave a PDF');
   }
+  fs.rmSync(tmp, { recursive: true, force: true });
+});
+
+test('new project without Figures/ still stages bundled Vienna MES images for pdflatex', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'figs-stage-'));
+  const texPath = path.join(tmp, 'main.tex');
+  const buildDir = path.join(tmp, 'build');
+  fs.mkdirSync(buildDir);
+  const rel = 'Figures/Vienna_MES_paper/methodological_framework_vienna_2040_mes_v3.png';
+  const source = [
+    '\\documentclass{article}',
+    '\\usepackage{graphicx}',
+    '\\begin{document}',
+    `\\includegraphics[width=\\linewidth]{${rel}}`,
+    '\\end{document}',
+    '',
+  ].join('\n');
+  fs.writeFileSync(texPath, source);
+  const missing = stageReferencedGraphics(buildDir, texPath, source);
+  assert.deepEqual(missing, []);
+  assert.ok(fs.existsSync(path.join(buildDir, rel)));
+  const attached = attachReferencedFigures(texPath, source);
+  assert.ok(attached.includes(rel));
+  assert.ok(fs.existsSync(path.join(tmp, rel)));
   fs.rmSync(tmp, { recursive: true, force: true });
 });

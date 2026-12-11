@@ -1876,6 +1876,71 @@ function linkOrCopy(src, dest) {
   }
 }
 
+function collectIncludeGraphics(tex) {
+  return [...String(tex || '').matchAll(/\\includegraphics(?:\[[^\]]*\])?\{([^}]+)\}/g)]
+    .map((m) => String(m[1] || '').trim().replace(/\\+/g, '/'))
+    .filter((rel) => rel && !rel.includes('..'));
+}
+
+function walkFindBasename(dir, basename, depth = 0) {
+  if (depth > 6 || !dir || !basename || !fs.existsSync(dir)) return '';
+  try {
+    const direct = path.join(dir, basename);
+    if (fs.existsSync(direct) && fs.statSync(direct).isFile()) return direct;
+    for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (!ent.isDirectory() || ent.name.startsWith('.')) continue;
+      const hit = walkFindBasename(path.join(dir, ent.name), basename, depth + 1);
+      if (hit) return hit;
+    }
+  } catch {
+    return '';
+  }
+  return '';
+}
+
+export function resolveStagedGraphic(sourcePath, relPath) {
+  const clean = String(relPath || '').replace(/^\/+/, '').replace(/\\/g, '/');
+  if (!clean || clean.includes('..')) return '';
+  const projectDir = path.dirname(sourcePath);
+  const base = path.basename(clean);
+  const roots = [
+    projectDir,
+    path.join(projectDir, 'Figures'),
+    path.join(projectDir, 'figures'),
+    path.join(ROOT, 'editing-qa-review'),
+    path.join(ROOT, 'editing-qa-review', 'Figures'),
+    path.join(ROOT, 'editing-qa-review', 'Figures', 'Vienna_MES_paper'),
+  ];
+  for (const root of roots) {
+    const asRel = path.join(root, clean);
+    if (fs.existsSync(asRel) && fs.statSync(asRel).isFile()) return asRel;
+    const asBase = path.join(root, base);
+    if (fs.existsSync(asBase) && fs.statSync(asBase).isFile()) return asBase;
+  }
+  for (const root of [projectDir, path.join(ROOT, 'editing-qa-review', 'Figures')]) {
+    const walked = walkFindBasename(root, base);
+    if (walked) return walked;
+  }
+  return '';
+}
+
+export function stageReferencedGraphics(buildDir, sourcePath, tex) {
+  if (!buildDir || !sourcePath) return [];
+  const missing = [];
+  for (const rel of collectIncludeGraphics(tex)) {
+    const dest = path.join(buildDir, rel);
+    if (fs.existsSync(dest)) continue;
+    const found = resolveStagedGraphic(sourcePath, rel);
+    if (!found) {
+      missing.push(rel);
+      continue;
+    }
+    fs.mkdirSync(path.dirname(dest), { recursive: true });
+    if (path.resolve(found) !== path.resolve(dest)) linkOrCopy(found, dest);
+  }
+  return missing;
+}
+
 function stageBuildDirectory(buildDir, sourcePath, assetInfo) {
   fs.mkdirSync(buildDir, { recursive: true });
   const projectDir = path.dirname(sourcePath);
@@ -2238,6 +2303,7 @@ export async function compileNativeTemplatePdf({
 
   fs.writeFileSync(texPath, finalTex, 'utf8');
   sanitizeStagedTextFiles(buildDir, engine, texPath);
+  stageReferencedGraphics(buildDir, sourcePath, `${sourceText}\n${finalTex}`);
 
   // Wiley bundles listings.sty without its companion files. Use the complete
   // TeX Live listings package so LaTeX does not mix incompatible versions.

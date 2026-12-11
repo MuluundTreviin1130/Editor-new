@@ -32,6 +32,7 @@ RUN npm ci --omit=dev || npm install --omit=dev
 
 COPY . .
 COPY container-welcome.tex editing-qa-review/main.tex
+COPY editing-qa-review/Figures editing-qa-review/Figures
 RUN cd latex-publisher-packages && sha256sum --strict --quiet -c SHA256SUMS
 RUN cd starting-page && npm ci && npm run build
 

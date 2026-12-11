@@ -846,6 +846,11 @@ export function createNewProject({ name, tex, bib = '', workProfile = '', subTyp
 
   fs.writeFileSync(texPath, defaultTex, 'utf8');
   fs.writeFileSync(path.join(folder, 'references.bib'), String(bib || ''), 'utf8');
+  try {
+    attachReferencedFigures(texPath, defaultTex);
+  } catch {
+    // graphics fallback is best-effort
+  }
 
   const key = projectKey(texPath);
   const pDir = path.join(PROJECTS_ROOT, key);
@@ -969,6 +974,12 @@ export async function uploadProjectBundle({ name, files = [], workProfile = '', 
   if (!hasBib) {
     const bibDest = path.join(path.dirname(primaryTex), 'references.bib');
     if (!fs.existsSync(bibDest)) fs.writeFileSync(bibDest, '', 'utf8');
+  }
+
+  try {
+    attachReferencedFigures(primaryTex);
+  } catch {
+    // graphics fallback is best-effort; compile still reports missing files
   }
 
   const key = projectKey(primaryTex);
@@ -1162,12 +1173,9 @@ export function resolveFigureFile(sourcePath, name) {
     path.join(figuresFolder(sourcePath), clean),
     path.join(base, 'Figures', clean),
     path.join(base, 'figures', clean),
-    ...(path.resolve(sourcePath) === path.resolve(DEFAULT_SOURCE)
-      ? [
-          path.join(ROOT, 'editing-qa-review', clean),
-          path.join(ROOT, 'editing-qa-review', 'Figures', 'Vienna_MES_paper', path.basename(clean)),
-        ]
-      : []),
+    path.join(ROOT, 'editing-qa-review', clean),
+    path.join(ROOT, 'editing-qa-review', 'Figures', path.basename(clean)),
+    path.join(ROOT, 'editing-qa-review', 'Figures', 'Vienna_MES_paper', path.basename(clean)),
   ];
   for (const candidate of candidates) {
     try {
@@ -1180,6 +1188,48 @@ export function resolveFigureFile(sourcePath, name) {
     }
   }
   return '';
+}
+
+function listIncludeGraphicsPaths(text) {
+  return [...String(text || '').matchAll(/\\includegraphics(?:\[[^\]]*\])?\{([^}]+)\}/g)]
+    .map((m) => String(m[1] || '').trim().replace(/\\+/g, '/'))
+    .filter((rel) => rel && !rel.includes('..'));
+}
+
+function walkFindImageByBasename(dir, basename, depth = 0) {
+  if (depth > 6 || !dir || !basename || !fs.existsSync(dir)) return '';
+  try {
+    const direct = path.join(dir, basename);
+    if (fs.existsSync(direct) && fs.statSync(direct).isFile()) return direct;
+    for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (!ent.isDirectory() || ent.name.startsWith('.')) continue;
+      const hit = walkFindImageByBasename(path.join(dir, ent.name), basename, depth + 1);
+      if (hit) return hit;
+    }
+  } catch {
+    return '';
+  }
+  return '';
+}
+
+/** Copy referenced images into the project at the path \\includegraphics expects. */
+export function attachReferencedFigures(sourcePath, text = '') {
+  const src = String(text || (fs.existsSync(sourcePath) ? fs.readFileSync(sourcePath, 'utf8') : ''));
+  const projectDir = path.dirname(sourcePath);
+  const attached = [];
+  for (const rel of listIncludeGraphicsPaths(src)) {
+    const dest = path.join(projectDir, rel);
+    if (fs.existsSync(dest)) continue;
+    const found =
+      resolveFigureFile(sourcePath, rel) ||
+      walkFindImageByBasename(projectDir, path.basename(rel)) ||
+      walkFindImageByBasename(path.join(ROOT, 'editing-qa-review', 'Figures'), path.basename(rel));
+    if (!found || path.resolve(found) === path.resolve(dest)) continue;
+    fs.mkdirSync(path.dirname(dest), { recursive: true });
+    fs.copyFileSync(found, dest);
+    attached.push(rel);
+  }
+  return attached;
 }
 
 export function saveUploadedFigure(sourcePath, base64Data, customName = '') {

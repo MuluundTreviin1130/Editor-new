@@ -13,7 +13,9 @@ token.json
 .manuscript-billing.json
 .manuscript-citation-managers.json
 manuscript_people.json
-editing-qa-review
+editing-qa-review/**
+!editing-qa-review/Figures/
+!editing-qa-review/Figures/**
 manuscript_projects
 manuscript_review_inbox
 compact_pdf_qa
